@@ -52,7 +52,7 @@ Fare f = new NightCharge(new Surge(new BaseFare(), 1.5));
 - **Abstract base decorator** (as in the example): holds the inner component; for large interfaces it forwards every method by default so concrete decorators override only what they change, like `FilterInputStream` does.
 - **Decorator that adds methods** ("semi-transparent"): `BufferedReader` adds `readLine()` on top of `Reader`. Clients that want the new method must know the concrete type, which weakens the "use it like the plain component" promise.
 - **Functional decorators**: when the component is a functional interface, a decorator is a higher-order function, for example `Function.andThen`, or a method that takes a `Supplier` and returns a retrying `Supplier`.
-- **Generated decorators**: Spring AOP and `java.lang.reflect.Proxy` can wrap beans with cross-cutting behaviour (transactions, metrics) without hand-written classes. The mechanism is called a proxy, but adding behaviour this way is decorator intent.
+- **Generated decorators**: `java.lang.reflect.Proxy` (and container frameworks that generate wrapper classes) can wrap objects with cross-cutting behaviour (transactions, metrics) without hand-written classes. The mechanism is called a proxy, but adding behaviour this way is decorator intent.
 
 > **Key insight:** A decorator *is-a* component and *has-a* component at the same time. The is-a lets clients ignore the wrapping; the has-a lets wrappers stack. Remove either half and you get either an adapter-like wrapper or a plain subclass.
 
@@ -247,7 +247,7 @@ Trade-offs: many small objects and deep wrapping can make debugging harder, beca
 
 - **`java.io` streams** are the textbook case: `new DataInputStream(new BufferedInputStream(new FileInputStream(file)))`. `FilterInputStream` and `FilterOutputStream` are the base decorators; `GZIPInputStream` adds decompression the same way.
 - **`java.util.Collections`**: `unmodifiableList(list)`, `synchronizedList(list)` and `checkedList(list, type)` return wrappers with the same `List` interface that add read-only enforcement, locking or runtime type checks.
-- **Servlet API**: `HttpServletRequestWrapper` and `HttpServletResponseWrapper` let filters wrap requests and responses; Spring's `ContentCachingRequestWrapper` builds on it to let the body be read again for logging.
+- **`java.util.zip.CheckedInputStream`** wraps any `InputStream` and updates a `Checksum` such as `CRC32` as bytes pass through, so a caller reading a file also gets its checksum without a second pass.
 - **Resilience4j**: `Decorators.ofSupplier(call).withCircuitBreaker(cb).withRetry(retry).decorate()` stacks fault-tolerance behaviour around a call, and the order of `with...` calls matters exactly as in this article.
 - **`java.util.function`**: `Function.andThen` and `compose` build a new function that wraps another, a functional form of decoration.
 
@@ -340,7 +340,7 @@ class ProfanityFilter extends SenderDecorator {
     @Override public String send(String user, String text) {
         StringBuilder clean = new StringBuilder();
         for (String word : text.split(" "))
-            clean.append(clean.isEmpty() ? "" : " ").append(banned.contains(word.toLowerCase()) ? "***" : word);
+            clean.append(clean.length() == 0 ? "" : " ").append(banned.contains(word.toLowerCase()) ? "***" : word);
         return inner.send(user, clean.toString());
     }
 }
@@ -367,7 +367,7 @@ class AuditLog extends SenderDecorator {
 
 public class Main {
     public static void main(String[] args) {
-        Set<String> banned = Set.of("darn", "heck");
+        Set<String> banned = new HashSet<>(Arrays.asList("darn", "heck"));
 
         // Audit OUTSIDE the limiter: blocked attempts are recorded too.
         AuditLog outerAudit = new AuditLog(new RateLimiter(new ProfanityFilter(new SocketSender(), banned), 2));
@@ -375,7 +375,7 @@ public class Main {
         AuditLog innerAudit = new AuditLog(new ProfanityFilter(new SocketSender(), banned));
         MessageSender limitedThenAudit = new RateLimiter(innerAudit, 2);
 
-        for (String msg : List.of("hi team", "what the heck", "darn it, third try")) {
+        for (String msg : Arrays.asList("hi team", "what the heck", "darn it, third try")) {
             System.out.println("A: " + outerAudit.send("ravi", msg));
             System.out.println("B: " + limitedThenAudit.send("ravi", msg));
         }

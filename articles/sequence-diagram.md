@@ -59,11 +59,20 @@ Here is the ride booking flow. The calls in `requestRide` correspond one to one 
 ```java
 import java.util.*;
 
-record Location(int x, int y) {
+final class Location {
+    private final int x, y;
+    Location(int x, int y) { this.x = x; this.y = y; }
     int distanceTo(Location o) { return Math.abs(x - o.x) + Math.abs(y - o.y); }
+    @Override public String toString() { return "Location[x=" + x + ", y=" + y + "]"; }
 }
 
-record Driver(String name, Location at) {}
+final class Driver {
+    private final String name;
+    private final Location at;
+    Driver(String name, Location at) { this.name = name; this.at = at; }
+    String name() { return name; }
+    Location at() { return at; }
+}
 
 class DriverMatcher {
     private final List<Driver> available;
@@ -108,7 +117,7 @@ class RideService {
     String requestRide(String rider, Location from, Location to) {
         System.out.println("RideService: request from " + rider);
         Optional<Driver> driver = matcher.findNearest(from, 5);
-        if (driver.isEmpty()) return "No driver available";
+        if (!driver.isPresent()) return "No driver available";
         int fare = pricing.quote(from, to);
         notifier.send(driver.get(), rider);
         return "Confirmed: " + driver.get().name() + ", fare " + fare;
@@ -117,7 +126,7 @@ class RideService {
 
 public class Main {
     public static void main(String[] args) {
-        DriverMatcher matcher = new DriverMatcher(List.of(
+        DriverMatcher matcher = new DriverMatcher(Arrays.asList(
             new Driver("Kiran", new Location(2, 3)),
             new Driver("Lena", new Location(9, 9))));
         NotificationService notifier = new NotificationService();
@@ -349,10 +358,10 @@ public class Main {
     public static void main(String[] args) {
         SeatInventory inventory = new SeatInventory();
         BookingService booking = new BookingService(inventory, new PaymentGateway());
-        System.out.println(booking.book("Asha", List.of("A1", "A2"), 400));
-        System.out.println(booking.book("Ben", List.of("A2", "A3"), 400));
-        System.out.println(booking.book("Chen", List.of("B1", "B2", "B3"), 600));
-        System.out.println(booking.book("Dia", List.of("B1"), 200));
+        System.out.println(booking.book("Asha", Arrays.asList("A1", "A2"), 400));
+        System.out.println(booking.book("Ben", Arrays.asList("A2", "A3"), 400));
+        System.out.println(booking.book("Chen", Arrays.asList("B1", "B2", "B3"), 600));
+        System.out.println(booking.book("Dia", Arrays.asList("B1"), 200));
         System.out.println("Seats held: " + inventory.heldCount());
     }
 }

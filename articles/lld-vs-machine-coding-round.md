@@ -59,8 +59,14 @@ The program below is the shape a machine coding submission usually takes: models
 ```java
 import java.util.*;
 
-record Book(String isbn, String title) {}
-record Member(String id, String name) {}
+final class Book {
+    final String isbn, title;
+    Book(String isbn, String title) { this.isbn = isbn; this.title = title; }
+}
+final class Member {
+    final String id, name;
+    Member(String id, String name) { this.id = id; this.name = name; }
+}
 class Loan {
     final String copyId, memberId; final int issuedDay; Integer returnedDay;
     Loan(String copyId, String memberId, int issuedDay) {
@@ -193,9 +199,9 @@ The trade-off is where your minutes go. Polishing diagrams helps a discussion ro
 
 ## Real-world usage
 
-- **Single-file source launch:** since Java 11 (JEP 330) you can run `java Main.java` without a separate compile step, and Java 22 (JEP 458) extended this to programs spread over several source files, which suits a quick machine coding loop.
-- **Records:** finalised in Java 16 (JEP 395), `record` gives immutable models with `equals`, `hashCode` and `toString` in one line, which saves real minutes in a timed round.
-- **Spring Data `CrudRepository`:** the in-memory store in a machine coding solution mirrors this repository abstraction, so the same service could later run against a database.
+- **One source file, many classes:** Java allows any number of package-private top-level classes next to one `public class Main` in `Main.java`, so `javac Main.java && java Main` rebuilds the whole submission in seconds, which suits a quick machine coding loop.
+- **Immutable value classes:** `final` fields set once in a constructor, with getters and no setters, the same shape as `java.lang.String` and `java.time.LocalDate`. An IDE generates the constructor, getters, `equals` and `hashCode` in seconds, which saves real minutes in a timed round.
+- **JDBC DAO classes:** the in-memory store in a machine coding solution plays the same role as a data access object that wraps `java.sql.Connection` and `PreparedStatement`; if the service depends only on methods like `findCopy(id)`, a JDBC-backed version can replace the maps later.
 - **`ConcurrentHashMap`:** the usual drop-in for the in-memory store when the problem statement says operations may be concurrent.
 - **`java.util.Scanner` or `BufferedReader`:** many problem statements give commands on standard input, so the driver is a small command parser around one of these.
 
@@ -298,10 +304,17 @@ class CommandRunner {
         String[] parts = line.trim().split("\\s+");
         try {
             switch (parts[0]) {
-                case "park" -> System.out.println("Parked " + parts[1] + " at slot " + lot.park(parts[1]));
-                case "leave" -> System.out.println("Slot " + parts[1] + " freed, " + lot.leave(Integer.parseInt(parts[1])) + " left");
-                case "status" -> System.out.println("Status: " + lot.status());
-                default -> System.out.println("Error: unknown command '" + parts[0] + "'");
+                case "park":
+                    System.out.println("Parked " + parts[1] + " at slot " + lot.park(parts[1]));
+                    break;
+                case "leave":
+                    System.out.println("Slot " + parts[1] + " freed, " + lot.leave(Integer.parseInt(parts[1])) + " left");
+                    break;
+                case "status":
+                    System.out.println("Status: " + lot.status());
+                    break;
+                default:
+                    System.out.println("Error: unknown command '" + parts[0] + "'");
             }
         } catch (IllegalStateException e) {
             System.out.println("Error: " + e.getMessage());
@@ -312,7 +325,7 @@ class CommandRunner {
 public class Main {
     public static void main(String[] args) {
         CommandRunner runner = new CommandRunner(new ParkingLot(2));
-        List<String> commands = List.of(
+        List<String> commands = Arrays.asList(
             "park KA01AB1111", "park KA02CD2222", "park KA03EF3333",
             "leave 1", "park KA03EF3333", "leave 1", "leave 1", "status", "fly away");
         for (String c : commands) runner.run(c);
@@ -352,9 +365,9 @@ Error: unknown command 'fly'
 ```quiz
 [
   {"q": "What is the most important property of a machine coding submission?", "options": ["It uses at least three design patterns", "It compiles, runs and demonstrates the core features", "It connects to a real database", "It has a complete UML diagram"], "answer": 1, "why": "Machine coding rounds first check that the code actually works, then judge its quality."},
-  {"q": "Where should the 'max two loans per member' rule live in the library example?", "options": ["In the main method", "In the Book record", "In the FinePolicy", "In LibraryService"], "answer": 3, "why": "Business rules belong in the service or domain layer, not in the driver or unrelated classes."},
+  {"q": "Where should the 'max two loans per member' rule live in the library example?", "options": ["In the main method", "In the Book class", "In the FinePolicy", "In LibraryService"], "answer": 3, "why": "Business rules belong in the service or domain layer, not in the driver or unrelated classes."},
   {"q": "Which behaviour hurts most in a machine coding round?", "options": ["Running the program after each feature", "Using HashMaps for storage", "Building several abstractions before any feature works", "Asking whether input comes from a CLI"], "answer": 2, "why": "Early over-abstraction burns time and often leaves nothing runnable to demo."},
   {"q": "In the parking practice, why does ParkingLot not parse text commands?", "options": ["Keeping rules separate from input handling lets each change independently", "Java cannot parse strings inside a class with a TreeMap", "Parsing is always slower inside domain classes", "It is required by the Java language"], "answer": 0, "why": "Separating the parser from the rules means new commands or input formats do not touch the lot's logic."},
-  {"q": "LibraryService.issue() checks a copy is free, then stores a loan. Under concurrent calls this is:", "options": ["Safe because HashMap is synchronized", "A deadlock", "A check-then-act race that can issue one copy twice", "Safe because records are immutable"], "answer": 2, "why": "Two threads can both pass the check before either writes, so the check and the write must be made atomic."}
+  {"q": "LibraryService.issue() checks a copy is free, then stores a loan. Under concurrent calls this is:", "options": ["Safe because HashMap is synchronized", "A deadlock", "A check-then-act race that can issue one copy twice", "Safe because Book objects are immutable"], "answer": 2, "why": "Two threads can both pass the check before either writes, so the check and the write must be made atomic."}
 ]
 ```

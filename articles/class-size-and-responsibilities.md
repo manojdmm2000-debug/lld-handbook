@@ -132,7 +132,13 @@ public class Main {
     }
 }
 
-record Score(String subject, int marks) {}
+final class Score {
+    private final String subject;
+    private final int marks;
+    Score(String subject, int marks) { this.subject = subject; this.marks = marks; }
+    String getSubject() { return subject; }
+    int getMarks() { return marks; }
+}
 
 // Reason to change: how marks are stored.
 class Gradebook {
@@ -141,13 +147,16 @@ class Gradebook {
         if (marks < 0 || marks > 100) throw new IllegalArgumentException("marks must be 0-100");
         scoresByStudent.computeIfAbsent(student, s -> new ArrayList<>()).add(new Score(subject, marks));
     }
-    List<Score> scoresOf(String student) { return List.copyOf(scoresByStudent.getOrDefault(student, List.of())); }
+    List<Score> scoresOf(String student) {
+        List<Score> scores = scoresByStudent.getOrDefault(student, Collections.<Score>emptyList());
+        return Collections.unmodifiableList(new ArrayList<>(scores));
+    }
 }
 
 // Reason to change: the school's grading rules.
 class GradingPolicy {
     double average(List<Score> scores) {
-        return scores.stream().mapToInt(Score::marks).average().orElse(0);
+        return scores.stream().mapToInt(Score::getMarks).average().orElse(0);
     }
     String letterFor(double average) {
         if (average >= 85) return "A";
@@ -161,7 +170,7 @@ class GradingPolicy {
 class ReportCardFormatter {
     String format(String student, List<Score> scores, double average, String letter) {
         StringBuilder sb = new StringBuilder("Report card: " + student + "\n");
-        scores.forEach(s -> sb.append(String.format("  %-8s %3d%n", s.subject(), s.marks())));
+        scores.forEach(s -> sb.append(String.format("  %-8s %3d%n", s.getSubject(), s.getMarks())));
         sb.append(String.format("  Average %.1f, grade %s", average, letter));
         return sb.toString();
     }
@@ -211,7 +220,7 @@ How the split pays off:
 - **Switch to SMS?** Add an `SmsNotifier implements ParentNotifier` and wire it in. No existing class is edited, which is the [Open/Closed Principle](#open-closed-principle-ocp) in action.
 - **Cohesion is high.** Every method in `Gradebook` uses `scoresByStudent`; `ReportCardFormatter` only formats. No class has fields that only one method touches.
 - **The coordinator stays thin.** `ReportCardService` has four dependencies and one short method. It decides the order of steps, not the rules.
-- **Defensive copy.** `scoresOf` returns `List.copyOf(...)`, so callers cannot modify the gradebook's internal lists behind its back. A class that owns data should guard it.
+- **Defensive copy.** `scoresOf` returns `Collections.unmodifiableList(new ArrayList<>(...))`, a read-only copy, so callers cannot modify the gradebook's internal lists behind its back. A class that owns data should guard it.
 
 > **Watch out:** Splitting moves complexity into wiring. Five classes need constructing and connecting somewhere, here in `main`, in a real app in a [dependency injection](#dependency-injection-di) container. That is a fair price when the pieces change independently, and a pure cost when they do not.
 
@@ -243,8 +252,8 @@ classDiagram
     }
     class ConsoleNotifier
     class Score {
-        +subject() String
-        +marks() int
+        +getSubject() String
+        +getMarks() int
     }
     ReportCardService --> Gradebook
     ReportCardService --> GradingPolicy
@@ -270,8 +279,8 @@ Trade-off: more classes mean more wiring, more files to open and more names to l
 ## Real-world usage
 
 - **`java.time`** splits date concepts finely but cohesively: `LocalDate`, `LocalTime`, `ZonedDateTime`, `Duration`, `Period`, and formatting lives separately in `DateTimeFormatter` rather than inside the date classes.
-- **`java.net.http`** (Java 11) splits one HTTP call across focused types: `HttpClient` sends, `HttpRequest` describes the request, and `HttpResponse.BodyHandler` decides how the body is read.
-- **Spring** encourages one responsibility per bean through its stereotypes (`@Controller`, `@Service`, `@Repository`) and constructor injection, where a growing constructor makes an overloaded bean visible.
+- **JDBC (`java.sql`)** splits one database call across focused types: `Connection` owns the session and transactions, `PreparedStatement` holds one parameterised query, and `ResultSet` walks the rows. None of them tries to do the others' job.
+- **`java.util.concurrent` executors** separate concerns that a naive "thread pool" class would mix: `ThreadPoolExecutor` schedules, a `BlockingQueue` holds waiting tasks, a `ThreadFactory` creates threads, and a `RejectedExecutionHandler` decides what happens when the pool is full. Each can be replaced on its own.
 - **PMD's `GodClass` rule** flags classes using a combination of complexity, cohesion (TCC) and access to foreign data, a published heuristic rather than a raw line count.
 - **The old `java.util.Date`** is the classic counterexample: it mixed an instant, calendar fields and formatting concerns, and most of its methods were deprecated when `Calendar` and later `java.time` took those jobs.
 
@@ -344,14 +353,18 @@ import java.util.*;
 
 public class Main {
     public static void main(String[] args) {
-        Menu menu = new Menu(Map.of("Paneer Wrap", 180, "Masala Dosa", 120, "Lassi", 60));
+        Map<String, Integer> prices = new HashMap<>();
+        prices.put("Paneer Wrap", 180);
+        prices.put("Masala Dosa", 120);
+        prices.put("Lassi", 60);
+        Menu menu = new Menu(prices);
         Cart cart = new Cart(menu);
         cart.add("Paneer Wrap", 2);
         cart.add("Lassi", 1);
 
         OrderService orders = new OrderService(
-                new PricingPolicy(Map.of("SAVE50", 50)),
-                new RiderAssigner(List.of(new Rider("Ravi", 3.2), new Rider("Meena", 1.4))),
+                new PricingPolicy(Collections.singletonMap("SAVE50", 50)),
+                new RiderAssigner(Arrays.asList(new Rider("Ravi", 3.2), new Rider("Meena", 1.4))),
                 new ConsoleCustomerNotifier());
         orders.place("ORD-1", cart, "SAVE50");
         orders.place("ORD-2", cart, "BOGUS");
@@ -361,7 +374,7 @@ public class Main {
 // Reason to change: what the restaurant sells and at what price.
 class Menu {
     private final Map<String, Integer> pricesByItem;
-    Menu(Map<String, Integer> pricesByItem) { this.pricesByItem = Map.copyOf(pricesByItem); }
+    Menu(Map<String, Integer> pricesByItem) { this.pricesByItem = Collections.unmodifiableMap(new HashMap<>(pricesByItem)); }
     int priceOf(String item) {
         Integer price = pricesByItem.get(item);
         if (price == null) throw new IllegalArgumentException("not on menu: " + item);
@@ -389,13 +402,19 @@ class PricingPolicy {
     }
 }
 
-record Rider(String name, double distanceKm) {}
+final class Rider {
+    private final String name;
+    private final double distanceKm;
+    Rider(String name, double distanceKm) { this.name = name; this.distanceKm = distanceKm; }
+    String getName() { return name; }
+    double getDistanceKm() { return distanceKm; }
+}
 
 // Reason to change: how the operations team dispatches riders.
 class RiderAssigner {
     private final List<Rider> availableRiders;
     RiderAssigner(List<Rider> availableRiders) { this.availableRiders = availableRiders; }
-    Rider nearest() { return Collections.min(availableRiders, Comparator.comparingDouble(Rider::distanceKm)); }
+    Rider nearest() { return Collections.min(availableRiders, Comparator.comparingDouble(Rider::getDistanceKm)); }
 }
 
 // Reason to change: messaging channel.
@@ -416,7 +435,7 @@ class OrderService {
     void place(String orderId, Cart cart, String coupon) {
         int total = pricing.totalFor(cart.subtotal(), coupon);
         Rider rider = riders.nearest();
-        notifier.notify(orderId, "total Rs " + total + ", rider " + rider.name());
+        notifier.notify(orderId, "total Rs " + total + ", rider " + rider.getName());
     }
 }
 ```

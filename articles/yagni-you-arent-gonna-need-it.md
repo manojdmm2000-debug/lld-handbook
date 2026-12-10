@@ -61,7 +61,7 @@ public class Main {
     public static void main(String[] args) {
         InventoryConfig config = new InventoryConfig("MAIN", "INR", true, false);
         Inventory inv = new Inventory(config, new FixedThresholdPolicy(),
-                List.of(new ReorderListChannel()));
+                Collections.singletonList(new ReorderListChannel()));
         inv.addProduct(new Product("Rice 5kg", 12, 10));
         inv.addProduct(new Product("Olive oil", 4, 6));
         inv.sell("Rice 5kg", 3);
@@ -70,8 +70,26 @@ public class Main {
     }
 }
 
-record Product(String name, int stock, int reorderLevel) {}
-record InventoryConfig(String warehouse, String currency, boolean alerts, boolean multiWarehouse) {}
+final class Product {
+    private final String name;
+    private final int stock, reorderLevel;
+    Product(String name, int stock, int reorderLevel) { this.name = name; this.stock = stock; this.reorderLevel = reorderLevel; }
+    String name() { return name; }
+    int stock() { return stock; }
+    int reorderLevel() { return reorderLevel; }
+}
+
+final class InventoryConfig {
+    private final String warehouse, currency;
+    private final boolean alerts, multiWarehouse;
+    InventoryConfig(String warehouse, String currency, boolean alerts, boolean multiWarehouse) {
+        this.warehouse = warehouse; this.currency = currency; this.alerts = alerts; this.multiWarehouse = multiWarehouse;
+    }
+    String warehouse() { return warehouse; }
+    String currency() { return currency; }
+    boolean alerts() { return alerts; }
+    boolean multiWarehouse() { return multiWarehouse; }
+}
 
 interface ThresholdPolicy { boolean needsReorder(Product p); }
 class FixedThresholdPolicy implements ThresholdPolicy {
@@ -162,7 +180,7 @@ class Inventory {
         if (p.belowReorderLevel()) reorderList.add(name);
     }
 
-    List<String> reorderList() { return List.copyOf(reorderList); }
+    List<String> reorderList() { return Collections.unmodifiableList(new ArrayList<>(reorderList)); }
 }
 ```
 
@@ -220,8 +238,8 @@ Trade-off: YAGNI assumes refactoring is cheap. In a codebase without tests, or a
 
 - **Extreme Programming**: YAGNI is one of XP's core practices, paired with "the simplest thing that could possibly work", refactoring and test-driven development.
 - **Martin Fowler's "Yagni" essay** names the cost of build, delay, carry and repair, and is the usual reference when teams argue about speculative features.
-- **JDK preview features (JEP 12)**: new language features such as pattern matching for `switch` shipped as previews first, so the design could be adjusted from real feedback before it became permanent.
-- **JDK incubator modules (JEP 11)**: APIs such as the Vector API are published in `jdk.incubator.*` packages so they can change or be dropped before being standardised.
+- **`java.util.function` in Java 8**: the package ships a fixed set of functional interfaces, with primitive specialisations mainly for `int`, `long` and `double` (none for `float`, `short` or `char`) and none taking more than two arguments; anything else is left for you to declare when you actually need it.
+- **`java.util.Optional` in Java 8**: it started with a deliberately small API meant for return values; later JDK releases added methods such as `ifPresentOrElse` and `isEmpty` only after real usage showed the need.
 - **Fowler's *Refactoring* catalogue** lists "Speculative Generality" as a code smell, with refactorings such as Collapse Hierarchy and Inline Class to remove it.
 
 ## In an LLD interview
@@ -292,6 +310,7 @@ A college library wants a borrowing system: a member may hold at most 3 books, a
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 import java.util.*;
+import java.util.stream.*;
 
 public class Main {
     public static void main(String[] args) {
@@ -311,7 +330,13 @@ public class Main {
     }
 }
 
-record Loan(String title, LocalDate issuedOn) {}
+final class Loan {
+    private final String title;
+    private final LocalDate issuedOn;
+    Loan(String title, LocalDate issuedOn) { this.title = title; this.issuedOn = issuedOn; }
+    String title() { return title; }
+    LocalDate issuedOn() { return issuedOn; }
+}
 
 class Library {
     private static final int MAX_LOANS = 3;
@@ -329,7 +354,7 @@ class Library {
     }
 
     long giveBack(String memberId, String title, LocalDate today) {
-        List<Loan> loans = loansByMember.getOrDefault(memberId, List.of());
+        List<Loan> loans = loansByMember.getOrDefault(memberId, Collections.<Loan>emptyList());
         Loan loan = loans.stream().filter(l -> l.title().equals(title)).findFirst()
                 .orElseThrow(() -> new IllegalArgumentException("no such loan: " + title));
         loans.remove(loan);
@@ -338,7 +363,8 @@ class Library {
     }
 
     List<String> loansOf(String memberId) {
-        return loansByMember.getOrDefault(memberId, List.of()).stream().map(Loan::title).toList();
+        return loansByMember.getOrDefault(memberId, Collections.<Loan>emptyList()).stream()
+                .map(Loan::title).collect(Collectors.toList());
     }
 }
 ```

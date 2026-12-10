@@ -194,9 +194,9 @@ The trade-off to say out loud: patterns usually buy flexibility by adding indire
 - **Iterator:** every `Collection` returns a `java.util.Iterator`, and the enhanced `for` loop works on anything that is `Iterable`.
 - **Decorator:** `java.io` stacks wrappers such as `new BufferedReader(new InputStreamReader(in))`, each adding behaviour behind the same abstract type.
 - **Strategy:** `List.sort(Comparator)` and `TreeMap(Comparator)` let callers plug in the ordering algorithm.
-- **Observer:** Spring's `ApplicationEventPublisher` and `@EventListener` deliver application events to any number of listeners.
-- **Proxy:** Spring AOP wraps beans in proxies (JDK dynamic proxies or CGLIB) to add transactions and security around method calls.
-- **Builder:** `java.net.http.HttpRequest.newBuilder()` assembles an immutable request step by step.
+- **Observer:** `java.beans.PropertyChangeSupport` lets any number of `PropertyChangeListener`s register with a bean and be notified when one of its properties changes.
+- **Proxy:** `java.lang.reflect.Proxy.newProxyInstance` creates an object that implements given interfaces and routes every call to an `InvocationHandler`, which is how logging, timing or transaction wrappers are added without touching the real class.
+- **Builder:** `java.util.Calendar.Builder` (added in Java 8) sets date, time, time zone and locale step by step and then calls `build()` to produce the `Calendar`.
 
 ## In an LLD interview
 
@@ -231,7 +231,7 @@ It is a proven, named solution shape for a design problem that recurs across sys
 Creational patterns control how objects are created, such as Factory Method and Builder. Structural patterns deal with composing objects, such as Adapter and Decorator. Behavioral patterns distribute responsibility and communication, such as Strategy and Observer.
 
 **Q: How is a pattern different from a framework or library?**
-A library is code you call and a framework is code that calls you; both are concrete and reusable as-is. A pattern is an idea you implement each time. Frameworks are often built from patterns; Spring, for example, relies heavily on Factory, Proxy and Template Method.
+A library is code you call and a framework is code that calls you; both are concrete and reusable as-is. A pattern is an idea you implement each time. Frameworks are often built from patterns; a dependency injection container, for example, relies heavily on Factory, Proxy and Template Method, and the JDK's own `java.io` and collections are built from Decorator, Iterator and Strategy.
 
 **Q: Can you name a pattern in the Java standard library?**
 `BufferedInputStream` wrapping another `InputStream` is Decorator: it adds buffering while keeping the same interface. `Comparator` is Strategy, and `Iterator` is the Iterator pattern itself.

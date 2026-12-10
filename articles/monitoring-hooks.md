@@ -56,7 +56,7 @@ Each distinct combination of metric name and tag values is a separate time serie
 
 ### Hooks, decorators, aspects and auto-instrumentation
 
-There are four ways to add monitoring, and interviewers like candidates who can compare them. A **[Decorator](#decorator)** wraps the component's interface and times each call; it is great for generic calls-and-duration metrics but cannot see inside. An **aspect** (Spring AOP, `@Timed`) does the same declaratively. **Auto-instrumentation** such as the OpenTelemetry Java agent instruments well-known libraries (HTTP clients, JDBC) with no code at all. **Hooks** are the only option that exposes internal knowledge: the failure reason, a breaker's state transition, a cache eviction. Reusable components should offer hooks; applications often combine all four.
+There are four ways to add monitoring, and interviewers like candidates who can compare them. A **[Decorator](#decorator)** wraps the component's interface and times each call; it is great for generic calls-and-duration metrics but cannot see inside. An **aspect** or dynamic proxy (in plain Java, a `java.lang.reflect.Proxy` around the interface) does the same generically for many classes at once. **Auto-instrumentation** such as the OpenTelemetry Java agent instruments well-known libraries (HTTP clients, JDBC) with no code at all. **Hooks** are the only option that exposes internal knowledge: the failure reason, a breaker's state transition, a cache eviction. Reusable components should offer hooks; applications often combine all four.
 
 ### Push versus pull
 
@@ -70,7 +70,7 @@ Hooks push events into listeners. What happens next differs by back end: Prometh
 import java.util.*;
 
 class TicketService {
-    private final Map<String, Integer> seats = new HashMap<>(Map.of("Dune-7PM", 4));
+    private final Map<String, Integer> seats = new HashMap<>(Collections.singletonMap("Dune-7PM", 4));
     int attempts, failures;
     final List<String> analyticsEvents = null;               // misconfigured analytics client
 
@@ -155,9 +155,9 @@ class BrokenHook implements BookingHook {
 interface SeatStore { int seatsLeft(String show); void take(String show, int seats); }
 
 class FakeSeatStore implements SeatStore {          // advances the fake clock to simulate DB latency
-    private final FakeClock clock; private final Map<String, Integer> seats = new HashMap<>(Map.of("Dune-7PM", 4));
+    private final FakeClock clock; private final Map<String, Integer> seats = new HashMap<>(Collections.singletonMap("Dune-7PM", 4));
     private final Deque<Long> latencies;
-    FakeSeatStore(FakeClock clock, Long... latencies) { this.clock = clock; this.latencies = new ArrayDeque<>(List.of(latencies)); }
+    FakeSeatStore(FakeClock clock, Long... latencies) { this.clock = clock; this.latencies = new ArrayDeque<>(Arrays.asList(latencies)); }
     public int seatsLeft(String show) { clock.advance(latencies.poll()); return seats.getOrDefault(show, -1); }
     public void take(String show, int n) { seats.merge(show, -n, Integer::sum); }
 }
@@ -165,7 +165,7 @@ class FakeSeatStore implements SeatStore {          // advances the fake clock t
 class TicketService {
     private final Clock clock; private final SeatStore store; private final List<BookingHook> hooks;
     TicketService(Clock clock, SeatStore store, List<BookingHook> hooks) {
-        this.clock = clock; this.store = store; this.hooks = List.copyOf(hooks);
+        this.clock = clock; this.store = store; this.hooks = Collections.unmodifiableList(new ArrayList<>(hooks));
     }
 
     boolean book(String show, int seats) {
@@ -195,7 +195,7 @@ public class Main {
         MetricsHook metrics = new MetricsHook();
         FakeClock clock = new FakeClock();
         SeatStore store = new FakeSeatStore(clock, 40L, 25L, 10L, 35L);
-        TicketService service = new TicketService(clock, store, List.of(metrics, new AlertHook(), new BrokenHook()));
+        TicketService service = new TicketService(clock, store, Arrays.asList(metrics, new AlertHook(), new BrokenHook()));
 
         System.out.println("book 3 -> " + service.book("Dune-7PM", 3));
         System.out.println("book 2 -> " + service.book("Dune-7PM", 2));
@@ -227,23 +227,38 @@ What the output shows:
 - `AlertHook` fired after two failures in a row, and its state reset after the next success. Alert logic lives entirely outside the service.
 - Adding a tracing or audit listener tomorrow requires no change to `TicketService`.
 
-### Wiring to a real metrics library
+### Wiring to the JDK's own monitoring: JMX
+
+Java 8 needs no metrics library to expose these numbers. A listener that is also a standard MBean (JMX) can be read live by JConsole, VisualVM or a JMX-to-Prometheus exporter. The JMX naming rule matters: class `BookingStats` must implement a public interface called `BookingStatsMBean`.
 
 ```java
-class MicrometerBookingHook implements BookingHook {
-    private final MeterRegistry registry;
-    MicrometerBookingHook(MeterRegistry registry) { this.registry = registry; }
-
-    public void onSuccess(String show, int seats, long ms) {
-        registry.timer("booking.latency", "outcome", "success").record(Duration.ofMillis(ms));
-    }
-    public void onFailure(String show, String reason, long ms) {
-        registry.counter("booking.failures", "reason", reason).increment();
-    }
+public interface BookingStatsMBean {               // getters become read-only JMX attributes
+    long getSuccesses();
+    long getFailures();
+    long getTotalLatencyMs();
 }
+
+public class BookingStats implements BookingHook, BookingStatsMBean {
+    private final LongAdder successes = new LongAdder();
+    private final LongAdder failures = new LongAdder();
+    private final LongAdder latencyMs = new LongAdder();
+
+    public void onSuccess(String show, int seats, long ms) { successes.increment(); latencyMs.add(ms); }
+    public void onFailure(String show, String reason, long ms) { failures.increment(); latencyMs.add(ms); }
+
+    public long getSuccesses() { return successes.sum(); }
+    public long getFailures() { return failures.sum(); }
+    public long getTotalLatencyMs() { return latencyMs.sum(); }
+}
+
+// At start-up, in the composition root:
+BookingStats stats = new BookingStats();
+ManagementFactory.getPlatformMBeanServer()
+        .registerMBean(stats, new ObjectName("tickets:type=BookingStats"));
+TicketService service = new TicketService(clock, store, Arrays.asList(stats, new AlertHook()));
 ```
 
-The service stays the same; only the listener changes. Note that `show` is deliberately not used as a tag, because the number of shows is unbounded.
+The service stays the same; only the listener changes. Note that `show` is deliberately not used to key any counter, because the number of shows is unbounded; per-reason counters are fine because reasons are a small fixed set.
 
 > **Interview tip:** When an interviewer asks "how would you monitor this?", answer in two parts: what the component *emits* (hook events with reasons and latency) and what *consumes* them (metrics, alerts, traces). Separating the two is the design insight; naming Prometheus or Grafana alone is not.
 
@@ -300,12 +315,12 @@ Trade-off: hooks add an interface and a layer of indirection, and synchronous li
 
 ## Real-world usage
 
-- **Micrometer**: the metrics facade used by Spring Boot Actuator, with `MeterRegistry`, `Counter`, `Gauge`, `Timer` and `DistributionSummary`, exported to back ends such as Prometheus (scraped from `/actuator/prometheus`). Its **Observation API** (`Observation`, `ObservationRegistry`, `ObservationHandler`), used throughout Spring Boot 3, is a hook mechanism in its own right: code is instrumented once, and handlers turn each observation into metrics, trace spans or logs.
+- **JMX (`java.lang.management`, `javax.management`)**: the JDK's built-in monitoring interface. The platform MBean server already exposes heap, GC, thread and class-loading MBeans, and applications register their own MBeans next to them, readable by JConsole, VisualVM or exporters.
+- **Micrometer**: a vendor-neutral metrics facade with `MeterRegistry`, `Counter`, `Gauge`, `Timer` and `DistributionSummary`, exported to back ends such as Prometheus. Its **Observation API** (`Observation`, `ObservationRegistry`, `ObservationHandler`) is a hook mechanism in its own right: code is instrumented once, and handlers turn each observation into metrics, trace spans or logs.
 - **OkHttp `EventListener`**: callbacks such as `callStart`, `dnsStart`, `connectStart`, `responseHeadersEnd`, `callEnd` and `callFailed` let you measure every phase of an HTTP call without touching the client.
 - **Resilience4j event publishers**: `circuitBreaker.getEventPublisher().onStateTransition(...)` and similar hooks on `Retry` and `RateLimiter` expose internal transitions; the `resilience4j-micrometer` module turns them into metrics.
 - **Kafka clients**: `ProducerInterceptor` and `ConsumerInterceptor` are hook interfaces invoked on send, acknowledgement and consume, commonly used for monitoring and tracing.
 - **OpenTelemetry**: the Java agent auto-instruments common libraries, and the `Tracer` and `Meter` APIs let your own hooks create spans and metrics in a vendor-neutral way.
-- **JDK Flight Recorder**: subclasses of `jdk.jfr.Event` are low-overhead application events recorded alongside JVM events such as GC pauses.
 
 ## In an LLD interview
 
@@ -313,7 +328,7 @@ Trade-off: hooks add an interface and a layer of indirection, and synchronous li
 - **LRU cache**: `onHit`, `onMiss` and `onEviction` hooks give the hit ratio, the single most important cache metric, and reveal when capacity is too small.
 - **Parking lot, elevator or [Circuit Breaker](#circuit-breaker)**: state-change hooks (`onSpotAssigned`, `onElevatorStateChange`, `onStateTransition`) feed occupancy gauges and audit logs; the breaker's open event is a classic alert.
 
-**What to say:** "I'd give the component a small hook interface with default methods, for example `onAttempt`, `onSuccess(latency)` and `onFailure(reason, latency)`, and call registered listeners from one `fire` method that catches listener exceptions. A Micrometer-backed listener records a counter by bounded reason tags and a latency timer, giving rate, errors and duration. Alerting rules live in the monitoring system on top of those metrics, and tracing can be added as another listener. The component never imports a metrics vendor and its results never depend on a listener."
+**What to say:** "I'd give the component a small hook interface with default methods, for example `onAttempt`, `onSuccess(latency)` and `onFailure(reason, latency)`, and call registered listeners from one `fire` method that catches listener exceptions. A metrics listener (a JMX MBean in plain Java, or a metrics library's registry) records a counter per bounded failure reason and the call latency, giving rate, errors and duration. Alerting rules live in the monitoring system on top of those metrics, and tracing can be added as another listener. The component never imports a metrics vendor and its results never depend on a listener."
 
 Red flags interviewers notice:
 
@@ -402,8 +417,8 @@ class LruCache {
     private final LinkedHashMap<String, String> map;
 
     LruCache(int capacity, List<CacheHook> hooks) {
-        this.hooks = List.copyOf(hooks);
-        this.map = new LinkedHashMap<>(16, 0.75f, true) {          // access order = LRU
+        this.hooks = Collections.unmodifiableList(new ArrayList<>(hooks));
+        this.map = new LinkedHashMap<String, String>(16, 0.75f, true) {          // access order = LRU
             @Override protected boolean removeEldestEntry(Map.Entry<String, String> eldest) {
                 boolean evict = size() > capacity;
                 if (evict) fire(h -> h.onEviction(eldest.getKey()));
@@ -429,8 +444,8 @@ class LruCache {
 public class Main {
     public static void main(String[] args) {
         HitRatioHook stats = new HitRatioHook();
-        LruCache cache = new LruCache(2, List.of(stats, new FaultyHook()));
-        for (String key : List.of("p1", "p2", "p1", "p3", "p1", "p2", "p1")) {
+        LruCache cache = new LruCache(2, Arrays.asList(stats, new FaultyHook()));
+        for (String key : Arrays.asList("p1", "p2", "p1", "p3", "p1", "p2", "p1")) {
             String value = cache.get(key).orElseGet(() -> {
                 String loaded = "Product " + key.substring(1);         // pretend DB load
                 cache.put(key, loaded);
@@ -473,7 +488,7 @@ hits=3 misses=4 evictions=2 hitRatio=43%
 | Isolation | Listener failures must never change the business result |
 | Cost | Hooks are on the hot path; buffer slow work asynchronously |
 | Tags | Low cardinality only; IDs go to logs and traces |
-| Real tools | Micrometer (Observation API), OkHttp EventListener, Resilience4j events, Kafka interceptors |
+| Real tools | JMX MBeans, Micrometer (Observation API), OkHttp EventListener, Resilience4j events, Kafka interceptors |
 
 ## Quiz
 

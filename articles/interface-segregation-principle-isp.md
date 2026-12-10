@@ -63,7 +63,7 @@ import java.util.*;
 
 public class Main {
     public static void main(String[] args) {
-        List<LibraryItem> items = List.of(new PrintedBook("Clean Code"),
+        List<LibraryItem> items = Arrays.asList(new PrintedBook("Clean Code"),
                 new EBook("Effective Java"), new AudioCourse("Systems 101"));
         System.out.println("Download portal:");
         for (LibraryItem i : items) System.out.println("  " + i.title() + " -> " + i.downloadLink());
@@ -130,11 +130,11 @@ public class Main {
         EBook ebook = new EBook("Effective Java");
         AudioCourse course = new AudioCourse("Systems 101");
 
-        new CirculationDesk().issueAll(List.of(book, ebook), "M-42");
-        new DownloadPortal().list(List.of(ebook));
+        new CirculationDesk().issueAll(Arrays.asList(book, ebook), "M-42");
+        new DownloadPortal().list(Collections.singletonList(ebook));
         new StreamingPlayer().play(course);
         Lendable fake = m -> "fake loan for " + m;                 // one-method role: a lambda is enough
-        new CirculationDesk().issueAll(List.of(fake), "TEST");
+        new CirculationDesk().issueAll(Collections.singletonList(fake), "TEST");
     }
 }
 
@@ -255,8 +255,8 @@ Trade-off: more interfaces mean more names to learn and more `implements` clause
 - **`java.nio.channels`**: `ReadableByteChannel` and `WritableByteChannel` are separate roles; `ByteChannel` extends both for clients that need read and write.
 - **`java.util.function`**: every interface has one abstract method, which is what makes them usable as lambdas and method references.
 - **Swing `MouseListener`**: it has five methods, so `java.awt.event.MouseAdapter` provides empty implementations for clients that care about one or two, a workaround for a wide interface.
-- **Spring Data repositories**: `Repository` is a marker, `CrudRepository` adds CRUD, and since Spring Data 3.0 `PagingAndSortingRepository` no longer extends `CrudRepository`, so you can pick only the roles you need.
-- **Spring `ApplicationContext`**: it extends several narrower interfaces such as `ApplicationEventPublisher` and `ResourceLoader`, so a bean that only publishes events can depend on `ApplicationEventPublisher` alone.
+- **`java.util.concurrent` executors**: `Executor` has only `execute`, `ExecutorService` adds `submit` and lifecycle methods, and `ScheduledExecutorService` adds scheduling, so a class that just runs tasks can depend on `Executor` alone and be tested with `Runnable::run`.
+- **`Iterable`, `Collection`, `NavigableMap`**: code that only loops can accept an `Iterable<T>`, and only clients that need ordered lookups such as `floorKey` depend on `NavigableMap` rather than plain `Map`.
 
 ## In an LLD interview
 
@@ -349,7 +349,13 @@ interface Restockable   { void load(String slot, String product, int priceCents,
 interface CashReport    { int cashCollectedCents(); }
 
 class SnackMachine implements CustomerPanel, Restockable, CashReport {
-    private record Slot(String product, int price, int qty) {}
+    private static final class Slot {                 // immutable slot state
+        private final String product; private final int price, qty;
+        Slot(String product, int price, int qty) { this.product = product; this.price = price; this.qty = qty; }
+        String product() { return product; }
+        int price() { return price; }
+        int qty() { return qty; }
+    }
     private final Map<String, Slot> slots = new HashMap<>();
     private int cash;
 

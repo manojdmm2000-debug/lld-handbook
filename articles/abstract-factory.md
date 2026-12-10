@@ -53,7 +53,7 @@ The two often appear together: each method of a concrete abstract factory is fre
 
 - **Interface factory** (as in the example): every family implements every method. Strongest guarantee, most boilerplate.
 - **Abstract base factory with defaults**: shared behaviour lives in a base class and families override only what differs. Fewer lines, but a forgotten override silently uses the default family's product.
-- **Registry of factories**: a `Map<String, Supplier<RegionFactory>>` or DI profiles select the family by configuration key. This is how you pick a family at runtime without a growing `switch`.
+- **Registry of factories**: a `Map<String, Supplier<RegionFactory>>` filled once at startup selects the family by configuration key. This is how you pick a family at runtime without a growing `switch`.
 - **Prototype-based factory**: the factory is configured with sample objects and clones them, so new families are data, not classes. See [Prototype](#prototype).
 - **Stateful factory**: a concrete factory can hold shared family state, such as one SDK client or one invoice sequence, that all its products use.
 
@@ -61,7 +61,7 @@ The two often appear together: each method of a concrete abstract factory is fre
 
 - **[Builder](#builder)** assembles *one* complex object step by step; Abstract Factory returns *several* simple objects in one call each.
 - **[Bridge](#bridge)** separates an abstraction from its implementation hierarchy. An Abstract Factory is often used to create and wire the right implementation side of a Bridge.
-- **A DI container** can be seen as a generic Abstract Factory; Spring profiles that swap a whole set of beans are the same idea at configuration level.
+- **A DI container** can be seen as a generic Abstract Factory; container features that swap a whole set of registered implementations per environment (test versus production) are the same idea at configuration level.
 
 ## How it works in code
 
@@ -166,11 +166,11 @@ class Checkout {
 
 public class Main {
     static PaymentProviderFactory factoryFor(String configured) {
-        return switch (configured) {            // the only place that names concrete classes
-            case "paytrix"  -> new PaytrixFactory();
-            case "cardnest" -> new CardNestFactory();
-            default -> throw new IllegalArgumentException(configured);
-        };
+        switch (configured) {                   // the only place that names concrete classes
+            case "paytrix":  return new PaytrixFactory();
+            case "cardnest": return new CardNestFactory();
+            default: throw new IllegalArgumentException(configured);
+        }
     }
 
     public static void main(String[] args) {
@@ -253,7 +253,7 @@ Trade-offs: the pattern adds an interface per product plus a factory per family,
 - **JDBC `java.sql.Connection`** creates a matching set of driver-specific objects: `createStatement()`, `prepareStatement()`, `prepareCall()` and `getMetaData()`.
 - **`javax.xml.parsers.DocumentBuilderFactory`** and **`javax.xml.transform.TransformerFactory`**: `newInstance()` locates one implementation, and the factory then creates that implementation's builders or transformers without your code naming vendor classes. (Each mainly creates one product type, so some authors classify them as factory methods.)
 - **Swing look-and-feel**: the installed `LookAndFeel` and `UIManager` supply the UI delegates for every component, so all widgets in a window share one visual family.
-- **Spring profiles**: `@Profile("test")` versus `@Profile("prod")` configuration classes that each define the same set of beans swap a whole family of implementations at once.
+- **`java.util.ServiceLoader`-discovered providers**: a provider JAR that registers one factory interface in `META-INF/services` lets the application swap a whole family (for example test fakes versus production clients) by changing what is on the classpath, without naming the concrete factory in code.
 
 ## In an LLD interview
 
@@ -288,7 +288,7 @@ It guarantees consistency across several related products. Factory Method varies
 Adding a new family is easy: write one new concrete factory. Adding a new product kind is hard: the factory interface and every existing concrete factory must change.
 
 **Q: How would you choose which concrete factory to use at runtime?**
-Read configuration at startup and map it to a factory in one place, such as a small switch, a map from name to factory, or a DI container profile. Then inject that single factory into the clients.
+Read configuration at startup and map it to a factory in one place, such as a small switch, a map from name to factory, or a `ServiceLoader` lookup. Then inject that single factory into the clients.
 
 **Q: What is a real Java example of Abstract Factory?**
 `java.nio.file.FileSystem` creates paths, path matchers and watch services that all belong to one file system provider, and mixing providers throws `ProviderMismatchException`. JDBC's `Connection` similarly creates statements and metadata that belong to the same driver.
@@ -380,11 +380,14 @@ class InvoiceService {
 
 public class Main {
     // The one place that maps configuration to a family.
-    static final Map<String, Supplier<RegionFactory>> REGIONS =
-            Map.of("IN", IndiaFactory::new, "DE", GermanyFactory::new);
+    static final Map<String, Supplier<RegionFactory>> REGIONS = new HashMap<>();
+    static {
+        REGIONS.put("IN", IndiaFactory::new);
+        REGIONS.put("DE", GermanyFactory::new);
+    }
 
     public static void main(String[] args) {
-        for (String hotelCountry : List.of("IN", "DE")) {
+        for (String hotelCountry : Arrays.asList("IN", "DE")) {
             InvoiceService service = new InvoiceService(REGIONS.get(hotelCountry).get());
             System.out.println(service.invoice("Asha", 450_000));
             System.out.println(service.invoice("Jonas", 1_250_050));

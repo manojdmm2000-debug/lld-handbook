@@ -176,17 +176,19 @@ Now impossible combinations cannot exist, because there is exactly one current s
 
 ### Checking the simpler option
 
-Before writing State classes, ask whether a Java `enum` with a transition method is enough. For three states with trivial actions, an `enum` with a `switch` expression is often perfectly fine and shorter:
+Before writing State classes, ask whether a Java `enum` with a transition method is enough. For three states with trivial actions, an `enum` with a plain `switch` is often perfectly fine and shorter:
 
 ```java
 enum Mode {
     STOPPED, PLAYING, PAUSED;
 
     Mode onPause() {
-        return switch (this) {
-            case PLAYING -> PAUSED;
-            case STOPPED, PAUSED -> this;
-        };
+        switch (this) {
+            case PLAYING: return PAUSED;
+            case STOPPED:
+            case PAUSED:  return this;
+            default: throw new AssertionError(this);
+        }
     }
 }
 ```
@@ -242,10 +244,10 @@ The trade-off: the process takes a few minutes of thinking, which is cheap compa
 ## Real-world usage
 
 - **Strategy in the JDK:** `ThreadPoolExecutor` takes a `RejectedExecutionHandler`, with built-in policies such as `AbortPolicy` and `CallerRunsPolicy`, so the overload behaviour is pluggable.
-- **State machines:** the Spring Statemachine project provides states, events and transitions as a framework for exactly the "behaviour by mode" force.
+- **Behaviour by mode in the JDK:** `java.lang.Thread` reacts to `start()` according to its `Thread.State`: a `NEW` thread starts running, while a thread in any other state throws `IllegalThreadStateException`. `Iterator.remove()` likewise is legal only after `next()`. These are the "behaviour by mode" forces that the State pattern makes explicit when the modes multiply.
 - **Adapter:** `java.io.InputStreamReader` adapts a byte-oriented `InputStream` to the character-oriented `Reader` interface.
 - **Composite:** `java.awt.Container` is itself a `Component` that holds other components, so a panel and a button can be treated uniformly.
-- **Chain of Responsibility:** servlet `Filter` chains pass a request through optional handlers, each deciding whether to continue.
+- **Chain of Responsibility:** `ClassLoader` delegation passes a `loadClass` request to the parent loader first, and each loader in the chain either returns the class or lets the next one try.
 
 ## In an LLD interview
 
@@ -314,7 +316,12 @@ Each requirement has its own force: a varying algorithm (Strategy for `FeePolicy
 ```java
 import java.util.*;
 
-record Point(double lat, double lon) {}
+final class Point {
+    private final double lat, lon;
+    Point(double lat, double lon) { this.lat = lat; this.lon = lon; }
+    double lat() { return lat; }
+    double lon() { return lon; }
+}
 
 // Adapter: our interface, and the legacy SDK we cannot change.
 interface DistanceService { double km(Point from, Point to); }

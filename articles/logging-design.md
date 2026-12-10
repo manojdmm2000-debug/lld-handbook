@@ -117,7 +117,8 @@ final class LogContext {                               // like SLF4J's MDC: per-
 }
 
 class StructuredLogger {
-    private static final Set<String> SENSITIVE = Set.of("card", "email", "password");
+    private static final Set<String> SENSITIVE =
+            Collections.unmodifiableSet(new HashSet<>(Arrays.asList("card", "email", "password")));
     private final String component; private final Level minLevel; private final Consumer<String> sink;
 
     StructuredLogger(String component, Level minLevel, Consumer<String> sink) {
@@ -195,20 +196,23 @@ What to notice:
 
 The demo's JSON building is naive (no escaping of quotes or newlines); real encoders handle that, which also blocks log injection.
 
-### The same ideas with SLF4J
+### The same ideas with java.util.logging
+
+The JDK ships its own logging API, `java.util.logging` (JUL), so a Java 8 service can apply the same rules with no library at all. JUL has no MDC, so the request ID comes from your own per-thread context (like `LogContext` above) and a custom `Formatter` adds it to every line.
 
 ```java
-private static final Logger log = LoggerFactory.getLogger(CheckoutService.class);
+private static final Logger log = Logger.getLogger(CheckoutService.class.getName());
 
-MDC.put("requestId", requestId);           // usually in a servlet filter or interceptor
+LogContext.put("requestId", requestId);    // usually at the entry point of the request
 try {
-    log.info("checkout.started cartId={} items={}", cartId, items);   // no formatting cost if disabled
-    log.atInfo().addKeyValue("cartId", cartId).log("checkout.started"); // SLF4J 2 fluent API
+    log.log(Level.INFO, "checkout.started cartId={0} items={1}",
+            new Object[] {cartId, items});   // message formatted only if INFO is enabled
+    log.fine(() -> "cart detail: " + describe(cart));   // Java 8 Supplier overload: lambda runs only if FINE is on
     payments.charge(cartId);
 } catch (PaymentException e) {
-    log.error("checkout.failed cartId={}", cartId, e);  // exception last: stack trace is kept
+    log.log(Level.SEVERE, "checkout.failed cartId=" + cartId, e);  // Throwable overload keeps the stack trace
 } finally {
-    MDC.remove("requestId");
+    LogContext.clear();
 }
 ```
 
@@ -247,8 +251,8 @@ Trade-off: more logging means more insight but also cost (storage, ingestion fee
 
 - **SLF4J**: the standard logging facade in Java; `MDC` for per-thread context, parameterised `{}` messages, and since SLF4J 2.0 a fluent API (`log.atInfo().addKeyValue(...).log(...)`) for key-value pairs.
 - **Logback and Log4j 2**: the common backends. Logback offers `AsyncAppender`; Log4j 2 offers asynchronous loggers built on the LMAX Disruptor and `JsonTemplateLayout` for JSON output. The `logstash-logback-encoder` library is a widely used JSON encoder for Logback.
-- **Spring Boot**: since 3.4 it supports structured console and file logging out of the box via `logging.structured.format.console` with formats such as `ecs` and `logstash`.
-- **Micrometer Tracing and OpenTelemetry**: in Spring Boot 3, Micrometer Tracing puts `traceId` and `spanId` into the MDC so every log line links to its trace; the OpenTelemetry Java agent can inject `trace_id` and `span_id` into Logback and Log4j MDC the same way.
+- **`java.util.logging` (JUL)**: built into the JDK since 1.4, with `Logger`, `Handler` (`ConsoleHandler`, `FileHandler`), `Formatter`, levels from `SEVERE` to `FINEST`, and, since Java 8, `Supplier<String>` overloads for lazily built messages.
+- **Micrometer Tracing and OpenTelemetry**: Micrometer Tracing puts `traceId` and `spanId` into the MDC so every log line links to its trace; the OpenTelemetry Java agent can inject `trace_id` and `span_id` into Logback and Log4j MDC the same way.
 - **Log4Shell (CVE-2021-44228)**: the December 2021 Log4j 2 vulnerability in which logging an attacker-controlled string triggered JNDI lookups and remote code execution, the clearest lesson that log input is untrusted input.
 
 ## In an LLD interview
@@ -297,10 +301,10 @@ Logging at every layer duplicates stack traces, inflates error metrics and makes
 Metrics. A counter is cheap, can be aggregated and alerted on directly, and does not depend on parsing text. Logs are better for explaining individual failures once the metric shows something is wrong.
 
 **Q: Follow-up: a request hands work to a thread pool and the worker's log lines have no request ID. Why, and how do you fix it?**
-MDC is stored in a thread-local, so the worker thread has its own, empty context. Capture a snapshot (`MDC.getCopyOfContextMap()`) when submitting the task, set it on the worker before running and clear it afterwards, typically in a wrapping executor or task decorator; Spring's `TaskDecorator` is a common hook for this.
+MDC is stored in a thread-local, so the worker thread has its own, empty context. Capture a snapshot (`MDC.getCopyOfContextMap()`) when submitting the task, set it on the worker before running and clear it afterwards, typically in a wrapping executor that decorates every submitted `Runnable` or `Callable`.
 
 **Q: Follow-up: is `log.debug("order {}", order)` free when DEBUG is disabled?**
-Almost. Formatting and `toString()` are skipped, but the arguments are still evaluated and a varargs array may be allocated. If computing an argument is expensive, guard with `isDebugEnabled()` or use the SLF4J 2 fluent API with a supplier so the work happens only when the level is enabled.
+Almost. Formatting and `toString()` are skipped, but the arguments are still evaluated and a varargs array may be allocated. If computing an argument is expensive, guard with `isDebugEnabled()` (or `isLoggable(Level.FINE)` in `java.util.logging`), or use a `Supplier<String>` overload such as JUL's `log.fine(() -> ...)` so the work happens only when the level is enabled.
 
 **Q: Follow-up: when would you choose an asynchronous appender, and what do you give up?**
 When log I/O is measurably adding latency under high throughput, because an async appender moves the write off the request thread into a buffer. You give up a guarantee: on a crash the buffered lines can be lost, and when the buffer is full the appender either blocks or drops events depending on configuration. Audit logs therefore usually stay synchronous or go to a durable queue.

@@ -114,6 +114,7 @@ Each class repeats both its mode's volume policy and its output's connection det
 ### After: two hierarchies, one reference between them
 
 ```java
+import java.util.Arrays;
 import java.util.List;
 
 // Implementor: the low-level "how sound gets out" side.
@@ -165,7 +166,7 @@ class CastDevice implements AudioOutput {
 
 public class Main {
     public static void main(String[] args) {
-        List<AudioOutput> outputs = List.of(new Speaker(), new BluetoothHeadset(), new CastDevice());
+        List<AudioOutput> outputs = Arrays.asList(new Speaker(), new BluetoothHeadset(), new CastDevice());
         for (AudioOutput out : outputs) {
             new BasicPlayer(out).play("Track 7");
             new PartyPlayer(out).play("Track 7");

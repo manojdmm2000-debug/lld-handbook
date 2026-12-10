@@ -87,7 +87,14 @@ class BoundedBuffer<T> {
     }
 }
 
-record Notification(int userId, String text) {}
+// Immutable message: safe to hand from producer to consumer.
+final class Notification {
+    private final int userId;
+    private final String text;
+    Notification(int userId, String text) { this.userId = userId; this.text = text; }
+    int userId() { return userId; }
+    String text() { return text; }
+}
 
 public class Main {
     static final Notification POISON = new Notification(-1, "STOP");
@@ -153,7 +160,13 @@ import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.*;
 
-record Notification(int userId, String channel) {}
+final class Notification {
+    private final int userId;
+    private final String channel;
+    Notification(int userId, String channel) { this.userId = userId; this.channel = channel; }
+    int userId() { return userId; }
+    String channel() { return channel; }
+}
 
 public class Main {
     static final Notification POISON = new Notification(-1, "none");
@@ -253,7 +266,7 @@ Trade-offs:
 - **Logger**: an async `Logger` enqueues `LogEvent` records and one writer thread appends to the file, so request threads never wait for disk.
 - **Food delivery or cab booking**: incoming ride requests are queued and matched by `DispatcherWorker` threads; partition by city or region so one hot city does not starve others, and events per ride stay in order.
 
-**What to say:** "I'll decouple the request path from the slow gateway with a bounded `ArrayBlockingQueue`. Request threads produce `Notification` records, which are immutable so the handoff is safe, and a small pool of consumers sends them. When the queue is full, I'll use `offer` with a short timeout and fall back to rejecting or persisting the event, so a gateway outage applies back-pressure instead of an OutOfMemoryError. For shutdown I'll stop accepting new events, drain the queue, and send one poison pill per consumer. If per-order ordering matters, I'll partition by order ID with one consumer per partition."
+**What to say:** "I'll decouple the request path from the slow gateway with a bounded `ArrayBlockingQueue`. Request threads produce `Notification` objects, which are immutable so the handoff is safe, and a small pool of consumers sends them. When the queue is full, I'll use `offer` with a short timeout and fall back to rejecting or persisting the event, so a gateway outage applies back-pressure instead of an OutOfMemoryError. For shutdown I'll stop accepting new events, drain the queue, and send one poison pill per consumer. If per-order ordering matters, I'll partition by order ID with one consumer per partition."
 
 **Red flags interviewers notice:**
 
@@ -317,7 +330,13 @@ import java.util.*;
 import java.util.concurrent.*;
 
 enum Stage { PLACED, COOKED, DELIVERED }
-record OrderEvent(int orderId, Stage stage) {}
+final class OrderEvent {
+    private final int orderId;
+    private final Stage stage;
+    OrderEvent(int orderId, Stage stage) { this.orderId = orderId; this.stage = stage; }
+    int orderId() { return orderId; }
+    Stage stage() { return stage; }
+}
 
 class OrderEventRouter {
     static final OrderEvent POISON = new OrderEvent(-1, Stage.PLACED);
@@ -332,7 +351,7 @@ class OrderEventRouter {
             BlockingQueue<OrderEvent> q = new ArrayBlockingQueue<>(8);
             partitions.add(q);
             int me = p;
-            consumers.add(Thread.ofPlatform().start(() -> {
+            consumers.add(Main.startThread(() -> {
                 Map<Integer, Integer> lastStage = new HashMap<>();   // confined to this consumer
                 try {
                     for (OrderEvent e = q.take(); e != POISON; e = q.take()) {
@@ -360,12 +379,19 @@ class OrderEventRouter {
 }
 
 public class Main {
+    // Java 8 helper: create and start a platform thread.
+    static Thread startThread(Runnable task) {
+        Thread t = new Thread(task);
+        t.start();
+        return t;
+    }
+
     public static void main(String[] args) throws InterruptedException {
         OrderEventRouter router = new OrderEventRouter(2);
         List<Thread> producers = new ArrayList<>();
         for (int p = 0; p < 3; p++) {
             int first = p;
-            producers.add(Thread.ofPlatform().start(() -> {
+            producers.add(startThread(() -> {
                 try {
                     for (Stage stage : Stage.values())                  // interleave orders per stage
                         for (int id = first; id < 100; id += 3) router.publish(new OrderEvent(id, stage));

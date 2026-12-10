@@ -38,7 +38,7 @@ In Java, a variable of a class type never contains the object itself. It holds a
 - `==` asks "same object?" (identity).
 - `equals` asks "equivalent object?" and means whatever the class defines. The default inherited from `Object` is identity, so you must override it, together with `hashCode`, when value-based equality matters, for example for a `Location` used as a `HashMap` key.
 
-The `equals` contract requires it to be reflexive, symmetric, transitive, consistent, and to return false for `null`. The `hashCode` contract adds one rule: equal objects must have equal hash codes. Unequal objects may collide; that only costs performance. `java.util.Objects.equals(a, b)` and `Objects.hash(...)` are the null-safe helpers for writing these by hand, and records generate both automatically from their components.
+The `equals` contract requires it to be reflexive, symmetric, transitive, consistent, and to return false for `null`. The `hashCode` contract adds one rule: equal objects must have equal hash codes. Unequal objects may collide; that only costs performance. `java.util.Objects.equals(a, b)` and `Objects.hash(...)` are the null-safe helpers for writing these by hand, and IDEs can generate both from the fields you pick.
 
 This split is the root of the [Value Objects vs Entities](#value-objects-vs-entities) distinction: value objects are compared by state, entities by identity, usually through a stable ID.
 
@@ -54,7 +54,7 @@ Because assignment only aliases, getting an independent object needs an explicit
 
 ### How objects come into being
 
-Most objects are created with `new`, which allocates memory, sets fields to defaults, and runs the constructor chain. Others come from static factory methods (`List.of`, `LocalDate.of`), which may return cached or shared instances, from `clone()`, from deserialization, or from reflection, as frameworks like Spring and Hibernate do. That is why identity cannot be assumed from "I called a method that returned an object"; only `new` guarantees a fresh one. The full journey is covered in [Object Lifecycle](#object-lifecycle).
+Most objects are created with `new`, which allocates memory, sets fields to defaults, and runs the constructor chain. Others come from static factory methods (`Integer.valueOf`, `LocalDate.of`), which may return cached or shared instances, from `clone()`, from deserialization, or from reflection, as serialization libraries and dependency-injection containers do. That is why identity cannot be assumed from "I called a method that returned an object"; only `new` guarantees a fresh one. The full journey is covered in [Object Lifecycle](#object-lifecycle).
 
 > **Key insight:** The design question behind every object is "does identity matter here?" If yes, give it an ID and keep identity equality. If no, make it an immutable value and let equality follow its data. Most aliasing bugs come from a value that was accidentally modelled as a mutable identity object.
 
@@ -106,10 +106,25 @@ Both rides alias one mutable `Location`, so editing one silently edits the other
 ```java
 import java.util.*;
 
-record Location(double lat, double lng, String label) {
+final class Location {
+    private final double lat, lng;
+    private final String label;
+
+    Location(double lat, double lng, String label) { this.lat = lat; this.lng = lng; this.label = label; }
+
     Location withAdjustment(double newLat, String newLabel) {
         return new Location(newLat, lng, newLabel);
     }
+    String label() { return label; }
+
+    @Override public boolean equals(Object o) {
+        if (this == o) return true;
+        if (!(o instanceof Location)) return false;
+        Location l = (Location) o;
+        return Double.compare(lat, l.lat) == 0 && Double.compare(lng, l.lng) == 0 && label.equals(l.label);
+    }
+    @Override public int hashCode() { return Objects.hash(lat, lng, label); }
+    @Override public String toString() { return "Location[lat=" + lat + ", lng=" + lng + ", label=" + label + "]"; }
 }
 
 class Ride {
@@ -156,7 +171,7 @@ Rides from Home: 2
 Alias sees same ride: R1 Side gate
 ```
 
-Now a `Location` can't be edited in place; changing a pickup means pointing the ride at a new value. Because `Location` is a record, `equals` and `hashCode` compare fields, so two separately created "Home" locations count as the same map key. `Ride` keeps identity semantics: two rides are different even with the same pickup, and the alias `copyOfR1Ref` sees R1's change because it is the same ride.
+Now a `Location` can't be edited in place; changing a pickup means pointing the ride at a new value. Because `Location` is a `final` class with `final` fields that overrides `equals` and `hashCode` to compare those fields, so two separately created "Home" locations count as the same map key. `Ride` keeps identity semantics: two rides are different even with the same pickup, and the alias `copyOfR1Ref` sees R1's change because it is the same ride.
 
 ## Diagram
 
@@ -192,7 +207,7 @@ Trade-off: immutable value objects mean a new allocation per change, which is al
 - **`java.lang.Integer.valueOf`** caches instances for -128 to 127, which is why `==` on small boxed values appears to work and on larger values does not.
 - **`java.util.IdentityHashMap`** deliberately uses `==` and `System.identityHashCode` instead of `equals` and `hashCode`; it is used for tasks such as tracking already-visited objects during graph copying or serialization.
 - **`java.util.Objects`** (since Java 7) provides `equals`, `hash` and `requireNonNull`, the standard building blocks for hand-written `equals`/`hashCode`.
-- **Java records** generate `equals`, `hashCode` and `toString` from their components, making value semantics the default for data carriers.
+- **`java.time.LocalDate`** is a value class: `equals` compares year, month and day, and every "change" such as `plusDays(1)` returns a new object, so dates are safe to share and to use as map keys.
 - **Hibernate** guarantees that within one session, loading the same database row twice returns the same Java object, so `==` works for entities inside a session but not across sessions; this is why entity `equals` is usually based on a stable business key or ID.
 
 ## In an LLD interview
@@ -203,7 +218,7 @@ Object identity and aliasing show up quietly in many problems:
 - **BookMyShow:** `Seat` objects in a `Show` are identity objects with state (free, held, booked). A `SeatId` (row plus number) used as a map key must have correct `equals`/`hashCode`, or lookups silently miss.
 - **LRU cache:** the cache key's `equals` and `hashCode` decide whether a `get` finds the entry; a mutable key changed after insertion becomes unreachable and leaks memory.
 
-**What to say:** "For each type I decide whether identity matters. Entities like Booking or Ride have an ID and identity-based equality; values like Money, Location or SeatId are immutable records with value equality, so they are safe to share and to use as map keys. Getters never hand out internal mutable objects, so there is no aliasing between aggregates."
+**What to say:** "For each type I decide whether identity matters. Entities like Booking or Ride have an ID and identity-based equality; values like Money, Location or SeatId are immutable value classes with value equality, so they are safe to share and to use as map keys. Getters never hand out internal mutable objects, so there is no aliasing between aggregates."
 
 **Red flags interviewers notice:**
 
@@ -216,9 +231,9 @@ Object identity and aliasing show up quietly in many problems:
 
 - **Thinking assignment copies an object.** `Location b = a;` creates an alias. Fix: use a copy constructor, a `with...` method, or an immutable type when you need independence.
 - **Comparing objects with `==`.** It checks identity and often returns false for equal data. Fix: use `equals`, or `Objects.equals` when either side may be null.
-- **Overriding `equals` without `hashCode`.** `HashMap` and `HashSet` use `hashCode` first, so equal objects with different hash codes end up as duplicate keys. Fix: always override both, or use a record.
+- **Overriding `equals` without `hashCode`.** `HashMap` and `HashSet` use `hashCode` first, so equal objects with different hash codes end up as duplicate keys. Fix: always override both together, from the same fields.
 - **Mutating an object used as a map key.** If a key's fields change after insertion, its hash code changes and the map can no longer find it. Fix: make keys immutable.
-- **Returning internal mutable objects from getters.** Returning the live `List` of passengers lets callers modify the ride behind its back. Fix: return `List.copyOf(...)` or an unmodifiable view.
+- **Returning internal mutable objects from getters.** Returning the live `List` of passengers lets callers modify the ride behind its back. Fix: return `Collections.unmodifiableList(new ArrayList<>(...))` or an unmodifiable view.
 - **Shallow copies of mutable graphs.** Copying a `Ride` but sharing its mutable `Location` brings back aliasing. Fix: deep-copy mutable parts or make them immutable.
 
 ## Interview questions
@@ -252,7 +267,7 @@ The object's hash code changes, so the set looks in the wrong bucket and `contai
 
 ## Practice
 
-A hotel booking system stores bookings per room keyed by a `StayDates` value (check-in day and check-out day, as integers). Write `StayDates` as a regular `final` class (not a record) with correct `equals` and `hashCode`, validating that check-out is after check-in. Show that two separately created equal `StayDates` collapse to one entry in a `HashSet`, and add an `overlaps` method that a booking service could use to reject double bookings.
+A hotel booking system stores bookings per room keyed by a `StayDates` value (check-in day and check-out day, as integers). Write `StayDates` as an immutable `final` class with correct `equals` and `hashCode`, validating that check-out is after check-in. Show that two separately created equal `StayDates` collapse to one entry in a `HashSet`, and add an `overlaps` method that a booking service could use to reject double bookings.
 
 **Hint:** Use `Objects.hash` for `hashCode`, and make both fields `final` so the hash can never change.
 
@@ -280,7 +295,8 @@ final class StayDates {
 
     @Override public boolean equals(Object o) {
         if (this == o) return true;
-        if (!(o instanceof StayDates s)) return false;
+        if (!(o instanceof StayDates)) return false;
+        StayDates s = (StayDates) o;
         return checkIn == s.checkIn && checkOut == s.checkOut;
     }
 
@@ -296,7 +312,7 @@ public class Main {
         System.out.println("a == b: " + (a == b));
         System.out.println("a.equals(b): " + a.equals(b));
 
-        Set<StayDates> requested = new HashSet<>(List.of(a));
+        Set<StayDates> requested = new HashSet<>(Collections.singletonList(a));
         requested.add(b);
         System.out.println("Distinct stays: " + requested.size());
 
@@ -343,9 +359,9 @@ Rejected: check-out must be after check-in
 ```quiz
 [
   {"q": "After `Location b = a;` and then `b.label = \"Gate\";`, what is `a.label`?", "options": ["Unchanged", "\"Gate\"", "null", "It does not compile"], "answer": 1, "why": "Assignment copies the reference, so a and b point to the same object."},
-  {"q": "Two records `new Point(1,2)` and `new Point(1,2)` are compared. Which is true?", "options": ["== is true and equals is true", "== is true and equals is false", "== is false and equals is true", "Both are false"], "answer": 2, "why": "They are different objects, but records generate value-based equals."},
+  {"q": "Point is an immutable class whose equals compares x and y. `new Point(1,2)` and `new Point(1,2)` are compared. Which is true?", "options": ["== is true and equals is true", "== is true and equals is false", "== is false and equals is true", "Both are false"], "answer": 2, "why": "They are different objects, but the overridden equals compares values."},
   {"q": "A class overrides equals but not hashCode. What breaks first?", "options": ["Sorting with Comparator", "String concatenation", "Serialization", "HashMap and HashSet lookups"], "answer": 3, "why": "Hash-based collections check hashCode before equals, so equal objects land in different buckets."},
   {"q": "A method receives a Ride and executes `ride = new Ride(\"R9\", loc);`. What does the caller see?", "options": ["Its variable still points at the original ride", "Its variable now points at R9", "A compile error", "The original ride's fields are overwritten with R9's"], "answer": 0, "why": "Java passes the reference by value, so reassigning the parameter does not affect the caller's variable."},
-  {"q": "Which key type is the safest choice for a HashMap of bookings?", "options": ["A mutable Booking entity whose equals uses its status", "A StringBuilder holding the seat code", "An immutable SeatId record", "An int[] array of row and seat"], "answer": 2, "why": "An immutable record has stable value-based equals and hashCode; arrays use identity and mutable keys can change their hash."}
+  {"q": "Which key type is the safest choice for a HashMap of bookings?", "options": ["A mutable Booking entity whose equals uses its status", "A StringBuilder holding the seat code", "An immutable SeatId value class", "An int[] array of row and seat"], "answer": 2, "why": "An immutable value class has stable value-based equals and hashCode; arrays use identity and mutable keys can change their hash."}
 ]
 ```

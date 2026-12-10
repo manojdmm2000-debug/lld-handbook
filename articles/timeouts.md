@@ -13,7 +13,7 @@ A food delivery app shows each restaurant's menu by calling a menu service. One 
 
 ## The idea
 
-Without a timeout, a call to another process can block indefinitely: the network may drop packets silently, or the other side may be stuck in a lock or a GC pause. Several defaults are infinite; for example, `java.net.HttpURLConnection` has connect and read timeouts of 0, which means wait forever, and the JDK's `HttpClient` has no request timeout unless you set one. Every remote call, lock acquisition and queue wait that can block should have an explicit limit.
+Without a timeout, a call to another process can block indefinitely: the network may drop packets silently, or the other side may be stuck in a lock or a GC pause. Several defaults are infinite; for example, `java.net.HttpURLConnection` has connect and read timeouts of 0, which means wait forever, and a JDBC `Statement` has no query timeout unless you call `setQueryTimeout`. Every remote call, lock acquisition and queue wait that can block should have an explicit limit.
 
 ### Kinds of timeouts
 
@@ -106,18 +106,19 @@ class HangingMenuClient implements MenuClient {     // simulates a server that n
     final CountDownLatch never = new CountDownLatch(1);
     volatile boolean interrupted;
     public List<String> menu(String id) throws InterruptedException {
-        try { never.await(); return List.of(); }
+        try { never.await(); return Collections.emptyList(); }
         catch (InterruptedException e) { interrupted = true; throw e; }
     }
 }
 
 class FastMenuClient implements MenuClient {
-    public List<String> menu(String id) { return List.of("Paneer Tikka", "Dal Makhani"); }
+    public List<String> menu(String id) { return Arrays.asList("Paneer Tikka", "Dal Makhani"); }
 }
 
 class MenuService {
     private final ExecutorService pool = Executors.newFixedThreadPool(2);
-    private final Map<String, List<String>> lastKnown = Map.of("R7", List.of("Paneer Tikka (cached)"));
+    private final Map<String, List<String>> lastKnown =
+            Collections.singletonMap("R7", Collections.singletonList("Paneer Tikka (cached)"));
 
     List<String> menuWithTimeout(MenuClient client, String id, long timeoutMs) {
         Future<List<String>> f = pool.submit(() -> client.menu(id));
@@ -126,7 +127,7 @@ class MenuService {
         } catch (TimeoutException e) {
             f.cancel(true);                                  // stop the work, free the thread
             System.out.println("  timed out after " + timeoutMs + "ms, serving cached menu");
-            return lastKnown.getOrDefault(id, List.of());
+            return lastKnown.getOrDefault(id, Collections.<String>emptyList());
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new IllegalStateException("interrupted while waiting for menu", e);
@@ -159,7 +160,7 @@ fast  -> [Paneer Tikka, Dal Makhani]
 hung worker was interrupted: true
 ```
 
-`CompletableFuture` (Java 9 and later) offers the same idea fluently with `orTimeout(...)`, which completes exceptionally with a `TimeoutException`, and `completeOnTimeout(value, ...)`, which completes with a fallback value. Note that neither cancels the underlying work by itself; they only complete the future you are waiting on.
+Java 8's `CompletableFuture` has no timeout operators of its own. You either block with `get(timeout, unit)` as above, or, to stay non-blocking, schedule a timer on a `ScheduledExecutorService` that completes the future exceptionally with a `TimeoutException` or with a fallback value if it is still pending; the Practice section builds that helper. (Java 9 later added `orTimeout` and `completeOnTimeout`, which do the same thing.) Note that completing the future from a timer does not cancel the underlying work; it only completes the future you are waiting on.
 
 ### Sharing one budget with a deadline
 
@@ -224,7 +225,10 @@ class CheckoutFlow {
 
 public class Main {
     public static void main(String[] args) {
-        Map<String, Long> latency = Map.of("validateCart", 120L, "reserveRestaurantSlot", 700L, "chargePayment", 400L);
+        Map<String, Long> latency = new HashMap<>();
+        latency.put("validateCart", 120L);
+        latency.put("reserveRestaurantSlot", 700L);
+        latency.put("chargePayment", 400L);
         System.out.println("budget 2000ms");
         System.out.println("  => " + new CheckoutFlow(new FakeClock(), latency).placeOrder(2_000));
         System.out.println("budget 1000ms");
@@ -292,8 +296,8 @@ The key trade-off: short timeouts protect your resources but fail more borderlin
 
 ## Real-world usage
 
-- **JDK `java.net.http.HttpClient`**: `HttpClient.newBuilder().connectTimeout(...)` bounds connection setup, and `HttpRequest.newBuilder().timeout(...)` bounds the request; when it fires, the call fails with `HttpTimeoutException`.
-- **JDK concurrency**: `Future.get(timeout, unit)`, `CompletableFuture.orTimeout` and `completeOnTimeout` (Java 9), `Lock.tryLock(time, unit)`, `BlockingQueue.poll(timeout, unit)` and `ExecutorService.awaitTermination` all take explicit limits.
+- **JDK `java.net.HttpURLConnection`**: `setConnectTimeout(ms)` bounds connection setup and `setReadTimeout(ms)` bounds each wait for data; when either fires, the call fails with `java.net.SocketTimeoutException`. Both default to 0, meaning no limit.
+- **JDK concurrency**: `Future.get(timeout, unit)`, `ScheduledExecutorService.schedule` (the building block for `CompletableFuture` timers), `Lock.tryLock(time, unit)`, `BlockingQueue.poll(timeout, unit)` and `ExecutorService.awaitTermination` all take explicit limits.
 - **JDBC and pools**: `Statement.setQueryTimeout(seconds)` bounds a query, and HikariCP's `connectionTimeout` (30 seconds by default) bounds how long a thread waits for a pooled connection.
 - **gRPC Java**: `stub.withDeadlineAfter(300, TimeUnit.MILLISECONDS)` sets a deadline that is sent to the server, and failures surface as `Status.DEADLINE_EXCEEDED`.
 - **Resilience4j `TimeLimiter`**: wraps a `CompletableFuture`-returning call with a timeout (`timeoutDuration`) and can cancel the running future (`cancelRunningFuture`).
@@ -344,25 +348,25 @@ Not blindly, because the charge may have succeeded and only the response was los
 **Q: Does Future.cancel(true) always stop the task?**
 No. It interrupts the worker thread, which only helps if the task checks the interrupt flag or is blocked in an interruptible method. Classic blocking socket I/O ignores interrupts, so the client needs its own socket timeouts too.
 
-**Q: Follow-up: does CompletableFuture.orTimeout stop the slow work?**
-No. It completes that future exceptionally with a `TimeoutException`, but the task feeding it keeps running unless you cancel or stop it separately. Calling `cancel(true)` on a `CompletableFuture` does not interrupt the thread computing it either, so cancellation must be designed into the task itself.
+**Q: Follow-up: a scheduled timer completes a CompletableFuture with a TimeoutException. Does that stop the slow work?**
+No. It completes that future exceptionally, but the task feeding it keeps running unless you cancel or stop it separately. Calling `cancel(true)` on a `CompletableFuture` does not interrupt the thread computing it either, so cancellation must be designed into the task itself.
 
 **Q: Follow-up: the API gateway times out at 2 s, and the service behind it has a 5 s database timeout. What goes wrong?**
 After 2 s the user already has an error, yet the service keeps a thread and a database connection busy for up to 3 more seconds on work nobody will use. Under load that wasted capacity causes more timeouts. Inner timeouts should be shorter than outer ones, ideally derived from a propagated deadline.
 
-**Q: Follow-up: with virtual threads, do we still need timeouts?**
-Yes. Virtual threads make a blocked thread cheap, but the scarce resources are elsewhere: database connections, sockets, memory for queued requests and the user's patience. Without timeouts, millions of cheap blocked threads can still exhaust a connection pool and leave every request waiting.
+**Q: Follow-up: if we simply make the thread pool much bigger, do we still need timeouts?**
+Yes. More threads only move the bottleneck: the scarce resources are database connections, sockets, memory for queued requests and the user's patience. Without timeouts, a thousand blocked threads exhaust the connection pool just as surely as fifty, and every request ends up waiting. (The same holds for the cheap virtual threads of newer JDKs.)
 
 ## Practice
 
-A cab booking screen shows an ETA from three map providers in parallel. The primary provider must answer within 80 ms or the booking shows "ETA unavailable"; the two secondary providers are optional and should simply be skipped if they miss the window. Write this with `CompletableFuture`, using futures that never complete to model hanging providers, and print what the user sees. Explain why the hanging work still needs separate cancellation.
+A cab booking screen shows an ETA from three map providers in parallel. The primary provider must answer within 80 ms or the booking shows "ETA unavailable"; the two secondary providers are optional and should simply be skipped if they miss the window. Write this with Java 8's `CompletableFuture` and a `ScheduledExecutorService` timer, using futures that never complete to model hanging providers, and print what the user sees. Explain why the hanging work still needs separate cancellation.
 
-**Hint:** Use `completeOnTimeout` for optional sources and `orTimeout` plus `exceptionally` for the required one.
+**Hint:** Write two helpers: one schedules `completeExceptionally(new TimeoutException())` for the required source (then map it with `exceptionally`), the other schedules `complete(marker)` for the optional ones. Cancel the timer when the future completes first.
 
 <details>
 <summary>Show solution</summary>
 
-`completeOnTimeout` replaces a missing optional answer with a marker value, while `orTimeout` turns a missing required answer into a `TimeoutException` that `exceptionally` maps to a fallback. Because `exceptionally` sits after `thenApply`, it receives the timeout wrapped in a `CompletionException`, so the handler unwraps it before checking the type (a common bug: without the unwrap, every timeout is reported as a generic error). Hanging providers are modelled by futures that are never completed, so the output is deterministic. Neither method stops the provider's own work; in production the HTTP client's request timeout or explicit cancellation has to do that.
+`Timeouts.completeOnTimeout` replaces a missing optional answer with a marker value, while `Timeouts.failAfter` turns a missing required answer into a `TimeoutException` that `exceptionally` maps to a fallback. Both are a few lines over a single daemon `ScheduledExecutorService`: the timer tries to complete the future, which is a no-op if the real answer arrived first, and `whenComplete` cancels the timer so it does not linger. Because `exceptionally` sits after `thenApply`, it receives the timeout wrapped in a `CompletionException`, so the handler unwraps it before checking the type (a common bug: without the unwrap, every timeout is reported as a generic error). Hanging providers are modelled by futures that are never completed, so the output is deterministic. Neither helper stops the provider's own work; in production the HTTP client's request timeout or explicit cancellation has to do that.
 
 ```java
 import java.util.*;
@@ -371,11 +375,35 @@ import java.util.stream.*;
 
 interface EtaProvider { CompletableFuture<Integer> etaMinutes(String rideId); }
 
-record Answering(int minutes) implements EtaProvider {
+final class Answering implements EtaProvider {
+    private final int minutes;
+    Answering(int minutes) { this.minutes = minutes; }
     public CompletableFuture<Integer> etaMinutes(String rideId) { return CompletableFuture.completedFuture(minutes); }
 }
-record Hanging() implements EtaProvider {                 // a provider that never replies
+final class Hanging implements EtaProvider {               // a provider that never replies
     public CompletableFuture<Integer> etaMinutes(String rideId) { return new CompletableFuture<>(); }
+}
+
+final class Timeouts {                                     // Java 8 has no orTimeout/completeOnTimeout
+    private static final ScheduledExecutorService TIMER = Executors.newSingleThreadScheduledExecutor(r -> {
+        Thread t = new Thread(r, "timeout-timer");
+        t.setDaemon(true);                                 // never keeps the JVM alive
+        return t;
+    });
+    private Timeouts() {}
+
+    static <T> CompletableFuture<T> failAfter(CompletableFuture<T> f, long ms) {
+        ScheduledFuture<?> timer = TIMER.schedule(
+                () -> f.completeExceptionally(new TimeoutException("no reply in " + ms + "ms")), ms, TimeUnit.MILLISECONDS);
+        f.whenComplete((v, e) -> timer.cancel(false));
+        return f;
+    }
+
+    static <T> CompletableFuture<T> completeOnTimeout(CompletableFuture<T> f, T fallback, long ms) {
+        ScheduledFuture<?> timer = TIMER.schedule(() -> f.complete(fallback), ms, TimeUnit.MILLISECONDS);
+        f.whenComplete((v, e) -> timer.cancel(false));
+        return f;
+    }
 }
 
 class EtaService {
@@ -387,12 +415,11 @@ class EtaService {
     private static Throwable unwrap(Throwable e) { return e instanceof CompletionException ? e.getCause() : e; }
 
     String etaFor(String rideId, long windowMs) {
-        CompletableFuture<String> main = primary.etaMinutes(rideId)
-                .orTimeout(windowMs, TimeUnit.MILLISECONDS)
+        CompletableFuture<String> main = Timeouts.failAfter(primary.etaMinutes(rideId), windowMs)
                 .thenApply(m -> m + " min")
                 .exceptionally(e -> unwrap(e) instanceof TimeoutException ? "ETA unavailable" : "ETA error");
         List<CompletableFuture<Integer>> extras = optional.stream()
-                .map(p -> p.etaMinutes(rideId).completeOnTimeout(SKIPPED, windowMs, TimeUnit.MILLISECONDS))
+                .map(p -> Timeouts.completeOnTimeout(p.etaMinutes(rideId), SKIPPED, windowMs))
                 .collect(Collectors.toList());
         List<Integer> seconds = extras.stream().map(CompletableFuture::join)
                 .filter(m -> m != SKIPPED).collect(Collectors.toList());
@@ -402,10 +429,10 @@ class EtaService {
 
 public class Main {
     public static void main(String[] args) {
-        EtaService healthy = new EtaService(new Answering(6), List.of(new Answering(7), new Hanging()));
+        EtaService healthy = new EtaService(new Answering(6), Arrays.<EtaProvider>asList(new Answering(7), new Hanging()));
         System.out.println("ride A -> " + healthy.etaFor("A", 80));
 
-        EtaService degraded = new EtaService(new Hanging(), List.of(new Answering(5), new Answering(8)));
+        EtaService degraded = new EtaService(new Hanging(), Arrays.<EtaProvider>asList(new Answering(5), new Answering(8)));
         System.out.println("ride B -> " + degraded.etaFor("B", 80));
     }
 }

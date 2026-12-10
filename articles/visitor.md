@@ -2,7 +2,7 @@
 title: Visitor
 importance: Medium
 minutes: 17
-summary: Add new operations over a fixed set of element types without editing those types, using double dispatch or sealed types with pattern matching.
+summary: Add new operations over a fixed set of element types without editing those types, using double dispatch, or a lighter lambda-based `match` method in Java 8.
 ---
 
 > **In one line:** Visitor moves an operation that differs per element type out of the elements and into a separate visitor class, so you can add new operations without touching the element classes, and the compiler tells you when a type is not handled.
@@ -53,7 +53,7 @@ Java chooses which *overridden* method to run from the runtime type of the recei
 
 Two virtual calls, two runtime types considered: **double dispatch**.
 
-> **Key insight:** The only job of `accept` is to convert "I am some `Item`" into "I am a `Book`" in a way the compiler can see. Once you understand that, the boilerplate stops looking magical, and you can explain why sealed types and pattern matching make it unnecessary.
+> **Key insight:** The only job of `accept` is to convert "I am some `Item`" into "I am a `Book`" in a way the compiler can see. Once you understand that, the boilerplate stops looking magical, and you can explain why a language feature that dispatches on runtime type (such as the pattern-matching `switch` over sealed types added in Java 21) can replace it.
 
 ### Variants
 
@@ -62,7 +62,7 @@ Two virtual calls, two runtime types considered: **double dispatch**.
 - **Hierarchical visitor:** extra "before children" and "after children" hooks to track depth or skip subtrees, as in `FileVisitor.preVisitDirectory` and `postVisitDirectory`.
 - **Default-action visitor:** a base class routes every method to `defaultAction`, and subclasses override only what they need. Convenient, but it gives up the completeness check.
 - **Acyclic visitor:** one small visitor interface per element type, with a type check in `accept`, so adding a type does not touch every visitor, at the cost of a runtime check.
-- **Sealed types plus pattern matching:** the modern alternative below, with no `accept` at all.
+- **Lambda-based `match`:** each element implements `match(onBook, onElectronics, onGrocery)` and calls the one function for its own type, so an operation is three lambdas at the call site instead of a class. Shown below.
 
 **Who traverses?** The object structure (the cart loops), the elements (a directory visits its children), or the visitor itself. Visitor-driven traversal gives each operation control over order and pruning.
 
@@ -77,19 +77,46 @@ Two virtual calls, two runtime types considered: **double dispatch**.
 ### Before: type checks in every calculator
 
 ```java
+import java.util.Arrays;
 import java.util.List;
 
 interface Item {}
-record Book(String title, double price) implements Item {}
-record Electronics(String name, double price, double weightKg) implements Item {}
-record Grocery(String name, double price, boolean perishable) implements Item {}
+final class Book implements Item {
+    private final String title;
+    private final double price;
+    Book(String title, double price) { this.title = title; this.price = price; }
+    public String title() { return title; }
+    public double price() { return price; }
+}
+final class Electronics implements Item {
+    private final String name;
+    private final double price;
+    private final double weightKg;
+    Electronics(String name, double price, double weightKg) {
+        this.name = name; this.price = price; this.weightKg = weightKg;
+    }
+    public String name() { return name; }
+    public double price() { return price; }
+    public double weightKg() { return weightKg; }
+}
+final class Grocery implements Item {
+    private final String name;
+    private final double price;
+    private final boolean perishable;
+    Grocery(String name, double price, boolean perishable) {
+        this.name = name; this.price = price; this.perishable = perishable;
+    }
+    public String name() { return name; }
+    public double price() { return price; }
+    public boolean perishable() { return perishable; }
+}
 
 class TaxCalculator {
     double tax(Item item) {
         // type checks everywhere; forget one and it silently falls through
-        if (item instanceof Book b) return 0;
-        if (item instanceof Electronics e) return e.price() * 0.18;
-        if (item instanceof Grocery g) return g.price() * 0.05;
+        if (item instanceof Book) return 0;
+        if (item instanceof Electronics) return ((Electronics) item).price() * 0.18;
+        if (item instanceof Grocery) return ((Grocery) item).price() * 0.05;
         return 0;
     }
 }
@@ -97,7 +124,7 @@ class TaxCalculator {
 
 public class Main {
     public static void main(String[] args) {
-        List<Item> cart = List.of(new Book("Clean Code", 450),
+        List<Item> cart = Arrays.asList(new Book("Clean Code", 450),
                 new Electronics("Earbuds", 2000, 0.3), new Grocery("Milk", 60, true));
         double tax = 0;
         for (Item i : cart) tax += new TaxCalculator().tax(i);
@@ -115,18 +142,42 @@ Each new operation repeats the `instanceof` chain, and the final `return 0` mean
 ### After: one visitor per operation
 
 ```java
+import java.util.Arrays;
 import java.util.List;
 
 // Element side: each type has one job here, accept()
 interface Item { <R> R accept(ItemVisitor<R> v); }
 
-record Book(String title, double price) implements Item {
+final class Book implements Item {
+    private final String title;
+    private final double price;
+    Book(String title, double price) { this.title = title; this.price = price; }
+    public String title() { return title; }
+    public double price() { return price; }
     public <R> R accept(ItemVisitor<R> v) { return v.visitBook(this); }
 }
-record Electronics(String name, double price, double weightKg) implements Item {
+final class Electronics implements Item {
+    private final String name;
+    private final double price;
+    private final double weightKg;
+    Electronics(String name, double price, double weightKg) {
+        this.name = name; this.price = price; this.weightKg = weightKg;
+    }
+    public String name() { return name; }
+    public double price() { return price; }
+    public double weightKg() { return weightKg; }
     public <R> R accept(ItemVisitor<R> v) { return v.visitElectronics(this); }
 }
-record Grocery(String name, double price, boolean perishable) implements Item {
+final class Grocery implements Item {
+    private final String name;
+    private final double price;
+    private final boolean perishable;
+    Grocery(String name, double price, boolean perishable) {
+        this.name = name; this.price = price; this.perishable = perishable;
+    }
+    public String name() { return name; }
+    public double price() { return price; }
+    public boolean perishable() { return perishable; }
     public <R> R accept(ItemVisitor<R> v) { return v.visitGrocery(this); }
 }
 
@@ -163,7 +214,7 @@ public class Main {
     }
 
     public static void main(String[] args) {
-        List<Item> cart = List.of(new Book("Clean Code", 450),
+        List<Item> cart = Arrays.asList(new Book("Clean Code", 450),
                 new Electronics("Earbuds", 2000, 0.3), new Grocery("Milk", 60, true));
 
         System.out.printf("tax      = %.2f%n", sum(cart, new TaxVisitor()));
@@ -188,25 +239,74 @@ The visitors are stateless and return results, so one `TaxVisitor` can be shared
 
 > **Watch out:** Do not "simplify" by adding a default `visit(Item)` fallback or a base class that returns zero for unknown types. That one convenience method quietly removes the compile-time completeness check, which is the main reason to choose Visitor over an `instanceof` chain.
 
-### Modern Java alternative: sealed types and pattern matching
+### Lighter Java 8 alternative: a `match` method with lambdas
 
-Sealed interfaces (final in Java 17) combined with pattern matching for `switch` (final in Java 21) give the same "compiler checks every type" guarantee without `accept` methods:
+When an operation is needed at only one or two call sites, a whole visitor class can feel heavy. Java 8 lambdas allow a compact variant: `Item` declares one `match` method that takes **one function per element type**, and each element calls the function for its own type. The compiler still forces every call site to supply all three cases, because the method has three required parameters.
 
 ```java
-sealed interface Item permits Book, Electronics, Grocery {}
+import java.util.Arrays;
+import java.util.List;
+import java.util.function.Function;
 
-static double tax(Item item) {
-    return switch (item) {
-        case Book b -> 0;
-        case Electronics e -> e.price() * 0.18;
-        case Grocery g -> g.price() * 0.05;
-    };   // no default needed: the compiler knows the list is complete
+interface Item {
+    <R> R match(Function<Book, R> onBook,
+                Function<Electronics, R> onElectronics,
+                Function<Grocery, R> onGrocery);
+}
+
+final class Book implements Item {
+    private final String title;
+    private final double price;
+    Book(String title, double price) { this.title = title; this.price = price; }
+    double price() { return price; }
+    public <R> R match(Function<Book, R> b, Function<Electronics, R> e, Function<Grocery, R> g) {
+        return b.apply(this);
+    }
+}
+
+final class Electronics implements Item {
+    private final String name;
+    private final double price;
+    Electronics(String name, double price) { this.name = name; this.price = price; }
+    double price() { return price; }
+    public <R> R match(Function<Book, R> b, Function<Electronics, R> e, Function<Grocery, R> g) {
+        return e.apply(this);
+    }
+}
+
+final class Grocery implements Item {
+    private final String name;
+    private final double price;
+    Grocery(String name, double price) { this.name = name; this.price = price; }
+    double price() { return price; }
+    public <R> R match(Function<Book, R> b, Function<Electronics, R> e, Function<Grocery, R> g) {
+        return g.apply(this);
+    }
+}
+
+public class Main {
+    public static void main(String[] args) {
+        List<Item> cart = Arrays.asList(new Book("Clean Code", 450),
+                new Electronics("Earbuds", 2000), new Grocery("Milk", 60));
+        double tax = 0;
+        for (Item i : cart) {
+            tax += i.<Double>match(
+                    book -> 0.0,
+                    elec -> elec.price() * 0.18,
+                    food -> food.price() * 0.05);   // leave one out and it will not compile
+        }
+        System.out.printf("tax = %.2f%n", tax);
+    }
 }
 ```
 
-Add a fourth permitted type and every exhaustive `switch` stops compiling. For a hierarchy you own, this is usually simpler. Classic Visitor still wins when the hierarchy cannot be sealed (plugins extend it), when callers use older Java, or when visitors need traversal hooks.
+```output
+tax = 363.00
+```
 
-> **Interview tip:** If you propose Visitor in a Java 21 interview, mention the sealed-plus-switch alternative unprompted and say when you would pick each. It shows you know the pattern exists to solve a language limitation, not as a goal in itself.
+This is still double dispatch: `match` dispatches on the element's runtime type, and the lambda it calls is the per-type code. Adding a fourth element type adds a fourth parameter, so every call site stops compiling until it handles the new type. Prefer the classic visitor class when an operation is reused in many places, needs a name in logs and tests, or must control traversal; prefer `match` for short, local calculations. (Java 21 goes further with sealed interfaces and an exhaustive pattern-matching `switch`, which removes the need for `accept` or `match` entirely; in Java 8 one of these two forms is the way to get the completeness check.)
+
+> **Interview tip:** If you propose Visitor, mention the lighter options unprompted and say when you would pick each: a lambda `match` for local calculations, and, on newer Java, an exhaustive `switch` over a sealed hierarchy. It shows you know the pattern exists to work around a language limitation, not as a goal in itself.
 
 ## Diagram
 
@@ -251,7 +351,7 @@ Two parallel hierarchies: each element's `accept` calls the matching `visitX` me
 |---|---|
 | Element types are stable and operations keep growing (ASTs, document models, file trees) | New element types are added often; every visitor must change each time |
 | Operations belong to separate concerns (tax, export, rendering) owned by different teams | There are one or two operations; a method on each element is clearer |
-| You need the compiler to force every type to be handled | You are on Java 21+ with a sealed hierarchy you own; an exhaustive `switch` is simpler |
+| You need the compiler to force every type to be handled | The calculation is used at one call site; a lambda-based `match` is lighter |
 | You are walking a complex structure and want each operation to control traversal | Visitors would need private element data, forcing you to break encapsulation |
 
 Concrete trade-off: with three item types and five operations, adding a sixth operation costs one class, while adding a fourth item type costs a method in all five visitors. Visitors also couple to every concrete element class, and `accept` adds one hop to every stack trace.
@@ -272,7 +372,7 @@ Visitor is rarely the headline of an LLD round, but it is the strongest answer t
 - **In-memory file system (Composite + Visitor):** `File` and `Directory` are stable while "total size", "find by extension" and "tree listing" keep arriving. The practice below builds this.
 - **Expression evaluator or rule engine:** fixed node types (`Number`, `Add`, `Variable`) with `evaluate`, `print` and `simplify` visitors.
 
-**What to say:** "The item types here are stable but the operations keep growing, so I would not put tax, shipping and points on each item. I'll give each item an `accept(visitor)` method and make each calculation an `ItemVisitor` with one method per item type. Adding a calculation is then a new class, and if we ever add an item type, the compiler forces every visitor to handle it. On Java 21 with a sealed hierarchy, I could get the same guarantee with an exhaustive `switch`, which I'd prefer if we own all the types."
+**What to say:** "The item types here are stable but the operations keep growing, so I would not put tax, shipping and points on each item. I'll give each item an `accept(visitor)` method and make each calculation an `ItemVisitor` with one method per item type. Adding a calculation is then a new class, and if we ever add an item type, the compiler forces every visitor to handle it. For a one-off calculation I could instead pass three lambdas to a `match` method on `Item`, which keeps the same compile-time completeness with less ceremony."
 
 **Red flags interviewers notice:**
 
@@ -297,8 +397,8 @@ Java picks overridden methods by the receiver's runtime type but picks overloads
 **Q: What is the main trade-off of Visitor?**
 It makes adding operations easy and adding element types hard. Each new element type requires a new method on the visitor interface and on every concrete visitor. Use it when the type hierarchy is stable and operations grow.
 
-**Q: How do sealed interfaces change the case for Visitor?**
-With a sealed hierarchy and pattern matching for `switch`, the compiler already checks that every permitted type is handled, without `accept` methods. For code you own on Java 21+, that is often simpler. Classic Visitor remains useful for open hierarchies, libraries supporting older Java, and traversal-heavy structures.
+**Q: Is there a lighter alternative to a full visitor class in Java 8?**
+Yes: give the element interface a `match` method that takes one `Function` per element type, and have each element call the function for its own type. Each call site passes lambdas, and the compiler still insists on every case. It suits short, local calculations; named visitor classes are better for reused operations, testing, and traversal-heavy structures. Newer Java (21+) offers sealed types with an exhaustive `switch`, which goes a step further.
 
 **Q: Why not just put `tax()` on each item?**
 That is fine for one core operation. But many unrelated per-type concerns make elements change for many reasons, violating the [Single Responsibility Principle (SRP)](#single-responsibility-principle-srp).
@@ -307,7 +407,7 @@ That is fine for one core operation. But many unrelated per-type concerns make e
 It can live in the object structure, in the elements, or in the visitor. Putting it in the visitor lets each operation choose order, depth tracking and pruning; putting it in the structure keeps visitors small. `FileVisitor` is a hybrid: the walker traverses, but the visitor's `FileVisitResult` can skip subtrees or stop.
 
 **Q: Follow-up: a new `GiftCard` item type arrives. What exactly changes?**
-You add a `GiftCard` record with an `accept` that calls `visitGiftCard`, add `visitGiftCard` to `ItemVisitor`, and implement it in every concrete visitor. The compiler lists every visitor you missed. If that happens often, it is evidence the hierarchy is not stable enough for Visitor.
+You add a `GiftCard` class with an `accept` that calls `visitGiftCard`, add `visitGiftCard` to `ItemVisitor`, and implement it in every concrete visitor. The compiler lists every visitor you missed. If that happens often, it is evidence the hierarchy is not stable enough for Visitor.
 
 **Q: Follow-up: can two threads share one visitor instance?**
 Yes, if the visitor is stateless and returns results, like `TaxVisitor` here. A void visitor that accumulates totals in fields is not safe to share without synchronization and gives wrong results if reused. Prefer returning visitors, or create one per traversal.
@@ -328,15 +428,27 @@ The nodes form a Composite; each operation is a returning visitor that drives it
 
 ```java
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 
 interface Node { <R> R accept(NodeVisitor<R> v); }
 
-record FileNode(String name, long sizeKb) implements Node {
+final class FileNode implements Node {
+    private final String name;
+    private final long sizeKb;
+    FileNode(String name, long sizeKb) { this.name = name; this.sizeKb = sizeKb; }
+    public String name() { return name; }
+    public long sizeKb() { return sizeKb; }
     public <R> R accept(NodeVisitor<R> v) { return v.visitFile(this); }
 }
 
-record DirectoryNode(String name, List<Node> children) implements Node {
+final class DirectoryNode implements Node {
+    private final String name;
+    private final List<Node> children;
+    DirectoryNode(String name, List<Node> children) { this.name = name; this.children = children; }
+    public String name() { return name; }
+    public List<Node> children() { return children; }
     public <R> R accept(NodeVisitor<R> v) { return v.visitDirectory(this); }
 }
 
@@ -365,7 +477,9 @@ class FindVisitor implements NodeVisitor<List<String>> {
         this.parentPath = parentPath;
     }
     public List<String> visitFile(FileNode f) {
-        return f.name().endsWith(extension) ? List.of(parentPath + "/" + f.name()) : List.of();
+        return f.name().endsWith(extension)
+                ? Collections.singletonList(parentPath + "/" + f.name())
+                : Collections.<String>emptyList();
     }
     public List<String> visitDirectory(DirectoryNode d) {
         FindVisitor inside = new FindVisitor(extension, parentPath + "/" + d.name());
@@ -380,11 +494,16 @@ class TreeVisitor implements NodeVisitor<String> {
     private final int depth;
     TreeVisitor() { this(0); }
     private TreeVisitor(int depth) { this.depth = depth; }
+    private static String indent(int depth) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < depth; i++) sb.append("  ");
+        return sb.toString();
+    }
     public String visitFile(FileNode f) {
-        return "  ".repeat(depth) + f.name() + " (" + f.sizeKb() + " KB)\n";
+        return indent(depth) + f.name() + " (" + f.sizeKb() + " KB)\n";
     }
     public String visitDirectory(DirectoryNode d) {
-        StringBuilder sb = new StringBuilder("  ".repeat(depth) + d.name() + "/\n");
+        StringBuilder sb = new StringBuilder(indent(depth) + d.name() + "/\n");
         TreeVisitor deeper = new TreeVisitor(depth + 1);
         for (Node child : d.children()) sb.append(child.accept(deeper));
         return sb.toString();
@@ -393,12 +512,12 @@ class TreeVisitor implements NodeVisitor<String> {
 
 public class Main {
     public static void main(String[] args) {
-        Node root = new DirectoryNode("home", List.of(
+        Node root = new DirectoryNode("home", Arrays.<Node>asList(
                 new FileNode("notes.txt", 4),
-                new DirectoryNode("photos", List.of(
+                new DirectoryNode("photos", Arrays.<Node>asList(
                         new FileNode("goa.jpg", 2048),
                         new FileNode("readme.txt", 1))),
-                new DirectoryNode("music", List.of(
+                new DirectoryNode("music", Arrays.<Node>asList(
                         new FileNode("song.mp3", 5120)))));
 
         System.out.print(root.accept(new TreeVisitor()));
@@ -431,7 +550,7 @@ txt files:  [/home/notes.txt, /home/photos/readme.txt]
 | Mechanism | Double dispatch: `accept` then `visitX(this)` |
 | Easy to add | Operations (one new visitor class) |
 | Hard to add | Element types (edit every visitor) |
-| Modern alternative | Sealed interface plus exhaustive pattern-matching `switch` |
+| Lighter alternative | `match` method taking one lambda per element type |
 | JDK | `FileVisitor` with `Files.walkFileTree`, `ElementVisitor`, `TypeVisitor` |
 | Avoid | Default fallbacks that hide unhandled types; stateful shared visitors |
 
@@ -443,6 +562,6 @@ txt files:  [/home/notes.txt, /home/photos/readme.txt]
   {"q": "Why does each element implement accept(visitor) instead of the client calling an overloaded visitor.visit(item)?", "options": ["Overloads are chosen from compile-time types, so accept is needed to dispatch on the element's runtime type", "Java forbids passing interfaces as arguments", "It makes the code run faster", "It avoids the need for generics"], "answer": 0, "why": "accept adds the first dispatch on the element's runtime type, giving double dispatch."},
   {"q": "A team adds a default visitItem fallback that returns 0 for unknown types. What do they lose?", "options": ["Double dispatch", "Thread safety", "The compile-time guarantee that every visitor handles every element type", "The ability to return values"], "answer": 2, "why": "With a fallback, a new type compiles fine and is silently mishandled."},
   {"q": "Which JDK API is built on the Visitor pattern?", "options": ["java.util.Comparator", "java.util.Optional", "java.lang.Runnable", "Files.walkFileTree with FileVisitor"], "answer": 3, "why": "walkFileTree calls FileVisitor methods such as visitFile and preVisitDirectory as it walks the tree."},
-  {"q": "On Java 21 you own a sealed Shape hierarchy and need one new area calculation. What is usually simplest?", "options": ["An exhaustive switch with type patterns over the sealed interface", "Classic Visitor with accept methods on every shape", "A Service Locator for shape calculators", "Reflection to find a method per shape"], "answer": 0, "why": "Sealed types let the compiler check exhaustiveness without accept boilerplate."}
+  {"q": "In Java 8 you need a one-off calculation over Book, Electronics and Grocery at a single call site, and the compiler must force all three cases. What is lightest?", "options": ["A match method on Item that takes one Function per element type", "An instanceof chain with a default branch", "A Service Locator for item calculators", "Reflection to find a method per item"], "answer": 0, "why": "Each element calls the function for its own type, and a call site that omits a case does not compile."}
 ]
 ```

@@ -56,14 +56,43 @@ HLD for the ride app might simply say "Matching Service: given a ride request, r
 
 ```java
 import java.util.*;
+import java.util.stream.Collectors;
 
 enum VehicleType { BIKE, AUTO, SEDAN }
 
-record Location(int x, int y) {
+final class Location {
+    private final int x, y;
+    Location(int x, int y) { this.x = x; this.y = y; }
     int distanceTo(Location o) { return Math.abs(x - o.x) + Math.abs(y - o.y); }
 }
-record Driver(String id, VehicleType type, Location at, double rating, boolean available) {}
-record RideRequest(String riderId, Location pickup, VehicleType wanted) {}
+
+final class Driver {
+    private final String id;
+    private final VehicleType type;
+    private final Location at;
+    private final double rating;
+    private final boolean available;
+    Driver(String id, VehicleType type, Location at, double rating, boolean available) {
+        this.id = id; this.type = type; this.at = at; this.rating = rating; this.available = available;
+    }
+    String id() { return id; }
+    VehicleType type() { return type; }
+    Location at() { return at; }
+    double rating() { return rating; }
+    boolean available() { return available; }
+}
+
+final class RideRequest {
+    private final String riderId;
+    private final Location pickup;
+    private final VehicleType wanted;
+    RideRequest(String riderId, Location pickup, VehicleType wanted) {
+        this.riderId = riderId; this.pickup = pickup; this.wanted = wanted;
+    }
+    String riderId() { return riderId; }
+    Location pickup() { return pickup; }
+    VehicleType wanted() { return wanted; }
+}
 
 interface MatchingStrategy {
     Optional<Driver> pick(RideRequest req, List<Driver> candidates);
@@ -91,14 +120,14 @@ class MatchingService {
         List<Driver> eligible = drivers.stream()
             .filter(Driver::available)
             .filter(d -> d.type() == req.wanted())
-            .toList();
+            .collect(Collectors.toList());
         return strategy.pick(req, eligible);
     }
 }
 
 public class Main {
     public static void main(String[] args) {
-        List<Driver> drivers = List.of(
+        List<Driver> drivers = Arrays.asList(
             new Driver("D1", VehicleType.SEDAN, new Location(2, 3), 4.6, true),
             new Driver("D2", VehicleType.SEDAN, new Location(1, 1), 4.9, true),
             new Driver("D3", VehicleType.SEDAN, new Location(0, 2), 4.7, true),
@@ -166,7 +195,7 @@ The trade-off is time. In a 45-minute LLD round, ten minutes on sharding means t
 
 - **Apache Kafka:** at HLD level, topics are split into partitions replicated across brokers; at LLD level, the Java producer exposes the `org.apache.kafka.clients.producer.Partitioner` interface so the key-to-partition rule is a pluggable class.
 - **Resilience4j `CircuitBreaker`:** HLD says "put a circuit breaker between services"; inside the library it is modelled as a state machine with states such as `CLOSED`, `OPEN` and `HALF_OPEN`.
-- **Spring Cloud Gateway:** on an HLD diagram it is one "API Gateway" box; internally, request handling is a chain of `GatewayFilter` and `GlobalFilter` objects.
+- **`java.util.concurrent.ThreadPoolExecutor`:** on an HLD diagram a worker pool is one "workers" box; at LLD level it is assembled from a `BlockingQueue` of tasks, a `ThreadFactory` and a `RejectedExecutionHandler`, each a pluggable object chosen in the constructor.
 - **HikariCP:** HLD draws "service talks to database"; at LLD level the pool is `HikariDataSource`, an implementation of the standard `javax.sql.DataSource` interface.
 - **C4 model:** its Context, Container, Component and Code levels give a shared vocabulary for zooming from system-level to class-level diagrams.
 
@@ -239,7 +268,17 @@ import java.util.*;
 
 enum Channel { SMS, EMAIL, PUSH }
 
-record User(String id, String contact, Channel preferred) {}
+final class User {
+    private final String id;
+    private final String contact;
+    private final Channel preferred;
+    User(String id, String contact, Channel preferred) {
+        this.id = id; this.contact = contact; this.preferred = preferred;
+    }
+    String id() { return id; }
+    String contact() { return contact; }
+    Channel preferred() { return preferred; }
+}
 
 interface Sender { boolean send(User user, String message); }
 
@@ -283,7 +322,7 @@ public class Main {
         senders.put(Channel.PUSH, new PushSender());
         Dispatcher dispatcher = new Dispatcher(senders);
 
-        List<User> users = List.of(
+        List<User> users = Arrays.asList(
             new User("kiran", "9876500001", Channel.SMS),
             new User("lata", "0001112222", Channel.SMS),
             new User("omar", "omar-phone", Channel.PUSH));

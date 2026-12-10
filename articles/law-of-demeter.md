@@ -46,8 +46,8 @@ The usual fix is **tell, don't ask**. Instead of asking the rider for its accoun
 
 People sometimes reduce the law to "use only one dot per line". That is misleading in both directions. Hiding a chain in local variables (`Account a = rider.getAccount(); Wallet w = a.getWallet();`) has one dot per line and the same coupling. And many long chains are perfectly fine:
 
-- **Fluent builders and streams** return the same object or a new object of the same abstraction: `orders.stream().filter(...).map(...).toList()` or `HttpRequest.newBuilder().uri(u).GET().build()`. You are not reaching into strangers.
-- **Plain data structures** such as DTOs and records exist to expose data. Reading `request.address().city()` from a parsed JSON payload is fine; there is no behaviour to hide.
+- **Fluent builders and streams** return the same object or a new object of the same abstraction: `orders.stream().filter(...).map(...).collect(Collectors.toList())` or `new StringBuilder().append(a).append(b).toString()`. You are not reaching into strangers.
+- **Plain data structures** such as DTOs and immutable data classes exist to expose data. Reading `request.address().city()` from a parsed JSON payload is fine; there is no behaviour to hide.
 - **Value objects** like `LocalDate.plusDays(1).getDayOfWeek()` stay within one well-known value abstraction.
 
 > **Watch out:** Fixing a violation by adding `rider.getWalletBalance()` is not the cure. It removes the dots but still exposes the wallet concept to every caller. Prefer a behavioural method that does the work, such as `rider.pay(fare)`.
@@ -124,7 +124,12 @@ public class Main {
     }
 }
 
-record PaymentResult(boolean success, String detail) {}
+final class PaymentResult {                                     // immutable data carrier
+    private final boolean success; private final String detail;
+    PaymentResult(boolean success, String detail) { this.success = success; this.detail = detail; }
+    boolean success() { return success; }
+    String detail() { return detail; }
+}
 
 class Wallet {
     private double balance;
@@ -167,7 +172,7 @@ Meera paid 250.0 (wallet 250.0, credit 0.0)
 Karan paid 120.0 (wallet 80.0, credit 40.0)
 ```
 
-`TripService` no longer knows that wallets exist. Karan's payment succeeds because `Account` now combines wallet and credit, and no caller had to change to make that happen. `PaymentResult` is a plain record, so reading `r.success()` and `r.detail()` is not a violation: it is data handed back on purpose.
+`TripService` no longer knows that wallets exist. Karan's payment succeeds because `Account` now combines wallet and credit, and no caller had to change to make that happen. `PaymentResult` is a plain immutable data class, so reading `r.success()` and `r.detail()` is not a violation: it is data handed back on purpose.
 
 > **Interview tip:** When an interviewer points at a chain in your code, do not just add a forwarding getter. Ask "who should own this decision?", move the behaviour there, and say that the change now stays local if the inner structure evolves.
 
@@ -195,7 +200,7 @@ Each object only speaks to its direct neighbour: the trip service tells the ride
 
 | Apply it | Relax it |
 |---|---|
-| Domain objects with behaviour (accounts, orders, carts) | DTOs, records and configuration objects that are just data |
+| Domain objects with behaviour (accounts, orders, carts) | DTOs, data classes and configuration objects that are just data |
 | Calls across module or layer boundaries | Fluent APIs, builders and stream pipelines |
 | Code where the inner structure is likely to change | Test code that inspects state for assertions |
 | Anywhere a caller is making decisions with another object's data | Value objects returning values of the same type |
@@ -207,7 +212,7 @@ Trade-off: strict adherence adds small delegating methods (`Rider.pay` just forw
 - **PMD** ships a `LawOfDemeter` rule in its Java design category that flags calls on objects obtained from other calls; teams often tune or disable it because it also flags harmless chains.
 - **`Optional.ifPresent` and `Optional.map`** let you tell the optional what to do with its value instead of asking `isPresent()` and calling `get()` yourself.
 - **`Iterable.forEach` and `Map.forEach`** are internal iteration: you hand the collection an action instead of pulling elements out through an iterator.
-- **`java.net.http.HttpRequest.Builder`, `StringBuilder` and the Stream API** are standard fluent APIs where long chains are normal and not violations, because each call returns the same abstraction.
+- **`StringBuilder`, `Calendar.Builder` and the Stream API** are standard fluent APIs where long chains are normal and not violations, because each call returns the same abstraction.
 - **Hibernate lazy associations**: walking `order.getCustomer().getAddress()` across lazily loaded entities can trigger extra database queries, so deep navigation has a performance cost as well as a coupling cost.
 
 ## In an LLD interview
@@ -227,10 +232,10 @@ Trade-off: strict adherence adds small delegating methods (`Rider.pay` just forw
 
 ## Common mistakes
 
-- **Counting dots instead of thinking about structure.** `list.stream().map().toList()` is fine; `order.getCustomer().getAddress().getZip()` in business logic usually is not. Fix: ask whether you are navigating another object's internals.
+- **Counting dots instead of thinking about structure.** `list.stream().map(...).collect(Collectors.toList())` is fine; `order.getCustomer().getAddress().getZip()` in business logic usually is not. Fix: ask whether you are navigating another object's internals.
 - **Hiding the chain in a local variable.** `Wallet w = rider.getAccount().getWallet(); w.debit(x);` is the same violation split over two lines. Fix: move the behaviour to the owner.
 - **Adding forwarders for every getter.** `rider.getWalletBalance()` still exposes the wallet's concept. Fix: prefer a behavioural method such as `rider.pay(fare)`.
-- **Applying it to data carriers.** Wrapping every field access of a JSON DTO in a method adds noise and buys nothing. Fix: exempt pure data records.
+- **Applying it to data carriers.** Wrapping every field access of a JSON DTO in a method adds noise and buys nothing. Fix: exempt pure data carriers.
 - **Returning mutable internals.** A getter that returns a live internal list invites callers to modify it. Fix: return an unmodifiable view or copy, or offer an operation instead.
 - **Creating middle-man classes.** A class whose methods all just forward. Fix: let callers depend directly on the real collaborator, or give the middle class real responsibility.
 
@@ -242,7 +247,7 @@ A method of an object should call methods only on itself, its parameters, object
 **Q: What is "tell, don't ask" and how does it relate?**
 It means telling an object to perform an action rather than extracting its data and deciding for it. It is the usual way to fix a Demeter violation: replace `getAccount().getWallet().debit()` with `rider.pay(fare)`, and let the rider decide how.
 
-**Q: Is `list.stream().filter().map().toList()` a violation?**
+**Q: Is `list.stream().filter(...).map(...).collect(Collectors.toList())` a violation?**
 No. Each call returns a stream of the same abstraction, and you are not navigating through another object's internals. The law targets structural navigation across different objects, not method chaining as such.
 
 **Q: What is the cost of following the law strictly?**
@@ -252,7 +257,7 @@ You may write extra delegating methods, and classes can gain wide interfaces. If
 Each step in a chain adds a dependency on another class's structure. Following the law limits a class's knowledge to its direct collaborators, which lowers coupling and makes internal changes local.
 
 **Q: Does the law apply to DTOs?**
-Usually not. DTOs and records exist to carry data, so reading nested fields is their purpose. The law matters for objects that have behaviour and invariants to protect.
+Usually not. DTOs and plain data classes exist to carry data, so reading nested fields is their purpose. The law matters for objects that have behaviour and invariants to protect.
 
 **Q: How does the law relate to the Feature Envy smell?**
 Feature Envy is a method that uses another object's data more than its own. Train wrecks are often a sign of it: the caller pulls data through a chain to make a decision. Moving the method to the object that owns the data fixes both.
@@ -261,7 +266,7 @@ Feature Envy is a method that uses another object's data more than its own. Trai
 Only cosmetically. The caller still knows riders have wallets and still makes the payment decision, so adding credit still breaks it. The real fix is a behavioural method like `rider.pay(fare)` that returns a result.
 
 **Q: Follow-up: a reporting screen needs the city of every customer's address. Must you add `customer.city()`?**
-Not necessarily. For read-only reporting, the usual approach is a query that returns a flat DTO or record, such as `CustomerRow(name, city)`, which is data and can be read freely. Adding many forwarders to a rich domain object just for reports would bloat it.
+Not necessarily. For read-only reporting, the usual approach is a query that returns a flat DTO, such as `CustomerRow(name, city)`, which is data and can be read freely. Adding many forwarders to a rich domain object just for reports would bloat it.
 
 ## Practice
 
@@ -346,7 +351,7 @@ Checked out BK-12 for Omar: Rs 5000
 | Smell | `a.getB().getC().doThing()` in business logic |
 | Root cause | A decision living away from the data it needs |
 | Fix | Tell, don't ask: move the behaviour to the owner |
-| Not violations | Fluent builders, streams, DTO and record field reads |
+| Not violations | Fluent builders, streams, DTO field reads |
 | Not a dot count | Local variables can hide the same chain |
 | Goal | Lower structural coupling |
 | Watch out | Too many pure forwarding methods or middle-man classes |
@@ -356,9 +361,9 @@ Checked out BK-12 for Omar: Rs 5000
 ```quiz
 [
   {"q": "Inside TripService, which call follows the Law of Demeter?", "options": ["rider.getAccount().getWallet().debit(fare)", "rider.pay(fare)", "rider.getAccount().getWallet().getBalance()", "Wallet w = rider.getAccount().getWallet(); w.debit(fare)"], "answer": 1, "why": "It talks only to the parameter rider and lets it handle the details."},
-  {"q": "Why is HttpRequest.newBuilder().uri(u).GET().build() not a violation?", "options": ["It has fewer than five dots", "It is in the standard library", "It is a fluent builder working on the same abstraction", "Builders are exempt from all design rules"], "answer": 2, "why": "Each call returns the builder itself, so no stranger's structure is being navigated."},
+  {"q": "Why is new StringBuilder().append(a).append(b).toString() not a violation?", "options": ["It has fewer than five dots", "It is in the standard library", "It is a fluent builder working on the same abstraction", "Builders are exempt from all design rules"], "answer": 2, "why": "Each call returns the builder itself, so no stranger's structure is being navigated."},
   {"q": "What is the main problem a train-wreck chain causes?", "options": ["The caller depends on the internal structure of several other objects", "It always throws NullPointerException", "It is slower at runtime", "It cannot be compiled"], "answer": 0, "why": "Any change to the intermediate objects breaks every caller that walked through them."},
   {"q": "A developer replaces rider.getAccount().getWallet().getBalance() with rider.getWalletBalance(). What is the verdict?", "options": ["Fully fixed", "Worse than before", "Not allowed in Java", "Cosmetic: the caller still knows about wallets and still decides payment"], "answer": 3, "why": "The structural knowledge and the decision stay in the caller; a behavioural method like pay(fare) is the real fix."},
-  {"q": "Which of these is an acceptable chain?", "options": ["order.getCustomer().getAccount().debit(total) in a service", "board.getSquare(r, c).getPiece().move() in the game loop", "request.address().city() on a parsed JSON record", "lot.getFloor(1).getSpots().get(4).park(car) in the gate"], "answer": 2, "why": "Records and DTOs exist to expose data, so reading nested fields is their purpose."}
+  {"q": "Which of these is an acceptable chain?", "options": ["order.getCustomer().getAccount().debit(total) in a service", "board.getSquare(r, c).getPiece().move() in the game loop", "request.address().city() on a parsed JSON DTO", "lot.getFloor(1).getSpots().get(4).park(car) in the gate"], "answer": 2, "why": "DTOs exist to expose data, so reading nested fields is their purpose."}
 ]
 ```

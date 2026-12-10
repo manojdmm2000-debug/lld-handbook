@@ -67,7 +67,7 @@ public class Main {
         SplitStrategyRegistry<Participant> registry = new SplitStrategyRegistry<>();
         registry.register("EQUAL", new EqualSplitStrategyFactory<>());
         SplitRequest<Participant> req = new SplitRequestBuilder<Participant>()
-                .total(1200).participants(List.of(new Participant("asha"), new Participant("ravi"),
+                .total(1200).participants(Arrays.asList(new Participant("asha"), new Participant("ravi"),
                         new Participant("meera"))).build();
         Map<Participant, Double> result = registry.lookup("EQUAL").create().split(req);
         bus.publish("split completed for " + result.size());
@@ -75,8 +75,18 @@ public class Main {
     }
 }
 
-record Participant(String name) {}
-record SplitRequest<T extends Participant>(double total, List<T> participants) {}
+class Participant {
+    private final String name;
+    Participant(String name) { this.name = name; }
+    String name() { return name; }
+}
+
+class SplitRequest<T extends Participant> {
+    private final double total; private final List<T> participants;
+    SplitRequest(double total, List<T> participants) { this.total = total; this.participants = participants; }
+    double total() { return total; }
+    List<T> participants() { return participants; }
+}
 
 class SplitRequestBuilder<T extends Participant> {
     private double total; private List<T> participants;
@@ -129,16 +139,21 @@ import java.util.*;
 
 public class Main {
     public static void main(String[] args) {
-        List<String> people = List.of("asha", "ravi", "meera");
+        List<String> people = Arrays.asList("asha", "ravi", "meera");
         print("Equal 1200", new EqualSplit().shares(1200_00, people));
         print("Equal 1000", new EqualSplit().shares(1000_00, people));
-        print("Exact 1200", new ExactSplit(Map.of("asha", 500_00L, "ravi", 400_00L, "meera", 300_00L))
-                .shares(1200_00, people));
+        print("Exact 1200", new ExactSplit(amounts(500_00L, 400_00L, 300_00L)).shares(1200_00, people));
         try {
-            new ExactSplit(Map.of("asha", 500_00L, "ravi", 400_00L, "meera", 200_00L)).shares(1200_00, people);
+            new ExactSplit(amounts(500_00L, 400_00L, 200_00L)).shares(1200_00, people);
         } catch (IllegalArgumentException e) {
             System.out.println("Rejected: " + e.getMessage());
         }
+    }
+
+    static Map<String, Long> amounts(long asha, long ravi, long meera) {
+        Map<String, Long> m = new HashMap<>();
+        m.put("asha", asha); m.put("ravi", ravi); m.put("meera", meera);
+        return m;
     }
 
     static void print(String label, Map<String, Long> shares) {
@@ -167,7 +182,7 @@ class EqualSplit implements Split {
 
 class ExactSplit implements Split {
     private final Map<String, Long> amounts;
-    ExactSplit(Map<String, Long> amounts) { this.amounts = Map.copyOf(amounts); }
+    ExactSplit(Map<String, Long> amounts) { this.amounts = new HashMap<>(amounts); }
 
     public Map<String, Long> shares(long total, List<String> people) {
         long sum = amounts.values().stream().mapToLong(Long::longValue).sum();
@@ -233,9 +248,9 @@ Trade-off: leaning too lean risks rework when a known requirement lands; leaning
 ## Real-world usage
 
 - **FizzBuzzEnterpriseEdition** is a well-known satirical open-source Java project that implements FizzBuzz with factories, strategies and layers of interfaces.
-- **Spring's `AbstractSingletonProxyFactoryBean`** (in `org.springframework.aop.framework`) is a long class name people often joke about. Its depth is justified for a framework serving many unknown users, which is exactly why copying that style into application code is overengineering.
-- **Java records** (final in Java 16, JEP 395) removed much of the boilerplate that used to push developers towards builders and Lombok for small value types. A two-field request is now one line.
-- **Spring Framework 4.3** made `@Autowired` optional on a class with a single constructor.
+- **`javax.xml.parsers.DocumentBuilderFactory`**: the JDK's XML API asks for a factory, which creates a `DocumentBuilder`, which parses a `Document`. That depth is justified for a platform API whose parser implementation is pluggable and whose users are unknown, which is exactly why copying the style into application code is overengineering.
+- **Java 8 lambdas** removed much of the boilerplate that used to push developers towards anonymous classes and one-off strategy classes; a comparator is now one expression, such as `Comparator.comparing(Person::name)`.
+- **`Collections` and `Arrays` static helpers** such as `Collections.unmodifiableList` and `Arrays.asList` show that a plain static method is often all the "factory" you need; no factory object or registry is involved.
 - **The `java.util.function` interfaces** (`Function`, `Supplier`, `Consumer`) mean you rarely need to invent a custom single-method interface or factory type just to pass behaviour around.
 
 ## In an LLD interview
@@ -257,7 +272,7 @@ Trade-off: leaning too lean risks rework when a known requirement lands; leaning
 
 - **Starting with patterns.** Picking Factory, Builder and Observer before understanding the problem puts structure in the wrong places. Fix: list variation points first.
 - **Generics nobody varies.** `Splitter<T extends Participant>` with only `Participant` ever used adds noise to every signature. Fix: generify when a second real type appears.
-- **Builders for tiny objects.** A two-field object needs a constructor or a record. Fix: reserve builders for many parameters or many optional ones.
+- **Builders for tiny objects.** A two-field object needs a constructor. Fix: reserve builders for many parameters or many optional ones.
 - **Skipping essential complexity while adding accidental complexity.** Elaborate layers but `double` for money and no validation. Fix: handle domain correctness before adding layers.
 - **Confusing lean with sloppy.** Copy-pasted type switches and no tests are underengineering, not simplicity. Fix: keep code small *and* tested.
 - **Abstracting on the second occurrence with a guess.** Two similar classes merged into one with a boolean flag usually grows more flags. Fix: wait for the third case or until you understand what truly varies.
@@ -371,7 +386,7 @@ Rejected: minutes cannot be negative: -5
 ```quiz
 [
   {"q": "The requirements list two split types: equal and exact. How many abstractions does the split logic most clearly justify?", "options": ["None", "One Split interface with two implementations", "A factory, a registry and a strategy interface", "A generic interface for every participant type"], "answer": 1, "why": "Two real variants justify one interface, and nothing else in the requirements calls for more."},
-  {"q": "Which of these is an example of underengineering rather than overengineering?", "options": ["A builder for a two-field record", "An event bus with one subscriber", "A generic type parameter nobody varies", "Storing money as double and never checking that shares add up"], "answer": 3, "why": "It ignores essential forces, the correctness of money, that already exist."},
+  {"q": "Which of these is an example of underengineering rather than overengineering?", "options": ["A builder for a two-field class", "An event bus with one subscriber", "A generic type parameter nobody varies", "Storing money as double and never checking that shares add up"], "answer": 3, "why": "It ignores essential forces, the correctness of money, that already exist."},
   {"q": "In an LLD interview, what should you usually do with likely follow-up features?", "options": ["Describe how the design would extend, and build them only if asked", "Build all of them before the core works", "Ignore them entirely", "Add a plugin system to cover all possibilities"], "answer": 0, "why": "It shows foresight without spending limited time on speculative code."},
   {"q": "In a parking lot, bikes, cars and trucks differ only in their hourly rate. What is the right-sized model?", "options": ["An abstract Vehicle with three subclasses", "A VehicleFactory plus a registry", "An enum VehicleType with a rate field", "A separate pricing service per vehicle type"], "answer": 2, "why": "The variation is data, not behaviour, so an enum with a field captures it without a hierarchy."},
   {"q": "You have exactly one payment gateway. Which reason best justifies putting it behind an interface now?", "options": ["Every class should have an interface under DIP", "Unit tests need a fake for a slow, external, side-effecting service", "A second gateway might be added someday", "Interfaces make code run faster"], "answer": 1, "why": "A test seam around an external boundary is a real force today; speculation about a second vendor is not."}

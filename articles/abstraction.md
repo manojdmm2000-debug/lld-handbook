@@ -95,7 +95,16 @@ import java.util.*;
 
 enum PaymentStatus { PAID, FAILED, PENDING }
 
-record PaymentResult(PaymentStatus status, String reference, String reason) {}
+final class PaymentResult {
+    private final PaymentStatus status;
+    private final String reference, reason;
+    PaymentResult(PaymentStatus status, String reference, String reason) {
+        this.status = status; this.reference = reference; this.reason = reason;
+    }
+    PaymentStatus status() { return status; }
+    String reference() { return reference; }
+    String reason() { return reason; }
+}
 
 interface PaymentMethod {
     PaymentResult charge(long rupees);
@@ -136,18 +145,19 @@ class WalletPayment implements PaymentMethod {
 class Checkout {
     String placeOrder(String orderId, long rupees, PaymentMethod method) {
         PaymentResult r = method.charge(rupees);
-        return switch (r.status()) {
-            case PAID -> orderId + " confirmed, ref " + r.reference();
-            case PENDING -> orderId + " on hold, ref " + r.reference() + " (" + r.reason() + ")";
-            case FAILED -> orderId + " failed: " + r.reason();
-        };
+        switch (r.status()) {
+            case PAID:    return orderId + " confirmed, ref " + r.reference();
+            case PENDING: return orderId + " on hold, ref " + r.reference() + " (" + r.reason() + ")";
+            case FAILED:  return orderId + " failed: " + r.reason();
+            default:      throw new IllegalStateException("Unhandled status " + r.status());
+        }
     }
 }
 
 public class Main {
     public static void main(String[] args) {
         Checkout checkout = new Checkout();
-        List<PaymentMethod> methods = List.of(
+        List<PaymentMethod> methods = Arrays.asList(
             new CardPayment("4111111111111111"),
             new UpiPayment("asha@okbank"),
             new WalletPayment(300));
@@ -169,7 +179,7 @@ ORD-4 failed: limit exceeded
 ORD-5 on hold, ref U-ravi (awaiting approval)
 ```
 
-`Checkout` now reads at the business level: charge, then react to one of three outcomes. Paise conversion, tokens and VPAs live in the classes that care about them. A new provider is a new class, and `Checkout` is untouched. Notice that `PENDING` is part of the contract, so the abstraction does not leak UPI's asynchronous nature as a surprise. And because the `switch` over the `PaymentStatus` enum is exhaustive, adding a fourth status later would make this method fail to compile until it handles the new case, which is exactly the reminder you want.
+`Checkout` now reads at the business level: charge, then react to one of three outcomes. Paise conversion, tokens and VPAs live in the classes that care about them. A new provider is a new class, and `Checkout` is untouched. Notice that `PENDING` is part of the contract, so the abstraction does not leak UPI's asynchronous nature as a surprise. The `switch` over the `PaymentStatus` enum handles every constant and ends with a `default` that throws. Java 8 cannot check enum switches for completeness at compile time, so if a fourth status is added later, this method fails loudly the first time it meets it instead of silently returning nothing useful, which is the reminder you want.
 
 ## Diagram
 
@@ -183,7 +193,7 @@ classDiagram
         +charge(rupees) PaymentResult
     }
     class PaymentResult {
-        <<record>>
+        <<immutable>>
         +status() PaymentStatus
         +reference() String
         +reason() String
@@ -230,10 +240,10 @@ Trade-off: every abstraction adds indirection (one more file, one more jump in t
 ## Real-world usage
 
 - **JDBC** (`java.sql.Connection`, `PreparedStatement`, `ResultSet`) lets the same code talk to PostgreSQL or MySQL; each vendor's driver supplies the implementation.
-- **`java.util.concurrent.ExecutorService`** lets you `submit` tasks without choosing threads or queues; `Executors.newFixedThreadPool` and virtual-thread executors are interchangeable behind it.
+- **`java.util.concurrent.ExecutorService`** lets you `submit` tasks without choosing threads or queues; `Executors.newFixedThreadPool`, `newCachedThreadPool` and `newSingleThreadExecutor` are interchangeable behind it.
 - **`java.nio.file.FileSystem` and `Path`** abstract over storage; the JDK ships a zip file system provider, so the same `Files` calls can read inside a `.zip` archive.
 - **SLF4J** gives application code one logging API (`org.slf4j.Logger`), while Logback or Log4j 2 does the actual writing.
-- **Spring's `PlatformTransactionManager`** hides whether a transaction is JDBC, JPA or JTA, so `@Transactional` code does not change when the persistence technology does.
+- **`javax.sql.DataSource`** hides whether `getConnection()` opens a fresh connection or borrows one from a pool, so data-access code does not change when a connection pool is introduced.
 
 ## In an LLD interview
 
@@ -294,7 +304,7 @@ The abstraction is missing something the caller genuinely needs, so callers are 
 
 Build the core of a notification service. Define a `NotificationChannel` abstraction with a `send(userId, text)` operation that returns a result with one of `SENT`, `FAILED` or `RATE_LIMITED`. Implement `EmailChannel`, `SmsChannel` (which fails for messages longer than 20 characters) and `PushChannel` (which is rate-limited after two sends). Write a `Notifier` that tries a user's channels in priority order and stops at the first `SENT`, printing what happened, without ever naming a concrete channel class.
 
-**Hint:** Give `Notifier` a `List<NotificationChannel>` and loop; the result record carries the channel name so logs stay readable.
+**Hint:** Give `Notifier` a `List<NotificationChannel>` and loop; the result object carries the channel name so logs stay readable.
 
 <details>
 <summary>Show solution</summary>
@@ -306,7 +316,13 @@ import java.util.*;
 
 enum DeliveryStatus { SENT, FAILED, RATE_LIMITED }
 
-record Delivery(String channel, DeliveryStatus status) {}
+final class Delivery {
+    private final String channel;
+    private final DeliveryStatus status;
+    Delivery(String channel, DeliveryStatus status) { this.channel = channel; this.status = status; }
+    String channel() { return channel; }
+    DeliveryStatus status() { return status; }
+}
 
 interface NotificationChannel {
     Delivery send(String userId, String text);
@@ -335,7 +351,7 @@ class PushChannel implements NotificationChannel {
 
 class Notifier {
     private final List<NotificationChannel> channels;
-    Notifier(List<NotificationChannel> channelsInPriority) { this.channels = List.copyOf(channelsInPriority); }
+    Notifier(List<NotificationChannel> channelsInPriority) { this.channels = new ArrayList<>(channelsInPriority); }
 
     String notify(String userId, String text) {
         List<String> attempts = new ArrayList<>();
@@ -350,7 +366,7 @@ class Notifier {
 
 public class Main {
     public static void main(String[] args) {
-        Notifier notifier = new Notifier(List.of(new PushChannel(), new SmsChannel(), new EmailChannel()));
+        Notifier notifier = new Notifier(Arrays.asList(new PushChannel(), new SmsChannel(), new EmailChannel()));
         System.out.println(notifier.notify("u1", "Order picked up"));
         System.out.println(notifier.notify("u1", "Driver arriving"));
         System.out.println(notifier.notify("u1", "Short note"));

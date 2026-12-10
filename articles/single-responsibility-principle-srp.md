@@ -61,7 +61,7 @@ import java.util.*;
 
 public class Main {
     public static void main(String[] args) {
-        Invoice inv = new Invoice("INV-9", List.of(
+        Invoice inv = new Invoice("INV-9", Arrays.asList(
                 new Line("Book: Java Concurrency", 1, 600, "BOOK"),
                 new Line("USB-C cable", 2, 250, "ELECTRONICS")));
         System.out.print(inv.printForCustomer());
@@ -69,7 +69,16 @@ public class Main {
     }
 }
 
-record Line(String name, int qty, double unitPrice, String category) {}
+final class Line {
+    private final String name; private final int qty; private final double unitPrice; private final String category;
+    Line(String name, int qty, double unitPrice, String category) {
+        this.name = name; this.qty = qty; this.unitPrice = unitPrice; this.category = category;
+    }
+    String name() { return name; }
+    int qty() { return qty; }
+    double unitPrice() { return unitPrice; }
+    String category() { return category; }
+}
 
 class Invoice {
     private final String id; private final List<Line> lines;
@@ -115,20 +124,39 @@ import java.util.*;
 
 public class Main {
     public static void main(String[] args) {
-        Invoice inv = new Invoice("INV-9", List.of(
+        Invoice inv = new Invoice("INV-9", Arrays.asList(
                 new Line("Book: Java Concurrency", 1, 600, Category.BOOK),
                 new Line("USB-C cable", 2, 250, Category.ELECTRONICS)));
-        TaxCalculator tax = new TaxCalculator(Map.of(Category.BOOK, 0.0, Category.ELECTRONICS, 0.18));
+        Map<Category, Double> rates = new EnumMap<>(Category.class);
+        rates.put(Category.BOOK, 0.0);
+        rates.put(Category.ELECTRONICS, 0.18);
+        TaxCalculator tax = new TaxCalculator(rates);
         System.out.print(new CustomerInvoicePrinter(tax).print(inv));
         System.out.println(new AccountsCsvExporter(tax).row(inv));
     }
 }
 
 enum Category { BOOK, ELECTRONICS }
-record Line(String name, int qty, double unitPrice, Category category) {
+final class Line {                                   // immutable invoice line
+    private final String name; private final int qty; private final double unitPrice; private final Category category;
+    Line(String name, int qty, double unitPrice, Category category) {
+        this.name = name; this.qty = qty; this.unitPrice = unitPrice; this.category = category;
+    }
+    String name() { return name; }
+    int qty() { return qty; }
+    double unitPrice() { return unitPrice; }
+    Category category() { return category; }
     double net() { return qty * unitPrice; }
 }
-record Invoice(String id, List<Line> lines) {}
+
+final class Invoice {                                // just data and identity
+    private final String id; private final List<Line> lines;
+    Invoice(String id, List<Line> lines) {
+        this.id = id; this.lines = Collections.unmodifiableList(new ArrayList<>(lines));
+    }
+    String id() { return id; }
+    List<Line> lines() { return lines; }
+}
 
 class TaxCalculator {                                // reason to change: tax policy (finance)
     private final Map<Category, Double> rates;
@@ -236,8 +264,8 @@ The trade-off is concrete: the invoice went from one class to four. In exchange,
 - **`java.util.logging`** splits logging into `Logger` (decides whether a record is logged), `Handler` (decides where it goes, such as `ConsoleHandler` or `FileHandler`) and `Formatter` (decides how it looks, such as `SimpleFormatter`).
 - **SLF4J with Logback** follows the same separation: the `Logger` API, `Appender` implementations for destinations, and encoders or layouts for the output format.
 - **`java.time`** keeps values and presentation apart: `LocalDate` represents a date, while `DateTimeFormatter` handles formatting and parsing, so a new display format never touches the date class.
-- **Spring Batch** structures a step as `ItemReader`, `ItemProcessor` and `ItemWriter`, so reading input, applying business rules and writing output change independently.
-- **Spring MVC** keeps controllers free of serialization: `HttpMessageConverter` implementations (for example the Jackson converter) turn objects into JSON.
+- **JDBC** gives each job its own type: `Connection` manages the session and transactions, `PreparedStatement` holds one parameterised query, and `ResultSet` reads rows, so a change in how results are read never touches connection handling.
+- **`java.util.stream`** separates where data comes from (`Collection.stream()`, `Files.lines`), how it is transformed (`map`, `filter`) and how it is gathered (`Collector`), so each part can change on its own.
 
 ## In an LLD interview
 
@@ -300,7 +328,7 @@ A hotel booking system has a `Reservation` class that calculates the stay price 
 <details>
 <summary>Show solution</summary>
 
-`Reservation` becomes a record of facts about the booking. `RoomPricing` owns rates and discounts for the revenue manager, `ConfirmationMessage` owns wording for guest experience and reuses the pricing rule so the quoted total can never drift, and `HousekeepingSchedule` owns the operations view and needs no pricing at all.
+`Reservation` becomes a small immutable class holding only facts about the booking. `RoomPricing` owns rates and discounts for the revenue manager, `ConfirmationMessage` owns wording for guest experience and reuses the pricing rule so the quoted total can never drift, and `HousekeepingSchedule` owns the operations view and needs no pricing at all.
 
 ```java
 import java.util.*;
@@ -308,16 +336,28 @@ import java.util.*;
 public class Main {
     public static void main(String[] args) {
         Reservation r = new Reservation("R-101", "Asha", RoomType.DELUXE, 3, "2026-12-20");
-        RoomPricing pricing = new RoomPricing(Map.of(RoomType.STANDARD, 3000L, RoomType.DELUXE, 4500L), 10);
+        Map<RoomType, Long> rates = new EnumMap<>(RoomType.class);
+        rates.put(RoomType.STANDARD, 3000L);
+        rates.put(RoomType.DELUXE, 4500L);
+        RoomPricing pricing = new RoomPricing(rates, 10);
         System.out.println(new ConfirmationMessage(pricing).render(r));
         System.out.println(new HousekeepingSchedule().entry(r));
-        System.out.println("Weekly offer price: Rs " + new RoomPricing(
-                Map.of(RoomType.STANDARD, 3000L, RoomType.DELUXE, 4500L), 20).total(r));
+        System.out.println("Weekly offer price: Rs " + new RoomPricing(rates, 20).total(r));
     }
 }
 
 enum RoomType { STANDARD, DELUXE }
-record Reservation(String id, String guest, RoomType room, int nights, String checkIn) {}
+final class Reservation {                            // plain data, no behaviour owned by any team
+    private final String id, guest, checkIn; private final RoomType room; private final int nights;
+    Reservation(String id, String guest, RoomType room, int nights, String checkIn) {
+        this.id = id; this.guest = guest; this.room = room; this.nights = nights; this.checkIn = checkIn;
+    }
+    String id() { return id; }
+    String guest() { return guest; }
+    RoomType room() { return room; }
+    int nights() { return nights; }
+    String checkIn() { return checkIn; }
+}
 
 class RoomPricing {                                  // actor: revenue manager
     private final Map<RoomType, Long> nightlyRate; private final int longStayDiscountPct;
@@ -372,7 +412,7 @@ Weekly offer price: Rs 10800
 ```quiz
 [
   {"q": "According to Robert C. Martin's refined wording, a module should be responsible to:", "options": ["Exactly one method", "One database table", "One actor or group of stakeholders", "One package"], "answer": 2, "why": "Responsibility is defined by who requests changes, not by method count."},
-  {"q": "Which class most clearly violates SRP?", "options": ["A report class that computes tax, renders HTML and uploads files to storage", "A cart with add, remove and total", "A record holding three fields", "A comparator that orders products by price"], "answer": 0, "why": "Tax rules, presentation and storage change for different reasons and are owned by different teams."},
+  {"q": "Which class most clearly violates SRP?", "options": ["A report class that computes tax, renders HTML and uploads files to storage", "A cart with add, remove and total", "A small immutable class holding three fields", "A comparator that orders products by price"], "answer": 0, "why": "Tax rules, presentation and storage change for different reasons and are owned by different teams."},
   {"q": "While splitting a class, both the printer and the exporter start computing tax separately. What went wrong?", "options": ["Too few classes were created", "Interfaces were not used", "Nothing, this is correct SRP", "The shared rule was duplicated instead of extracted into one class"], "answer": 3, "why": "A rule with one owner should live in one class that both outputs reuse."},
   {"q": "Payroll and HR reporting both call one private helper that computes regular hours. Payroll changes the helper. What is the SRP risk?", "options": ["The helper becomes too slow", "HR reports change silently even though nobody edited HR code", "The class can no longer be compiled", "There is no risk because the code is reused"], "answer": 1, "why": "Two actors coupled through a shared helper means one actor's change breaks the other's feature."},
   {"q": "In a parking lot design, which split best follows SRP?", "options": ["One ParkingLotManager with all methods", "One class per method of ParkingLot", "ParkingLot coordinating SpotAllocator, FeeCalculator and a receipt formatter", "Putting fee rules inside the Ticket entity's toString"], "answer": 2, "why": "Allocation, pricing and receipts are owned by different actors, while ParkingLot only coordinates."}

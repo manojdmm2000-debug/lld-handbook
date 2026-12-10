@@ -38,7 +38,7 @@ The other direction, from the user to the ViewModel, is handled by **commands**:
 
 ### Derive state in one place
 
-The bug in the opening scenario happens because each event handler decides on its own which widgets to update. A good ViewModel turns that around: every command changes model state, then one method (here `refresh()`) derives all screen properties from that state. In reactive codebases this is often called a **single state** or **UI state** object, for example one immutable `PlayerUiState` record exposed through one observable. Either way, the screen becomes a pure function of the state, and "forgot to update the button" can no longer happen.
+The bug in the opening scenario happens because each event handler decides on its own which widgets to update. A good ViewModel turns that around: every command changes model state, then one method (here `refresh()`) derives all screen properties from that state. In reactive codebases this is often called a **single state** or **UI state** object, for example one immutable `PlayerUiState` object exposed through one observable. Either way, the screen becomes a pure function of the state, and "forgot to update the button" can no longer happen.
 
 ### MVVM vs MVC and MVP
 
@@ -64,7 +64,7 @@ import java.util.*;
 
 public class Main {
     public static void main(String[] args) {
-        PlayerScreen screen = new PlayerScreen(List.of("Blue in Green", "So What"));
+        PlayerScreen screen = new PlayerScreen(Arrays.asList("Blue in Green", "So What"));
         screen.onPlayClicked();
         screen.onNextClicked();
         screen.onStopClicked();   // handler forgets the button
@@ -116,7 +116,7 @@ import java.util.function.Consumer;
 
 public class Main {
     public static void main(String[] args) {
-        Playlist playlist = new Playlist(List.of(
+        Playlist playlist = new Playlist(Arrays.asList(
                 new Track("Blue in Green", 337), new Track("So What", 562)));
         PlayerViewModel vm = new PlayerViewModel(playlist);
         new PlayerView(vm);          // the view binds itself to the view model
@@ -132,7 +132,14 @@ public class Main {
     }
 }
 
-record Track(String title, int seconds) {}
+// Immutable value object (newer Java could use a record here).
+final class Track {
+    private final String title;
+    private final int seconds;
+    Track(String title, int seconds) { this.title = title; this.seconds = seconds; }
+    String title() { return title; }
+    int seconds() { return seconds; }
+}
 
 // Model: domain state only, no UI words like "label" or "button".
 class Playlist {

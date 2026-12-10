@@ -20,7 +20,7 @@ Martin Fowler's *Patterns of Enterprise Application Architecture* (2002) describ
 | Piece | Role |
 |---|---|
 | **Repository interface** | Declares operations in domain language: `findById`, `findAvailable`, `save`. Lives with the domain code. |
-| **Implementation** | Knows the storage: a `HashMap`, JDBC, JPA, a REST API, a file. Lives in the infrastructure layer. |
+| **Implementation** | Knows the storage: a `HashMap`, JDBC, a REST API, a file. Lives in the infrastructure layer. |
 | **Client (service)** | Depends only on the interface. Receives an implementation via constructor injection. |
 
 This is the [Dependency Inversion Principle](#dependency-inversion-principle-dip) applied to persistence: the high-level loan policy owns the abstraction, and the low-level storage detail implements it. The compile-time arrow points from the JDBC class to the domain interface, never the other way.
@@ -40,8 +40,8 @@ The line can feel blurry with queries such as "find reservations overlapping the
 
 There are two common flavours of repository interface:
 
-- **Collection-oriented:** `add(order)` once, then mutate the object and rely on a unit of work to detect changes and flush them. JPA with a managed `EntityManager` works this way.
-- **Persistence-oriented:** call `save(order)` explicitly after every change. Spring Data's `CrudRepository.save` and hand-written in-memory repositories work this way.
+- **Collection-oriented:** `add(order)` once, then mutate the object and rely on a [Unit of Work](#unit-of-work) to detect changes and flush them. ORMs with a managed persistence context (such as a Hibernate `Session`) work this way.
+- **Persistence-oriented:** call `save(order)` explicitly after every change. Most hand-written in-memory and JDBC repositories work this way.
 
 Both are valid. The persistence-oriented style is easier to reason about in interviews because every write is visible in the code.
 
@@ -56,9 +56,9 @@ These terms are often used interchangeably, and in many codebases the difference
 | Returns | Often raw records or DTOs | Domain objects, fully assembled |
 | Mental model | "Talk to the database" | "A collection of books" |
 
-A repository may use one or more DAOs internally. Spring Data blurs the line further: you declare `interface BookRepository extends JpaRepository<Book, String>` and Spring generates the implementation, including query methods derived from names like `findByAuthor`.
+A repository may use one or more DAOs internally. For example, a `JdbcOrderRepository` might call an `OrderDao` and an `OrderLineDao` and stitch their rows into one fully assembled `Order`, so callers never see that two tables are involved.
 
-> **Interview tip:** When the interviewer says "assume a database", do not write SQL. Declare a repository interface with three or four domain-named methods, implement it with a `HashMap`, and say "in production this would be a JPA or JDBC implementation behind the same interface". That shows design sense and keeps your code runnable.
+> **Interview tip:** When the interviewer says "assume a database", do not write SQL. Declare a repository interface with three or four domain-named methods, implement it with a `HashMap`, and say "in production this would be a JDBC implementation behind the same interface". That shows design sense and keeps your code runnable.
 
 ## How it works in code
 
@@ -89,6 +89,7 @@ The service owns the data structure, so it cannot be tested with different data 
 
 ```java
 import java.util.*;
+import java.util.stream.Collectors;
 
 public class Main {
     public static void main(String[] args) {
@@ -108,10 +109,20 @@ public class Main {
         }
         System.out.println("B9 exists? " + repo.findById("B9").isPresent());
     }
-    static List<String> ids(List<Book> books) { return books.stream().map(Book::id).toList(); }
+    static List<String> ids(List<Book> books) { return books.stream().map(Book::id).collect(Collectors.toList()); }
 }
 
-record Book(String id, String title, String author, boolean onLoan) {
+// Immutable entity snapshot: "changing" it returns a new Book.
+final class Book {
+    private final String id, title, author;
+    private final boolean onLoan;
+    Book(String id, String title, String author, boolean onLoan) {
+        this.id = id; this.title = title; this.author = author; this.onLoan = onLoan;
+    }
+    String id() { return id; }
+    String title() { return title; }
+    String author() { return author; }
+    boolean onLoan() { return onLoan; }
     Book markLoaned() { return new Book(id, title, author, true); }
 }
 
@@ -123,17 +134,17 @@ interface BookRepository {
     List<Book> findAvailable();
 }
 
-// A HashMap plays the database. A JDBC or JPA version can replace it later.
+// A HashMap plays the database. A JDBC version can replace it later.
 class InMemoryBookRepository implements BookRepository {
     private final Map<String, Book> table = new LinkedHashMap<>();
 
     public void save(Book book) { table.put(book.id(), book); }
     public Optional<Book> findById(String id) { return Optional.ofNullable(table.get(id)); }
     public List<Book> findByAuthor(String author) {
-        return table.values().stream().filter(b -> b.author().equals(author)).toList();
+        return table.values().stream().filter(b -> b.author().equals(author)).collect(Collectors.toList());
     }
     public List<Book> findAvailable() {
-        return table.values().stream().filter(b -> !b.onLoan()).toList();
+        return table.values().stream().filter(b -> !b.onLoan()).collect(Collectors.toList());
     }
 }
 
@@ -168,29 +179,68 @@ What the design buys you:
 - `findById` returns `Optional<Book>`, so "not found" is part of the contract instead of a surprise `null`.
 - Query methods have names that describe intent. If `findAvailable` later needs an index or a SQL `WHERE` clause, only the implementation changes.
 
-> **Watch out:** `toList()` (Java 16+) returns an unmodifiable list, so callers cannot add to the repository's results and expect it to persist. If your implementation returned the live `table.values()` collection instead, a caller could remove books from storage without ever calling the repository.
+> **Watch out:** Each query builds a fresh list with `collect(Collectors.toList())`, so a caller that adds to or removes from the result only changes its own copy, never storage. If your implementation returned the live `table.values()` collection instead, a caller could remove books from storage without ever calling the repository. Wrap results in `Collections.unmodifiableList(...)` if you also want accidental edits to fail loudly.
 
-### The Spring Data version
+### The JDBC version behind the same interface
 
-In Spring Boot you rarely write the implementation. This snippet is not runnable here:
+When the database arrives, you write a second implementation. This snippet is not runnable here (it needs a database and a `DataSource`), but it is plain Java 8 using only `java.sql` and `javax.sql`:
 
 ```java
-@Entity
-class Book { @Id String id; String title; String author; boolean onLoan; /* getters */ }
+import java.sql.*;
+import java.util.*;
+import javax.sql.DataSource;
 
-interface BookRepository extends JpaRepository<Book, String> {
-    List<Book> findByAuthor(String author);        // query derived from the method name
-    List<Book> findByOnLoanFalse();
-}
+// Same contract, different storage. LoanService never sees this class.
+class JdbcBookRepository implements BookRepository {
+    private static final String COLS = "SELECT id, title, author, on_loan FROM books";
+    private final DataSource db;
+    JdbcBookRepository(DataSource db) { this.db = db; }
 
-@Service
-class LoanService {
-    private final BookRepository books;
-    LoanService(BookRepository books) { this.books = books; }
+    public void save(Book b) {
+        try (Connection c = db.getConnection();
+             PreparedStatement up = c.prepareStatement(
+                 "UPDATE books SET title = ?, author = ?, on_loan = ? WHERE id = ?")) {
+            up.setString(1, b.title()); up.setString(2, b.author());
+            up.setBoolean(3, b.onLoan()); up.setString(4, b.id());
+            if (up.executeUpdate() == 0) {                       // not there yet: insert
+                try (PreparedStatement in = c.prepareStatement(
+                        "INSERT INTO books (id, title, author, on_loan) VALUES (?, ?, ?, ?)")) {
+                    in.setString(1, b.id()); in.setString(2, b.title());
+                    in.setString(3, b.author()); in.setBoolean(4, b.onLoan());
+                    in.executeUpdate();
+                }
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException("could not save book " + b.id(), e);
+        }
+    }
+    public Optional<Book> findById(String id) {
+        List<Book> rows = query(COLS + " WHERE id = ?", id);
+        return rows.isEmpty() ? Optional.<Book>empty() : Optional.of(rows.get(0));
+    }
+    public List<Book> findByAuthor(String author) { return query(COLS + " WHERE author = ?", author); }
+    public List<Book> findAvailable() { return query(COLS + " WHERE on_loan = FALSE"); }
+
+    // Maps rows to fully assembled domain objects; SQL types never escape this class.
+    private List<Book> query(String sql, Object... params) {
+        List<Book> out = new ArrayList<>();
+        try (Connection c = db.getConnection(); PreparedStatement ps = c.prepareStatement(sql)) {
+            for (int i = 0; i < params.length; i++) ps.setObject(i + 1, params[i]);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    out.add(new Book(rs.getString("id"), rs.getString("title"),
+                                     rs.getString("author"), rs.getBoolean("on_loan")));
+                }
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException("query failed: " + sql, e);
+        }
+        return out;
+    }
 }
 ```
 
-The service code looks the same as our hand-written version, which is the point. Spring parses `findByOnLoanFalse` at startup and builds the query, so a typo in a property name fails fast when the application context starts.
+`LoanService` is unchanged; only the composition root switches from `new InMemoryBookRepository()` to `new JdbcBookRepository(dataSource)`. Two details matter. Every statement uses `?` placeholders, so author names can never inject SQL. And the checked `SQLException` is wrapped in an unchecked exception, so the `BookRepository` interface does not have to declare a JDBC type and callers stay storage-agnostic.
 
 ### Keeping query methods under control
 
@@ -234,11 +284,11 @@ Trade-offs: an extra interface and class per aggregate, and the risk of a leaky 
 
 ## Real-world usage
 
-- **Spring Data:** `CrudRepository`, `ListCrudRepository`, `PagingAndSortingRepository` and `JpaRepository` are repository interfaces; Spring generates implementations at runtime, including derived queries from method names and `@Query` methods.
-- **Spring stereotype:** the `@Repository` annotation marks persistence classes and enables translation of vendor-specific exceptions into Spring's `DataAccessException` hierarchy.
-- **Jakarta Data (Jakarta EE 11):** a standard `@Repository` annotation and interfaces such as `CrudRepository` and `BasicRepository`, bringing the Spring Data style to the Jakarta platform.
-- **JPA `EntityManager`:** often wrapped by repositories; it acts as the unit of work and identity map behind them.
-- **Micronaut Data** generates repository implementations at compile time from interfaces, avoiding runtime reflection.
+- **JDBC (`java.sql`):** `DataSource`, `Connection` and `PreparedStatement` are the standard JDK building blocks for a hand-written repository over a relational database, as in `JdbcBookRepository` above.
+- **In-memory fakes:** test suites commonly back a repository with a `HashMap`, or a `ConcurrentHashMap` when tests are multi-threaded, so services can be tested in milliseconds without a database.
+- **`java.util.prefs.Preferences`:** the JDK's own example of storage hidden behind an interface. Code calls `node.put(key, value)`, and a platform-specific backend decides whether it lands in the Windows registry or in files on disk.
+- **`java.util.ServiceLoader`:** lets a composition root discover a repository implementation (in-memory, JDBC) from the classpath, so neither the service nor the interface names a concrete storage class.
+- **ORM sessions:** a Hibernate `Session` acts as a unit of work and identity map, and teams often wrap it in domain-named repository classes so services never touch the ORM API directly.
 
 ## In an LLD interview
 
@@ -263,7 +313,7 @@ Almost every LLD problem with stored entities has repositories, even if you only
 - **Business logic inside the repository.** "Mark as borrowed if not already on loan" is a rule. Fix: put it in the service or the `Book` entity and keep `save()` dumb.
 - **One repository per table instead of per aggregate.** A separate `OrderLineRepository` lets callers change lines without the order enforcing its invariants. Fix: load and save lines through `OrderRepository`.
 - **Returning mutable internal collections.** Handing back the live `Map.values()` lets callers bypass `save`. Fix: return copies or unmodifiable lists.
-- **Leaking persistence types.** Returning a `ResultSet` or accepting a JPA `CriteriaQuery` ties every caller to that technology. Fix: accept and return domain types or specifications.
+- **Leaking persistence types.** Returning a `ResultSet`, throwing `SQLException`, or accepting an ORM criteria object ties every caller to that technology. Fix: accept and return domain types or specifications.
 - **Unbounded `findAll`.** It works in tests and runs out of memory on a million rows. Fix: paging or purpose-specific queries.
 
 ## Interview questions
@@ -284,13 +334,13 @@ Only if callers really need every record, which is rare in production. Unbounded
 You inject an in-memory implementation seeded with test data. Tests run in milliseconds, need no database, and verify the business rule in isolation. Integration tests then check the real implementation separately, ideally against the same contract tests the fake passes.
 
 **Q: How do repositories relate to Unit of Work?**
-Repositories load and register objects; a [Unit of Work](#unit-of-work) tracks which of them changed and commits all the changes in one transaction. In JPA, the `EntityManager` plays the unit of work role behind Spring Data repositories.
+Repositories load and register objects; a [Unit of Work](#unit-of-work) tracks which of them changed and commits all the changes in one transaction. In ORMs such as Hibernate, the session plays the unit of work role behind repositories; in plain Java you write a small `UnitOfWork` class yourself.
 
 **Q: Why one repository per aggregate root rather than per entity?**
 The aggregate root guards invariants for everything inside it, such as an order total matching its lines. If child entities have their own repositories, code can change them directly and skip those checks. One repository per root forces all changes through the object that enforces the rules.
 
 **Q: Follow-up: two librarians call `borrow("B2")` at the same time against a real database. Your service does find, check, save. What breaks and how do you fix it?**
-Both can read `onLoan = false` and both save, so the book is lent twice. Fix it with optimistic locking (a version column, JPA `@Version`, so the second save fails), a conditional update such as `UPDATE ... WHERE id = ? AND on_loan = false` that reports affected rows, or a pessimistic row lock. The repository exposes the mechanism; the service handles the failure.
+Both can read `onLoan = false` and both save, so the book is lent twice. Fix it with optimistic locking (a version column checked in `UPDATE ... WHERE id = ? AND version = ?`, so the second save updates zero rows and fails), a conditional update such as `UPDATE ... WHERE id = ? AND on_loan = false` that reports affected rows, or a pessimistic row lock. The repository exposes the mechanism; the service handles the failure.
 
 **Q: Follow-up: reads are slow, so you want a cache. Where does it go without touching `LoanService`?**
 Wrap the real repository in a `CachingBookRepository` that implements the same interface, which is the [Decorator](#decorator) pattern. It serves `findById` from the cache and invalidates on `save`. Wiring changes; business code does not.
@@ -309,6 +359,7 @@ Design the storage side of a hotel booking system. A `BookingService` must accep
 ```java
 import java.time.LocalDate;
 import java.util.*;
+import java.util.stream.Collectors;
 
 public class Main {
     public static void main(String[] args) {
@@ -320,12 +371,23 @@ public class Main {
         bookings.book("R101", "Meera", LocalDate.of(2026, 3, 13), LocalDate.of(2026, 3, 15)); // checkout day is free
         bookings.book("R102", "Ravi", LocalDate.of(2026, 3, 12), LocalDate.of(2026, 3, 14));
 
-        System.out.println("R101 bookings: " + repo.findByRoom("R101").stream().map(Reservation::guest).toList());
-        System.out.println("Ravi: " + repo.findByGuest("Ravi").stream().map(Reservation::roomId).toList());
+        System.out.println("R101 bookings: " + repo.findByRoom("R101").stream().map(Reservation::guest).collect(Collectors.toList()));
+        System.out.println("Ravi: " + repo.findByGuest("Ravi").stream().map(Reservation::roomId).collect(Collectors.toList()));
     }
 }
 
-record Reservation(String id, String roomId, String guest, LocalDate checkIn, LocalDate checkOut) {}
+final class Reservation {
+    private final String id, roomId, guest;
+    private final LocalDate checkIn, checkOut;
+    Reservation(String id, String roomId, String guest, LocalDate checkIn, LocalDate checkOut) {
+        this.id = id; this.roomId = roomId; this.guest = guest; this.checkIn = checkIn; this.checkOut = checkOut;
+    }
+    String id() { return id; }
+    String roomId() { return roomId; }
+    String guest() { return guest; }
+    LocalDate checkIn() { return checkIn; }
+    LocalDate checkOut() { return checkOut; }
+}
 
 // Domain-language contract. The overlap query is a query; rejecting is a business rule.
 interface ReservationRepository {
@@ -342,15 +404,16 @@ class InMemoryReservationRepository implements ReservationRepository {
 
     public void save(Reservation r) { rows.put(r.id(), r); }
     public List<Reservation> findByRoom(String roomId) {
-        return rows.values().stream().filter(r -> r.roomId().equals(roomId)).toList();
+        return rows.values().stream().filter(r -> r.roomId().equals(roomId)).collect(Collectors.toList());
     }
     public List<Reservation> findByGuest(String guest) {
-        return rows.values().stream().filter(r -> r.guest().equals(guest)).toList();
+        return rows.values().stream().filter(r -> r.guest().equals(guest)).collect(Collectors.toList());
     }
     public List<Reservation> findOverlapping(String roomId, LocalDate in, LocalDate out) {
         // half-open ranges [checkIn, checkOut): a checkout day can be someone else's check-in day
         return findByRoom(roomId).stream()
-                .filter(r -> r.checkIn().isBefore(out) && in.isBefore(r.checkOut())).toList();
+                .filter(r -> r.checkIn().isBefore(out) && in.isBefore(r.checkOut()))
+                .collect(Collectors.toList());
     }
     public String nextId() { return "RES-" + (++seq); }
 }
@@ -393,8 +456,8 @@ Ravi: [R102]
 | Granularity | One per aggregate root, not per table |
 | Responsibility | Find and store; never decide business rules |
 | Testing | In-memory fake beats a database in unit tests |
-| Spring Data | `JpaRepository` generates implementations from method names |
-| Concurrency | Find-check-save races; use `@Version` or conditional updates |
+| Swapping storage | New class implementing the same interface; change one line of wiring |
+| Concurrency | Find-check-save races; use a version column or conditional `UPDATE` |
 | Growth control | Specifications or separate read queries instead of method explosion |
 
 ## Quiz
@@ -404,7 +467,7 @@ Ravi: [R102]
   {"q": "Which method name best fits a repository rather than a DAO?", "options": ["insertIntoBooksTable", "findAvailable", "executeSql", "updateRowById"], "answer": 1, "why": "Repositories use domain vocabulary describing intent, not table operations."},
   {"q": "LoanService depends on BookRepository. Where should the BookRepository interface be defined?", "options": ["In the JDBC driver package", "Next to the SQL scripts", "In the domain or business layer", "In the web controller package"], "answer": 2, "why": "The business layer owns the abstraction it needs and infrastructure implements it."},
   {"q": "Why is an in-memory repository useful in unit tests?", "options": ["It behaves like storage but needs no database, so tests are fast and isolated", "It automatically generates SQL", "It removes the need for any assertions", "It makes production code faster"], "answer": 0, "why": "A fake repository gives realistic behaviour with no external dependencies."},
-  {"q": "A team adds a separate OrderLineRepository so screens can edit lines directly. What is the main risk?", "options": ["Queries become slower", "Spring cannot generate the implementation", "It needs a second database", "Lines can change without the Order enforcing its invariants, such as the total"], "answer": 3, "why": "Repositories belong to aggregate roots so every change passes through the object that guards the rules."},
+  {"q": "A team adds a separate OrderLineRepository so screens can edit lines directly. What is the main risk?", "options": ["Queries become slower", "The repository needs a second interface", "It needs a second database", "Lines can change without the Order enforcing its invariants, such as the total"], "answer": 3, "why": "Repositories belong to aggregate roots so every change passes through the object that guards the rules."},
   {"q": "You need caching for BookRepository.findById without changing LoanService. Which approach fits best?", "options": ["Add a static HashMap inside LoanService", "Wrap the repository in a caching class that implements the same interface", "Make Book a singleton", "Move the cache into the controller"], "answer": 1, "why": "A decorator implementing BookRepository adds caching transparently, so callers are unaffected."}
 ]
 ```

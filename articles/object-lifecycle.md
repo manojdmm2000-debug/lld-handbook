@@ -41,7 +41,7 @@ Modern HotSpot collectors (G1 by default, plus ZGC and others) are *generational
 - **Strong**: normal references; prevent collection.
 - **Soft** (`SoftReference`): cleared when memory is tight; historically used for caches, though a bounded cache with eviction is usually more predictable.
 - **Weak** (`WeakReference`, `WeakHashMap`): cleared once no strong or soft references remain; useful for canonicalising maps and metadata attached to objects you don't own.
-- **Phantom** (`PhantomReference`, used by `Cleaner`): lets you run cleanup after an object becomes unreachable, without being able to resurrect it.
+- **Phantom** (`PhantomReference` with a `ReferenceQueue`): lets you run cleanup after an object becomes unreachable, without being able to resurrect it.
 
 > **Watch out:** Weak references are a tool, not a fix for sloppy lifecycles. Relying on GC timing for business behaviour (like "stop sending messages to disconnected users") is non-deterministic: the session may keep receiving messages for seconds or minutes until the next collection. Business lifecycle must be explicit.
 
@@ -208,17 +208,17 @@ The domain states (`ChatSession.State`) end at `CLOSED`, which removes the room'
 | The object registers itself somewhere (listeners, caches, schedulers) | The object is a plain value with no external links |
 | It holds files, sockets, threads, locks or native memory | It lives only inside one method call |
 | Operations are valid only in certain states | Its state never changes ([Immutability](#immutability)) |
-| A framework calls lifecycle hooks (`@PreDestroy`) | Adding `close()` would just be ceremony |
+| The runtime calls lifecycle hooks (a JVM shutdown hook) | Adding `close()` would just be ceremony |
 | It is borrowed from a pool and must be returned | It is created and discarded in a tight loop |
 
 Trade-off: explicit lifecycles add states, checks and tests. For short-lived value objects, that's pure overhead; for long-lived, registered or resource-holding objects, it is the only reliable way to avoid leaks and "zombie" behaviour such as notifications sent to users who left.
 
 ## Real-world usage
 
-- **Jakarta `@PostConstruct` / `@PreDestroy`**: Spring calls these on beans after dependency injection and when the application context closes, the standard hooks for opening and releasing resources.
+- **`Runtime.getRuntime().addShutdownHook(thread)`**: the JVM starts every registered hook thread during an orderly shutdown (normal exit, `System.exit`, Ctrl+C), the standard place to flush buffers and close long-lived resources.
 - **`java.lang.ThreadLocal.remove()`**: in thread pools, worker threads live for the whole application, so values set in a `ThreadLocal` and never removed stay reachable (and can leak into the next request).
 - **`java.util.WeakHashMap`**: drops entries whose keys are no longer strongly reachable, which suits metadata attached to objects owned elsewhere.
-- **`java.lang.ref.Cleaner`** (Java 9): registers a cleanup action that runs after an object becomes phantom reachable, used as a safety net for native resources.
+- **`java.lang.ref.PhantomReference` with a `ReferenceQueue`**: the GC enqueues the reference after its object becomes phantom reachable, so a background thread can poll the queue and release native resources as a safety net.
 - **HikariCP**: calling `close()` on a pooled `Connection` returns it to the pool instead of closing the physical connection, so try-with-resources gives correct pool lifecycle for free.
 
 ## In an LLD interview
@@ -259,8 +259,8 @@ Yes. A leak in Java is an object that is no longer needed but is still reachable
 **Q: What are weak references used for?**
 To refer to an object without keeping it alive. `WeakHashMap` drops entries once keys are only weakly reachable, which suits metadata attached to objects owned by someone else. They are not a substitute for explicit cleanup of resources.
 
-**Q: What lifecycle hooks does Spring provide?**
-Bean initialisation via `@PostConstruct`, `InitializingBean.afterPropertiesSet` or an `initMethod`, and destruction via `@PreDestroy`, `DisposableBean.destroy` or a `destroyMethod`. Spring calls destruction hooks for singletons when the context closes; prototype-scoped beans are not destroyed by the container.
+**Q: What lifecycle hooks does plain Java (Java 8) give you?**
+Initialisation happens in constructors and initialiser blocks, ideally followed by an explicit `open()` or `start()` so `this` doesn't escape. Scoped release comes from `AutoCloseable.close()` with try-with-resources, and process-wide release from `Runtime.addShutdownHook`, whose threads the JVM starts (in no guaranteed order) on orderly shutdown. `Object.finalize()` exists but is unpredictable and should not be relied on; `PhantomReference` with a `ReferenceQueue` is only a safety net.
 
 **Q: Why make `close()` idempotent?**
 Cleanup may be triggered from several places, such as a finally block and a shutdown hook. If the second call is a no-op, you avoid double-release bugs and exceptions during shutdown. `java.io.Closeable` documents that closing an already closed stream has no effect.
@@ -379,7 +379,7 @@ Both leases were returned before the `catch` ran, because try-with-resources clo
 | Leaks | Collections, listeners, statics, ThreadLocals, holds without expiry |
 | Reference types | Strong, soft, weak, phantom |
 | Cycles | Unreachable cycles are collected (tracing, not counting) |
-| End-of-life hook | `AutoCloseable.close()`, `@PreDestroy` |
+| End-of-life hook | `AutoCloseable.close()`, JVM shutdown hook |
 | Good close | Idempotent, releases registrations |
 | Construction | Don't let `this` escape |
 

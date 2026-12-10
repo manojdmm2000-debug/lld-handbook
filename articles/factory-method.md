@@ -38,7 +38,7 @@ People mix these up constantly, and interviewers like to check.
 
 | Name | What it is | Example |
 |---|---|---|
-| Static factory method | A static method that returns an instance, instead of a public constructor. Not a GoF pattern. | `List.of(...)`, `Integer.valueOf(int)`, `Optional.of(x)` |
+| Static factory method | A static method that returns an instance, instead of a public constructor. Not a GoF pattern. | `Collections.singletonList(x)`, `Integer.valueOf(int)`, `Optional.of(x)` |
 | Simple factory | One class with a method that switches on a parameter and returns the right subtype | `CourierFactory.create("bike")` |
 | Factory Method (GoF) | An overridable creation method in a class hierarchy; subclasses choose the product | `Collection.iterator()` |
 
@@ -123,6 +123,7 @@ The dispatch method mixes three concerns: picking a class, applying type-specifi
 ### After: subclasses decide which courier
 
 ```java
+import java.util.Arrays;
 import java.util.List;
 
 // Product
@@ -183,7 +184,7 @@ class ScooterDeliveryService extends DeliveryService {
 
 public class Main {
     public static void main(String[] args) {
-        List<DeliveryService> services = List.of(
+        List<DeliveryService> services = Arrays.asList(
             new BikeDeliveryService(), new DroneDeliveryService(), new ScooterDeliveryService());
 
         int n = 21;
@@ -275,7 +276,7 @@ Trade-off: Factory Method uses inheritance, so it can produce one creator subcla
 - **`java.util.AbstractList`** implements `iterator()` and `listIterator()` once and asks subclasses only for `get(int)` and `size()`: template workflow plus factory step.
 - **`java.net.URLStreamHandler.openConnection(URL)`** is a protected abstract method; each protocol handler subclass returns its own `URLConnection` subtype.
 - **`java.util.concurrent.ThreadFactory.newThread(Runnable)`** is the composition form: a `ThreadPoolExecutor` runs a fixed pooling workflow and delegates "make a thread" to the factory you pass in.
-- **Spring's `FactoryBean<T>`**: implementing `getObject()` lets a bean decide which object the container actually exposes, used for proxies and complex setup.
+- **`java.nio.charset.Charset.newEncoder()` / `newDecoder()`** are abstract methods: each concrete charset subclass returns its own `CharsetEncoder` and `CharsetDecoder`, while `Charset.encode` and `decode` run the shared workflow on top of them.
 
 ## In an LLD interview
 
@@ -367,7 +368,7 @@ abstract class Notifier {
     protected abstract Channel createChannel();          // factory method
 
     public final String notify(String recipient, String message) {
-        if (recipient.isBlank()) throw new IllegalArgumentException("no recipient");
+        if (recipient.trim().isEmpty()) throw new IllegalArgumentException("no recipient");
         Channel channel = createChannel();
         String text = message.length() > channel.maxLength()
                 ? message.substring(0, channel.maxLength() - 3) + "..."

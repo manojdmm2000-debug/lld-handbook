@@ -82,11 +82,12 @@ class Game {
         int tf = to.charAt(0) - 'a', tr = to.charAt(1) - '1';
         char p = board[ff][fr];
         if (p == 0 || Character.isUpperCase(p) != whiteToMove) return "Illegal: not your piece on " + from;
-        boolean ok = switch (Character.toUpperCase(p)) {
-            case 'R' -> ff == tf || fr == tr;                  // path check forgotten
-            case 'N' -> Math.abs(ff - tf) * Math.abs(fr - tr) == 2;
-            default -> false;                                  // every new piece edits this switch
-        };
+        boolean ok;
+        switch (Character.toUpperCase(p)) {
+            case 'R': ok = ff == tf || fr == tr; break;                  // path check forgotten
+            case 'N': ok = Math.abs(ff - tf) * Math.abs(fr - tr) == 2; break;
+            default:  ok = false;                                        // every new piece edits this switch
+        }
         if (!ok) return "Illegal: " + p + " cannot go " + from + "-" + to;
         boolean capture = board[tf][tr] != 0;
         board[tf][tr] = p; board[ff][fr] = 0;                  // captured piece is lost for good
@@ -122,9 +123,19 @@ Pieces are polymorphic, so a new piece is a new subclass. Every move is recorded
 import java.util.*;
 
 enum Color { WHITE, BLACK }
-record Pos(int file, int rank) {                                // file 0..7 = a..h, rank 0..7 = 1..8
+final class Pos {                                               // value object: file 0..7 = a..h, rank 0..7 = 1..8
+    private final int file, rank;
+    Pos(int file, int rank) { this.file = file; this.rank = rank; }
     static Pos of(String s) { return new Pos(s.charAt(0) - 'a', s.charAt(1) - '1'); }
-    public String toString() { return "" + (char) ('a' + file) + (rank + 1); }
+    int file() { return file; }
+    int rank() { return rank; }
+    @Override public boolean equals(Object o) {                 // needed: Pos is a HashMap key
+        if (!(o instanceof Pos)) return false;
+        Pos p = (Pos) o;
+        return p.file == file && p.rank == rank;
+    }
+    @Override public int hashCode() { return 8 * file + rank; }
+    @Override public String toString() { return "" + (char) ('a' + file) + (rank + 1); }
 }
 
 abstract class Piece {
@@ -151,7 +162,14 @@ class Archbishop extends Piece {                                // follow-up: ad
     String symbol() { return "A"; }
 }
 
-record Move(Pos from, Pos to, Piece moved, Piece captured) {}  // enough to undo
+final class Move {                                              // immutable, enough to undo
+    private final Pos from, to; private final Piece moved, captured;
+    Move(Pos from, Pos to, Piece moved, Piece captured) { this.from = from; this.to = to; this.moved = moved; this.captured = captured; }
+    Pos from() { return from; }
+    Pos to() { return to; }
+    Piece moved() { return moved; }
+    Piece captured() { return captured; }
+}
 
 class Board {
     private final Map<Pos, Piece> squares = new HashMap<>();
@@ -285,7 +303,7 @@ Preparing extension points during the main design costs a few minutes up front, 
 
 ## Real-world usage
 
-- **Optimistic locking with version numbers**: JPA's `@Version` field makes Hibernate add the version to the `UPDATE ... WHERE` clause and throw an `OptimisticLockException` when it does not match, the same idea as the expected move number above.
+- **Optimistic locking with version numbers**: with plain JDBC, `UPDATE game SET board = ?, version = version + 1 WHERE id = ? AND version = ?` changes zero rows when another client got there first; checking that `executeUpdate()` returned 1 is the same idea as the expected move number above. ORMs automate exactly this check.
 - **HTTP conditional requests**: `ETag` with `If-Match` lets a server reject an update made against a stale version with `412 Precondition Failed`, which is how many REST APIs handle concurrent edits.
 - **Idempotency keys**: payment APIs such as Stripe accept an `Idempotency-Key` header so a retried request returns the original result instead of charging twice.
 - **Undo stacks**: Swing's `javax.swing.undo.UndoManager` stores `UndoableEdit` objects with `undo()` and `redo()`, a Command-style history like `Move` here.
@@ -373,14 +391,15 @@ class Spot {
 
 class ParkingLot {
     private final List<Spot> spots;
-    ParkingLot(List<Spot> spots) { this.spots = List.copyOf(spots); }
+    ParkingLot(List<Spot> spots) { this.spots = Collections.unmodifiableList(new ArrayList<>(spots)); }
 
     static boolean fits(VehicleType v, SpotType s) {
-        return switch (v) {
-            case CAR -> s == SpotType.COMPACT || s == SpotType.LARGE;
-            case TRUCK -> s == SpotType.LARGE;
-            case ELECTRIC_CAR -> true;                       // follow-up 1: EV spots plus normal ones
-        };
+        switch (v) {
+            case CAR:          return s == SpotType.COMPACT || s == SpotType.LARGE;
+            case TRUCK:        return s == SpotType.LARGE;
+            case ELECTRIC_CAR: return true;                  // follow-up 1: EV spots plus normal ones
+            default:           throw new IllegalArgumentException("unknown vehicle " + v);
+        }
     }
     Optional<Spot> park(String plate, VehicleType v) {
         for (Spot s : spots)
@@ -391,27 +410,28 @@ class ParkingLot {
 
 public class Main {
     public static void main(String[] args) throws Exception {
-        ParkingLot small = new ParkingLot(List.of(new Spot("E1", SpotType.EV), new Spot("C1", SpotType.COMPACT)));
+        ParkingLot small = new ParkingLot(Arrays.asList(new Spot("E1", SpotType.EV), new Spot("C1", SpotType.COMPACT)));
         System.out.println("car   -> " + small.park("KA-01", VehicleType.CAR).map(s -> s.id).orElse("full"));
         System.out.println("car   -> " + small.park("KA-02", VehicleType.CAR).map(s -> s.id).orElse("full"));
         System.out.println("ev    -> " + small.park("KA-03", VehicleType.ELECTRIC_CAR).map(s -> s.id).orElse("full"));
 
         // Follow-up 2: 50 cars arrive at once for 3 spots.
-        ParkingLot lot = new ParkingLot(List.of(new Spot("C1", SpotType.COMPACT),
+        ParkingLot lot = new ParkingLot(Arrays.asList(new Spot("C1", SpotType.COMPACT),
             new Spot("C2", SpotType.COMPACT), new Spot("L1", SpotType.LARGE)));
         AtomicInteger tickets = new AtomicInteger();
         CountDownLatch start = new CountDownLatch(1);
-        try (ExecutorService gates = Executors.newFixedThreadPool(8)) {
-            for (int i = 0; i < 50; i++) {
-                String plate = "CAR-" + i;
-                gates.submit(() -> {
-                    start.await();
-                    if (lot.park(plate, VehicleType.CAR).isPresent()) tickets.incrementAndGet();
-                    return null;
-                });
-            }
-            start.countDown();
+        ExecutorService gates = Executors.newFixedThreadPool(8);
+        for (int i = 0; i < 50; i++) {
+            String plate = "CAR-" + i;
+            gates.submit(() -> {
+                start.await();
+                if (lot.park(plate, VehicleType.CAR).isPresent()) tickets.incrementAndGet();
+                return null;
+            });
         }
+        start.countDown();
+        gates.shutdown();                                    // no new tasks; wait for the queued ones
+        gates.awaitTermination(10, TimeUnit.SECONDS);
         System.out.println("tickets issued for 3 spots: " + tickets.get());
     }
 }
@@ -424,7 +444,7 @@ ev    -> E1
 tickets issued for 3 spots: 3
 ```
 
-A plain car skips the EV spot, so the second car finds the lot full, while the electric car may use the EV spot. With the atomic claim, exactly three of the fifty concurrent arrivals get a ticket. `ExecutorService` is `AutoCloseable` since Java 19, so the try-with-resources block waits for all tasks to finish before the total is printed.
+A plain car skips the EV spot, so the second car finds the lot full, while the electric car may use the EV spot. With the atomic claim, exactly three of the fifty concurrent arrivals get a ticket. `shutdown()` followed by `awaitTermination(...)` waits for all submitted tasks to finish before the total is printed, so the count is always complete.
 
 </details>
 
@@ -446,7 +466,7 @@ A plain car skips the EV spot, so the second car finds the lot full, while the e
 ```quiz
 [
   {"q": "What should be the first step when answering a follow-up?", "options": ["Rewrite the core classes", "Restate it and clarify ambiguous scope", "Add a design pattern immediately", "Say it is out of scope"], "answer": 1, "why": "Restating and clarifying ensures you solve the right variation before changing anything."},
-  {"q": "In the chess design, why does undo need the captured piece in the Move record?", "options": ["To print the score", "To decide whose turn it is next", "To restore the piece on the destination square when reverting", "To validate the next move"], "answer": 2, "why": "Reverting a capture must put the captured piece back where it was."},
+  {"q": "In the chess design, why does undo need the captured piece in the Move object?", "options": ["To print the score", "To decide whose turn it is next", "To restore the piece on the destination square when reverting", "To validate the next move"], "answer": 2, "why": "Reverting a capture must put the captured piece back where it was."},
   {"q": "A mobile client retries a move after a timeout, but the first request had succeeded. What stops the move being applied twice?", "options": ["Including an expected move number and rejecting mismatches", "Making Piece abstract", "Using a HashMap for the board", "Adding more Piece subclasses"], "answer": 0, "why": "The retry carries a stale move number, so the game rejects it instead of applying it again."},
   {"q": "Two parking gates call park() for the last spot at the same moment. Which fix prevents two tickets for one spot?", "options": ["Make SpotType an enum", "Check isFree() twice before assigning", "Make the claim atomic, for example compareAndSet on the spot's occupant", "Add a new Spot subclass"], "answer": 2, "why": "The bug is a check-then-act race; an atomic claim lets exactly one gate win."},
   {"q": "The interviewer asks about a million concurrent games. What is the best response?", "options": ["Refuse: it is HLD and out of scope", "Spend most of the remaining time on load balancers", "Rewrite Game as a Singleton", "Note that games share no mutable state so they partition by game id, then name the service-level approach in one sentence"], "answer": 3, "why": "Answer the LLD part concretely and mention the HLD part briefly without drifting."}

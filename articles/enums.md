@@ -2,7 +2,7 @@
 title: Enums
 importance: High
 minutes: 14
-summary: How Java enums model fixed sets of values with fields, behaviour and transitions, and why EnumMap, EnumSet and exhaustive switches make them so useful in LLD.
+summary: How Java enums model fixed sets of values with fields, behaviour and transitions, and why EnumMap, EnumSet and constant-specific data make them so useful in LLD.
 ---
 
 > **In one line:** An enum is a type with a fixed, named set of instances, and in Java each of those instances is a full object that can carry data and behaviour.
@@ -36,9 +36,9 @@ Java enums go further than in most languages. Each constant is a singleton objec
 
 > **Watch out:** `ordinal()` is the constant's position in the declaration, nothing more. Inserting a new constant in the middle shifts every ordinal after it. Storing ordinals in a database or sending them over the wire silently remaps data the moment someone reorders the enum. Store `name()` or an explicit code field.
 
-### Exhaustive switches
+### Making the compiler catch new constants
 
-Because the set of constants is closed, a `switch` *expression* over an enum must cover every constant (or have a `default`), and when you add a new constant, every exhaustive switch expression without a `default` stops compiling. That turns "did we handle the new status everywhere?" into a compiler job. Classic `switch` *statements* over enums are not checked this way, so prefer the expression form with arrows.
+Java 8 does not check that a `switch` over an enum covers every constant: a `switch` statement that misses a case simply does nothing for it, so adding a constant gives no hint about which switches need updating. The Java 8 answer is to move per-constant data and behaviour *into the enum*. A value passed through the constructor must be supplied by every constant, and an abstract method declared on the enum must be implemented by every constant; in both cases a new constant that forgets it does not compile. That turns "did we handle the new status everywhere?" into a compiler job. Where a `switch` is still the clearest option, end it with a `default` that throws, so a forgotten constant fails loudly on first use. (Newer Java versions add switch expressions whose coverage the compiler checks.)
 
 > **Key insight:** An enum is the cheapest state machine you can write. Put the allowed transitions inside the enum and the rest of the system can only ask "may I move to X?", which means the lifecycle rules live in one readable place instead of `if` checks scattered across services.
 
@@ -58,7 +58,7 @@ Under the hood each such constant is an anonymous subclass of the enum. This is 
 
 ### Enums versus the alternatives
 
-Strings and `int` constants are not type-safe: any value compiles. A class hierarchy is open, so the compiler cannot check exhaustiveness. Sealed interfaces (Java 17) sit in between: a closed set of *types*, each with its own fields per instance. Rule of thumb: an enum when every value is a single well-known instance (`PENDING`, `PAID`); a sealed hierarchy when each variant carries different data per occurrence (`CardPayment(last4)`, `UpiPayment(vpa)`).
+Strings and `int` constants are not type-safe: any value compiles. An ordinary class hierarchy is open: anyone can add a subclass. A small hierarchy whose parent has only package-private constructors sits in between: a closed set of *types*, each with its own fields per instance. Rule of thumb: an enum when every value is a single well-known instance (`PENDING`, `PAID`); a small closed class hierarchy when each variant carries different data per occurrence (a `CardPayment` with its `last4`, a `UpiPayment` with its `vpa`).
 
 > **Interview tip:** In almost every LLD problem, say out loud which fields are enums: "`SpotType`, `VehicleType`, `TicketStatus` and `PaymentStatus` are enums because they are fixed sets known at compile time." It takes five seconds and removes an entire class of follow-up questions about invalid values.
 
@@ -83,7 +83,7 @@ public class Main {
         update("O3", "DELIVERED");
         update("O3", "PREPARING");       // backwards transition
 
-        for (String id : List.of("O1", "O2", "O3")) {
+        for (String id : Arrays.asList("O1", "O2", "O3")) {
             String s = orders.get(id);
             boolean done = s.equals("DELIVERED") || s.equals("CANCELED");
             System.out.println(id + " " + s + " finished=" + done);
@@ -106,16 +106,17 @@ Every result is wrong: O1 and O2 are finished but reported as not finished, and 
 import java.util.*;
 
 enum OrderStatus {
-    PLACED("Order received"),
-    PREPARING("Restaurant is cooking"),
-    OUT_FOR_DELIVERY("Rider is on the way"),
-    DELIVERED("Enjoy your meal"),
-    CANCELLED("Order cancelled");
+    PLACED("Order received", "35 min"),
+    PREPARING("Restaurant is cooking", "25 min"),
+    OUT_FOR_DELIVERY("Rider is on the way", "10 min"),
+    DELIVERED("Enjoy your meal", "-"),
+    CANCELLED("Order cancelled", "-");
 
     private final String message;
+    private final String eta;
     private Set<OrderStatus> next;
 
-    OrderStatus(String message) { this.message = message; }
+    OrderStatus(String message, String eta) { this.message = message; this.eta = eta; }
 
     static {
         PLACED.next = EnumSet.of(PREPARING, CANCELLED);
@@ -128,6 +129,7 @@ enum OrderStatus {
     boolean canMoveTo(OrderStatus target) { return next.contains(target); }
     boolean isFinal() { return next.isEmpty(); }
     String message() { return message; }
+    String eta() { return eta; }
 }
 
 class Order {
@@ -146,15 +148,6 @@ class Order {
 }
 
 public class Main {
-    static String eta(OrderStatus s) {
-        return switch (s) {             // exhaustive: no default needed
-            case PLACED -> "35 min";
-            case PREPARING -> "25 min";
-            case OUT_FOR_DELIVERY -> "10 min";
-            case DELIVERED, CANCELLED -> "-";
-        };
-    }
-
     public static void main(String[] args) {
         Order o1 = new Order("O1");
         o1.moveTo(OrderStatus.PREPARING);
@@ -169,13 +162,13 @@ public class Main {
         Order o2 = new Order("O2");
         o2.moveTo(OrderStatus.CANCELLED);
 
-        for (Order o : List.of(o1, o2)) {
+        for (Order o : Arrays.asList(o1, o2)) {
             System.out.println(o.id() + " " + o.status() + " final=" + o.status().isFinal()
-                + " msg=\"" + o.status().message() + "\" eta=" + eta(o.status()));
+                + " msg=\"" + o.status().message() + "\" eta=" + o.status().eta());
         }
 
         Map<OrderStatus, Integer> dashboard = new EnumMap<>(OrderStatus.class);
-        for (Order o : List.of(o1, o2, new Order("O3"))) dashboard.merge(o.status(), 1, Integer::sum);
+        for (Order o : Arrays.asList(o1, o2, new Order("O3"))) dashboard.merge(o.status(), 1, Integer::sum);
         System.out.println("Dashboard: " + dashboard);
         System.out.println("Parsed: " + OrderStatus.valueOf("OUT_FOR_DELIVERY").message());
     }
@@ -190,7 +183,7 @@ Dashboard: {PLACED=1, DELIVERED=1, CANCELLED=1}
 Parsed: Rider is on the way
 ```
 
-Invalid names no longer compile, the transition table lives in one place, and `Order.moveTo` refuses anything the table doesn't allow. `EnumMap` keeps the dashboard in declaration order and is faster and more compact than a `HashMap`. The `switch` in `eta` is exhaustive, so adding a `READY_FOR_PICKUP` status would make it fail to compile until someone decides its ETA.
+Invalid names no longer compile, the transition table lives in one place, and `Order.moveTo` refuses anything the table doesn't allow. `EnumMap` keeps the dashboard in declaration order and is faster and more compact than a `HashMap`. Each constant passes its ETA to the constructor, so adding a `READY_FOR_PICKUP` status does not compile until someone decides its ETA; a `switch` statement elsewhere would have silently skipped it.
 
 The transitions are set in a `static` block rather than the constructor because, while each constant is being constructed, the constants declared after it do not exist yet, and Java forbids enum constructors from reading the enum's static fields. The static block runs after all constants are created. The `next` field is private and only read through `canMoveTo`, so no caller can alter the table.
 
@@ -217,7 +210,7 @@ The states are the `OrderStatus` constants and the arrows are exactly the entrie
 | The set of values is known at compile time | Values come from a database or admin UI (cities, cuisines) |
 | You need type safety instead of strings or ints | New values must be added without a redeploy |
 | Each value carries fixed data (label, rate, code) | Each value needs complex state or collaborators: use classes or the State pattern |
-| You want exhaustive `switch` checking | Each variant carries different per-instance data: use a sealed hierarchy |
+| You want the compiler to force every value to supply its data or behaviour | Each variant carries different per-instance data: use a small closed class hierarchy |
 
 Trade-off: adding a constant is a code change and a deploy. That is a feature for statuses (you *want* review before a new order state appears) and a burden for business-managed lists such as cuisines or promo categories, which belong in a table.
 
@@ -227,7 +220,7 @@ Trade-off: adding a constant is a code change and a deploy. That is a feature fo
 - **`java.util.concurrent.TimeUnit`** converts between units (`TimeUnit.MINUTES.toSeconds(5)`) and offers `sleep`, a classic enum with behaviour.
 - **`java.lang.Thread.State`** models a thread's lifecycle (`NEW`, `RUNNABLE`, `BLOCKED`, `WAITING`, `TIMED_WAITING`, `TERMINATED`) as an enum.
 - **`java.nio.file.StandardOpenOption`** constants are passed as a set of options to `Files.newOutputStream` and similar methods.
-- **JPA `@Enumerated(EnumType.STRING)`** stores enum names instead of the default ordinal, precisely to avoid the reordering problem.
+- **`java.math.RoundingMode`** names each rounding rule (`HALF_UP`, `HALF_EVEN`, `FLOOR`) for `BigDecimal.setScale`, replacing the older, type-unsafe `int` constants such as `BigDecimal.ROUND_HALF_UP`.
 
 ## In an LLD interview
 
@@ -235,9 +228,9 @@ Enums show up in almost every classic problem:
 
 - **Parking lot:** `VehicleType` and `SpotType` (with a size or rate field), and `TicketStatus` for active, paid and lost tickets. `EnumMap<SpotType, Integer>` is a neat way to track free spots per type.
 - **BookMyShow / hotel booking:** `SeatStatus` or `RoomStatus` (`AVAILABLE`, `HELD`, `BOOKED`) with allowed transitions inside the enum, and `BookingStatus` for the booking itself.
-- **Elevator system:** `Direction` (`UP`, `DOWN`, `IDLE`) and `DoorState`; an exhaustive switch on direction makes the movement logic easy to read.
+- **Elevator system:** `Direction` (`UP`, `DOWN`, `IDLE`) and `DoorState`; giving `Direction` a method such as `nextFloor(current)` keeps the movement logic in one readable place.
 
-**What to say:** "Fixed sets known at compile time, like statuses and types, are enums. The enum carries its own data, such as a display message or a rate, and the allowed transitions, so the entity just asks `canMoveTo`. I use EnumMap and EnumSet for per-status counts and option sets, exhaustive switch expressions without default so new constants are caught by the compiler, and I persist the name, never the ordinal."
+**What to say:** "Fixed sets known at compile time, like statuses and types, are enums. The enum carries its own data, such as a display message or a rate, and the allowed transitions, so the entity just asks `canMoveTo`. I use EnumMap and EnumSet for per-status counts and option sets, pass per-constant data through the enum constructor so a new constant cannot compile without it, and I persist the name, never the ordinal."
 
 **Red flags interviewers notice:**
 
@@ -248,9 +241,9 @@ Enums show up in almost every classic problem:
 
 ## Common mistakes
 
-- **Persisting `ordinal()`.** Ordinals change when constants are inserted or reordered. Fix: persist `name()` or an explicit code field (in JPA, `EnumType.STRING`).
+- **Persisting `ordinal()`.** Ordinals change when constants are inserted or reordered. Fix: persist `name()` or an explicit code field (over JDBC, `ps.setString(i, status.name())`).
 - **Using `valueOf` on untrusted input without handling errors.** It throws `IllegalArgumentException` for unknown names. Fix: validate or map explicitly at the boundary.
-- **Adding `default` to switch expressions over enums you own.** It suppresses the compiler's exhaustiveness check. Fix: list every constant.
+- **Relying on `switch` statements to handle every constant.** In Java 8 a `switch` that misses a constant silently does nothing for it. Fix: move per-constant data and behaviour into the enum, or end the switch with a `default` that throws.
 - **Mutable fields on enum constants.** Constants are global singletons, so mutable state is shared across the whole application and threads. Fix: keep enum fields final, or treat any lookup table as read-only after initialisation.
 - **Spreading transition rules across services.** If every service checks "can I cancel now?" differently, the enum's value is lost. Fix: centralise it in the enum or the entity.
 - **Using enums for open-ended data** such as product categories that marketing edits weekly. Fix: store them as data.
@@ -279,7 +272,7 @@ No. Every enum implicitly extends `java.lang.Enum`, and Java allows only one sup
 Either is correct because each constant is a singleton, but `==` is preferred: it is checked at compile time for type compatibility and does not throw when the left side is null.
 
 **Q: Follow-up: a teammate inserts `CONFIRMED` between `PLACED` and `PREPARING`. What can break?**
-Anything that relied on `ordinal()` (stored values, `compareTo`-based "is after" checks), and any switch statement that silently ignores the new constant. Switch expressions without `default` will fail to compile, which is the good outcome. The transition table must also be updated so `PLACED` can reach `CONFIRMED`.
+Anything that relied on `ordinal()` (stored values, `compareTo`-based "is after" checks), and any switch statement that silently ignores the new constant. Constructor arguments and abstract methods on the enum will fail to compile until `CONFIRMED` supplies them, which is the good outcome. The transition table must also be updated so `PLACED` can reach `CONFIRMED`.
 
 **Q: Follow-up: when would you replace the enum with the State pattern?**
 When each status needs several behaviours that differ substantially (what `cancel`, `refund` and `notify` do in each state), or needs collaborators such as a payment service. Then one class per state keeps each state's logic cohesive, while the enum can remain as a simple label for persistence and reporting.
@@ -368,7 +361,7 @@ Free after leaving: {BIKE=2, CAR=1, TRUCK=1}
 | Cannot | Be instantiated with `new` or extend a class |
 | Compare | `==` is correct and null-safe on the left |
 | Collections | EnumSet and EnumMap are fast and ordered |
-| Switch | Exhaustive switch expressions catch new constants |
+| New constants | Constructor data or abstract methods force them to be handled |
 | Persistence | Store `name()` or a code, never `ordinal()` |
 | LLD favourite | Status fields and their allowed transitions |
 
@@ -377,7 +370,7 @@ Free after leaving: {BIKE=2, CAR=1, TRUCK=1}
 ```quiz
 [
   {"q": "What is the safest way to persist an enum value in a database?", "options": ["Its ordinal()", "Its hashCode()", "Its toString() after localisation", "Its name() or an explicit stable code"], "answer": 3, "why": "Ordinals and hash codes can change; a name or explicit code stays stable."},
-  {"q": "Why avoid a default branch in a switch expression over an enum you own?", "options": ["Default is slower", "It disables the compiler's exhaustiveness check for new constants", "Defaults are not allowed with enums", "It causes a NullPointerException"], "answer": 1, "why": "Without default, adding a constant makes incomplete switch expressions fail to compile."},
+  {"q": "In Java 8, what is the most reliable way to make sure every new OrderStatus constant gets an ETA?", "options": ["Add a default branch to every switch", "Pass the ETA through the enum constructor so every constant must supply one", "Look it up in an array by ordinal()", "Keep the ETAs in a static HashMap"], "answer": 1, "why": "A constant that omits a constructor argument does not compile, while switch statements and lookup tables silently miss it."},
   {"q": "Which is NOT possible for a Java enum?", "options": ["Implementing an interface", "Having a constructor", "Extending another class", "Having constant-specific method bodies"], "answer": 2, "why": "Enums implicitly extend java.lang.Enum, so they cannot extend anything else."},
   {"q": "Where should the count of free spots per VehicleType live?", "options": ["In an EnumMap inside the ParkingLot object", "In a mutable field on each enum constant", "In a static int on Main", "In the enum's ordinal"], "answer": 0, "why": "Enum constants are global singletons, so per-lot mutable state belongs in the lot, keyed by the enum."},
   {"q": "`status` is a null OrderStatus. Which expression is safe?", "options": ["status.equals(OrderStatus.PLACED)", "status == OrderStatus.PLACED", "switch (status) { ... }", "status.name()"], "answer": 1, "why": "== simply compares references; the others call a method on null or switch on null and throw NullPointerException."}

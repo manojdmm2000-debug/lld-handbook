@@ -2,7 +2,7 @@
 title: Immutability
 importance: High
 minutes: 15
-summary: How to design immutable Java classes, why records are only shallowly immutable, and how immutability removes aliasing and thread-safety bugs.
+summary: How to design immutable Java classes, why final fields alone give only shallow immutability, and how immutability removes aliasing and thread-safety bugs.
 ---
 
 > **In one line:** An immutable object's state cannot change after construction; any "modification" returns a new object, so every reference to the original can trust it forever.
@@ -13,7 +13,7 @@ A payments service has a mutable `Money` class with an `applyDiscount(percent)` 
 
 ## The idea
 
-An immutable class guarantees that once a constructor finishes, the object's observable state is fixed. Java's standard library is full of them: `String`, `Integer` and the other boxed types, `BigDecimal`, `LocalDate`, `Instant`, `Duration`, `UUID`, and collections from `List.of`, `Set.of`, `Map.of`.
+An immutable class guarantees that once a constructor finishes, the object's observable state is fixed. Java's standard library is full of them: `String`, `Integer` and the other boxed types, `BigDecimal`, `LocalDate`, `Instant`, `Duration`, `UUID`, and the whole `java.time` API. For collections, Java 8 gives you unmodifiable wrappers (`Collections.unmodifiableList` and friends), which become immutable when they wrap a private copy.
 
 ### The recipe
 
@@ -21,7 +21,7 @@ An immutable class guarantees that once a constructor finishes, the object's obs
 2. Provide no setters or other mutators.
 3. Prevent subclassing (`final` class, or private constructors with factories), so a subclass can't add mutable state or override behaviour.
 4. Validate everything in the constructor, so an invalid object can never exist.
-5. **Defensively copy** mutable inputs on the way in and never hand out mutable internals on the way out. `List.copyOf` and `Map.copyOf` do both jobs.
+5. **Defensively copy** mutable inputs on the way in and never hand out mutable internals on the way out. `Collections.unmodifiableList(new ArrayList<>(input))` does both jobs: the copy cuts the link to the caller's list, and the wrapper rejects writes from anyone who calls your getter.
 6. Return new instances from "change" methods: `plus`, `minus`, `withCurrency`. These are often called *withers*.
 
 > **Key insight:** `final` fields are necessary but not sufficient. Immutability is a property of everything reachable from the object: if any field points to something mutable that someone else can reach, the object is only *shallowly* immutable. The real test is "can any code anywhere observe this object's state changing?".
@@ -33,11 +33,11 @@ These words get mixed up, and interviewers probe the differences:
 | Term | Meaning | Example |
 |---|---|---|
 | Read-only interface | Your reference offers no mutators, but others may change the object | A `List` returned by `Collections.unmodifiableList(internal)` |
-| Unmodifiable | The container rejects changes through any reference | `List.of(...)`, `List.copyOf(...)` |
-| Shallowly immutable | Fields never change, but referenced objects might | A record holding an `ArrayList` |
-| Deeply immutable | Nothing reachable from the object can change | `Money(long, String)`, a record of Strings and other immutable records |
+| Unmodifiable | The container rejects changes through any reference | `Collections.unmodifiableList(new ArrayList<>(src))`, where nobody else holds the inner copy |
+| Shallowly immutable | Fields never change, but referenced objects might | A final class whose `final List` field holds the caller's `ArrayList` |
+| Deeply immutable | Nothing reachable from the object can change | `Money(long, String)`, a final class of Strings and other immutable values |
 
-Unmodifiable collections from `List.of` and `List.copyOf` also reject `null` elements, which surprises people migrating from `Arrays.asList`.
+`Collections.unmodifiableList` is only a view: it accepts `null` elements and shows every later change made through the list it wraps. That is why the copy step matters. (The `List.of` and `List.copyOf` factories added in later Java versions make the copy themselves and also reject `null`.)
 
 ### Why it pays off
 
@@ -51,9 +51,9 @@ Unmodifiable collections from `List.of` and `List.copyOf` also reject `null` ele
 
 > **Watch out:** Immutable objects remove races on the *object*, but not on the *variable* that holds the latest version. If two threads both do `price = price.plus(fee)` on a shared field, one update can be lost. You still need a lock, or an `AtomicReference` with `compareAndSet`, around the reference itself. The practice exercise below shows that pattern. See [Immutable Objects in Concurrency](#immutable-objects-in-concurrency).
 
-### Records are shallowly immutable
+### Final fields are only shallowly immutable
 
-A `record` gives you private final fields and no setters, but if a component is a mutable type like `ArrayList`, the record will happily hold a list that someone else keeps modifying. Use a compact constructor to copy: `items = List.copyOf(items);`. The accessor then returns that unmodifiable copy, so the output side is covered too.
+A class with `private final` fields and no setters still isn't immutable if a field points to a mutable type like `ArrayList` that the caller also holds: the class will happily keep a list that someone else goes on modifying. Copy in the constructor: `this.items = Collections.unmodifiableList(new ArrayList<>(items));`. The getter can then return that field directly, because the wrapper rejects writes, so the output side is covered too. (Records, added in later Java versions, have exactly the same gap and need the same copy in their constructor.)
 
 ### Benign internal mutation
 
@@ -132,17 +132,30 @@ final class Money {
     }
 
     @Override public boolean equals(Object o) {
-        return o instanceof Money m && m.paise == paise && m.currency.equals(currency);
+        if (!(o instanceof Money)) return false;
+        Money m = (Money) o;
+        return m.paise == paise && m.currency.equals(currency);
     }
     @Override public int hashCode() { return Objects.hash(paise, currency); }
     @Override public String toString() { return currency + " " + paise / 100.0; }
 }
 
-record Payment(String id, Money amount, List<String> tags) {
-    Payment {                                    // compact constructor
-        Objects.requireNonNull(amount);
-        tags = List.copyOf(tags);                // deep-enough copy: Strings are immutable
+final class Payment {
+    private final String id;
+    private final Money amount;
+    private final List<String> tags;
+
+    Payment(String id, Money amount, List<String> tags) {
+        this.id = id;
+        this.amount = Objects.requireNonNull(amount);
+        // copy, then wrap: deep enough because Strings are immutable
+        this.tags = Collections.unmodifiableList(new ArrayList<>(tags));
     }
+
+    String id() { return id; }
+    Money amount() { return amount; }
+    List<String> tags() { return tags; }          // safe: the wrapper rejects writes
+
     Payment withTag(String tag) {
         List<String> next = new ArrayList<>(tags);
         next.add(tag);
@@ -152,20 +165,20 @@ record Payment(String id, Money amount, List<String> tags) {
 
 public class Main {
     public static void main(String[] args) {
-        Map<String, Money> catalogue = Map.of("PRO_PLAN", Money.inr(1000));
+        Map<String, Money> catalogue = Collections.singletonMap("PRO_PLAN", Money.inr(1000));
 
         Money asha = catalogue.get("PRO_PLAN").minusPercent(20);
         Money ravi = catalogue.get("PRO_PLAN");
         System.out.println("Asha pays " + asha + ", Ravi pays " + ravi);
         System.out.println("Catalogue still says " + catalogue.get("PRO_PLAN"));
 
-        List<String> tags = new ArrayList<>(List.of("coupon"));
+        List<String> tags = new ArrayList<>(Arrays.asList("coupon"));
         Payment p1 = new Payment("PAY-1", asha, tags);
         tags.add("tampered");                    // caller's list changes, payment does not
         Payment p2 = p1.withTag("first-order");
         System.out.println(p1.tags() + " vs " + p2.tags());
 
-        Set<Money> seen = new HashSet<>(List.of(Money.inr(800), asha));
+        Set<Money> seen = new HashSet<>(Arrays.asList(Money.inr(800), asha));
         System.out.println("Distinct amounts: " + seen.size());
         System.out.println("Total: " + asha.plus(ravi));
     }
@@ -180,7 +193,7 @@ Distinct amounts: 1
 Total: INR 1800.0
 ```
 
-`Money` has private final fields, no mutators, a private constructor with a factory, and a `final` class. `minusPercent` and `plus` return new objects, so the catalogue price is never touched. `Payment` is a record whose compact constructor copies the tag list, closing the shallow-immutability gap, and `withTag` returns a modified copy. Because `Money` implements value equality, two separately created ₹800 amounts are one entry in the set. Money is held in paise as a `long`, which avoids `double` rounding errors.
+`Money` has private final fields, no mutators, a private constructor with a factory, and a `final` class. `minusPercent` and `plus` return new objects, so the catalogue price is never touched. `Payment` is a final class with private final fields whose constructor copies the tag list into an unmodifiable list, closing the shallow-immutability gap, and `withTag` returns a modified copy. Because `Money` implements value equality, two separately created ₹800 amounts are one entry in the set. Money is held in paise as a `long`, which avoids `double` rounding errors.
 
 ## Diagram
 
@@ -198,7 +211,10 @@ classDiagram
         +hashCode() int
     }
     class Payment {
-        <<record>>
+        <<final>>
+        -String id
+        -Money amount
+        -List tags
         +id() String
         +amount() Money
         +tags() List
@@ -224,8 +240,8 @@ Trade-off: immutability shifts complexity from "who changed this?" to "who holds
 ## Real-world usage
 
 - **`java.lang.String`, `java.math.BigDecimal`, `java.time.LocalDate`**: core JDK value types that are immutable, which is why `bigDecimal.add(x)` returns a new value instead of changing the original.
-- **`List.of`, `Set.of`, `Map.of`, `List.copyOf`** (Java 9 and 10): unmodifiable collections that reject `null` elements and throw `UnsupportedOperationException` on mutation.
-- **Java records** (Java 16): concise shallowly immutable data carriers, commonly used for DTOs, events and value objects.
+- **`Collections.unmodifiableList`, `unmodifiableSet`, `unmodifiableMap`**: JDK wrappers that throw `UnsupportedOperationException` on mutation; wrapped around a private copy, they give an immutable collection.
+- **The `java.time` API** (Java 8): `LocalDate`, `Instant`, `Duration` and friends are all immutable and thread-safe, replacing the mutable `java.util.Date` and `Calendar`; `date.plusDays(1)` returns a new date.
 - **Guava's `ImmutableList`, `ImmutableMap`**: immutable collections that predate the JDK factories and are still widely used.
 - **`java.util.concurrent.CopyOnWriteArrayList`**: every write creates a new internal array, so readers iterate over an unchanging snapshot without locks, an immutability idea applied inside a concurrent collection.
 
@@ -235,31 +251,31 @@ Immutable value objects are the quiet backbone of good designs:
 
 - **Splitwise / payments:** `Money` and each `Share` are immutable, so one expense's amounts can be reused or displayed anywhere without risk; balances change by replacing values inside a `Ledger` entity.
 - **Hotel or cab booking:** `DateRange`, `Location` and `Fare` are immutable values; a `Booking` entity holds them and replaces a whole `DateRange` when dates change.
-- **Rate limiter:** the token bucket state can be an immutable record swapped atomically with `AtomicReference.compareAndSet`, giving lock-free thread safety, as in the practice below.
+- **Rate limiter:** the token bucket state can be an immutable object swapped atomically with `AtomicReference.compareAndSet`, giving lock-free thread safety, as in the practice below.
 
 **What to say:** "Value types like Money, DateRange and Location are immutable: final class, private final fields, validation in the constructor, defensive copies and methods that return new instances. That makes them safe as map keys and safe to share between threads. Entities like Booking stay mutable but only hold immutable values, and if several threads update an entity's value I swap the reference atomically or under a lock."
 
 **Red flags interviewers notice:**
 
 - A `Money` or `Price` class with setters, or `double` amounts.
-- Calling a record "immutable" while it holds a caller's `ArrayList`.
+- Calling a class "immutable" because its fields are final while it holds a caller's `ArrayList`.
 - Mutable objects used as `HashMap` keys.
 - Assuming immutable values make read-modify-write on a shared field thread-safe.
 
 ## Common mistakes
 
-- **Final fields holding mutable objects.** A `final Date` or `final List` can still be changed through the reference. Fix: use immutable types (`Instant`, `List.copyOf`).
+- **Final fields holding mutable objects.** A `final Date` or `final List` can still be changed through the reference. Fix: use immutable types (`Instant`, an unmodifiable copy of the list).
 - **Forgetting the defensive copy on input.** Storing the caller's `List` lets the caller mutate your object later. Fix: copy in the constructor.
 - **Leaking internals on output.** Returning an internal array or `ArrayList` from a getter breaks immutability. Fix: return an unmodifiable copy.
 - **Allowing subclasses.** A non-final class can be extended with mutable fields. Fix: make the class `final` or the constructor private.
-- **Assuming records are deeply immutable.** They are only as immutable as their components. Fix: copy mutable components in the compact constructor.
+- **Assuming final fields mean deep immutability.** An object is only as immutable as what its fields point to. Fix: copy mutable components in the constructor.
 - **Ignoring the return value of a wither.** `total.add(tax);` on a `BigDecimal` does nothing useful. Fix: `total = total.add(tax);`.
 - **Using `double` for money.** Floating point can't represent 0.1 exactly. Fix: use `long` minor units or `BigDecimal`.
 
 ## Interview questions
 
 **Q: How do you make a class immutable in Java?**
-Make the class final, fields private and final, provide no setters, validate in the constructor, defensively copy mutable inputs and outputs, and return new instances from any modifying operation. Records cover most of this except deep copying of mutable components.
+Make the class final, fields private and final, provide no setters, validate in the constructor, defensively copy mutable inputs and outputs, and return new instances from any modifying operation. In Java 8 you write all of this by hand; the records of later Java versions generate the fields and accessors but still leave the defensive copying to you.
 
 **Q: Why are immutable objects thread-safe?**
 Data races need at least one write. Immutable objects are never written after construction, and the Java Memory Model guarantees other threads see correctly initialised final fields. So they can be shared without locks.
@@ -268,7 +284,7 @@ Data races need at least one write. Immutable objects are never written after co
 Yes, from the API's point of view: no public method changes its characters. Internally it caches its hash code lazily, which is a benign, invisible mutation. Its immutability is why it is safe as a map key and in the string pool.
 
 **Q: What is the difference between an unmodifiable view and an immutable copy?**
-`Collections.unmodifiableList(list)` wraps the original, so changes to the original show through. `List.copyOf(list)` makes an independent unmodifiable list. For immutable objects you usually want the copy.
+`Collections.unmodifiableList(list)` wraps the original, so changes to the original show through. `Collections.unmodifiableList(new ArrayList<>(list))` copies first, giving an independent unmodifiable list. For immutable objects you want the copy.
 
 **Q: Doesn't immutability create too many objects?**
 Usually not a problem: the JVM is optimised for short-lived allocations. For heavy incremental building, use a mutable builder locally and produce an immutable result once.
@@ -282,12 +298,12 @@ Shallow immutability means the object's own fields never change, but objects the
 **Q: Follow-up: two threads run `balance = balance.plus(fee)` on a shared field holding an immutable `Money`. Is this safe?**
 No. Each `Money` is safe, but the read-modify-write on the shared field is a race: both threads can read the same old value and one update is lost. Guard the field with a lock, or hold it in an `AtomicReference` and loop on `compareAndSet` until the swap succeeds.
 
-**Q: Follow-up: a record `Order(List<Item> items)` copies `items` with `List.copyOf`, but `Item` has a `setQty` method. Is `Order` immutable?**
-Only shallowly. The list can't change, but each `Item` inside it can, so callers can still alter what the order contains. Make `Item` immutable as well (for example a record), or copy items deeply, to get real immutability.
+**Q: Follow-up: a final class `Order` copies `items` into an unmodifiable list in its constructor, but `Item` has a `setQty` method. Is `Order` immutable?**
+Only shallowly. The list can't change, but each `Item` inside it can, so callers can still alter what the order contains. Make `Item` immutable as well (a final class with final fields), or copy items deeply, to get real immutability.
 
 ## Practice
 
-Build a thread-safe rate limiter for an API gateway using an immutable token bucket. Model the bucket as a record with `tokens`, `capacity`, `refillPerSecond` and `lastRefillSecond`, validated in a compact constructor, with methods that return new buckets rather than changing fields. A `RateLimiter` holds the current bucket in an `AtomicReference` and swaps it with `compareAndSet`. Show that four threads making 10 requests each at second 0 against a capacity of 25 get exactly 25 approvals, and that tokens come back after time passes.
+Build a thread-safe rate limiter for an API gateway using an immutable token bucket. Model the bucket as an immutable final class with `tokens`, `capacity`, `refillPerSecond` and `lastRefillSecond`, validated in its constructor, with methods that return new buckets rather than changing fields. A `RateLimiter` holds the current bucket in an `AtomicReference` and swaps it with `compareAndSet`. Show that four threads making 10 requests each at second 0 against a capacity of 25 get exactly 25 approvals, and that tokens come back after time passes.
 
 **Hint:** Inside `tryAcquire`, loop: read the current bucket, compute the refilled and consumed versions, and retry if `compareAndSet` fails because another thread won.
 
@@ -300,11 +316,23 @@ The bucket never changes, so a thread can compute the next state from a snapshot
 import java.util.*;
 import java.util.concurrent.atomic.*;
 
-record Bucket(int tokens, int capacity, int refillPerSecond, long lastRefillSecond) {
-    Bucket {
+final class Bucket {
+    private final int tokens;
+    private final int capacity;
+    private final int refillPerSecond;
+    private final long lastRefillSecond;
+
+    Bucket(int tokens, int capacity, int refillPerSecond, long lastRefillSecond) {
         if (capacity <= 0 || refillPerSecond < 0) throw new IllegalArgumentException("bad bucket config");
         if (tokens < 0 || tokens > capacity) throw new IllegalArgumentException("tokens out of range");
+        this.tokens = tokens;
+        this.capacity = capacity;
+        this.refillPerSecond = refillPerSecond;
+        this.lastRefillSecond = lastRefillSecond;
     }
+
+    int tokens() { return tokens; }
+
     Bucket refilledAt(long nowSecond) {
         long elapsed = Math.max(0, nowSecond - lastRefillSecond);
         int refilled = (int) Math.min(capacity, tokens + elapsed * refillPerSecond);
@@ -366,7 +394,7 @@ Tokens left after refill and one request: 9
 Rejected: tokens out of range
 ```
 
-`compareAndSet` compares references, not record equality, which is exactly right here: it succeeds only if no other thread swapped in a new bucket since this thread read it.
+`compareAndSet` compares references, not `equals`, which is exactly right here: it succeeds only if no other thread swapped in a new bucket since this thread read it.
 
 </details>
 
@@ -377,9 +405,9 @@ Rejected: tokens out of range
 | Definition | Observable state fixed after construction |
 | Fields | private final, validated once |
 | Class | final, no setters |
-| Collections | `List.copyOf` in and out; rejects nulls |
+| Collections | `Collections.unmodifiableList(new ArrayList<>(x))` in; return it as is |
 | Changes | Return new objects (withers); don't ignore the result |
-| Records | Shallow; copy mutable components in the compact constructor |
+| Final fields | Shallow; copy mutable components in the constructor |
 | Shared variable | Still needs a lock or `AtomicReference` for updates |
 | Payoff | No aliasing bugs, thread-safe values, safe keys |
 
@@ -387,10 +415,10 @@ Rejected: tokens out of range
 
 ```quiz
 [
-  {"q": "A record Basket(List<String> items) is created with an ArrayList that the caller later modifies. What happens?", "options": ["The record throws an exception", "The record's items change too unless the compact constructor copies them", "Records always deep-copy their components", "It does not compile"], "answer": 1, "why": "Records are shallowly immutable; they hold whatever reference they were given."},
+  {"q": "A final class Basket stores the caller's ArrayList in a private final field without copying, and the caller later modifies that list. What happens?", "options": ["The constructor throws an exception", "The basket's items change too, because only the reference was stored", "final fields always deep-copy their values", "It does not compile"], "answer": 1, "why": "final freezes the reference, not the list; copy it in the constructor to cut the link."},
   {"q": "What does `amount.add(tax);` do when amount is a BigDecimal and the result is ignored?", "options": ["Updates amount in place", "Throws UnsupportedOperationException", "Rounds amount", "Nothing useful: it returns a new BigDecimal that is discarded"], "answer": 3, "why": "BigDecimal is immutable, so add returns a new value instead of modifying the original."},
   {"q": "Which is NOT required for an immutable class?", "options": ["Synchronized methods", "final fields", "No setters", "Defensive copies of mutable inputs"], "answer": 0, "why": "Immutable objects need no synchronization because their state never changes."},
   {"q": "Two threads each run `total = total.plus(fee)` on a shared field holding immutable Money. What can go wrong?", "options": ["Nothing, Money is immutable", "Money throws ConcurrentModificationException", "One update can be lost because the read-modify-write on the field is not atomic", "The JVM copies the field per thread"], "answer": 2, "why": "Immutability protects the object, not the shared variable; the reference swap needs a lock or compareAndSet."},
-  {"q": "Which statement about `List.copyOf(list)` is true?", "options": ["It reflects later changes to the original list", "It rejects null elements and returns an unmodifiable list", "It returns a mutable ArrayList", "It deep-copies every element"], "answer": 1, "why": "List.copyOf produces an independent unmodifiable list and throws NullPointerException for null elements; it does not copy the elements themselves."}
+  {"q": "Which statement about `Collections.unmodifiableList(list)` is true?", "options": ["It copies the list first", "It deep-copies every element", "It returns a mutable ArrayList", "It shows later changes made through the original list"], "answer": 3, "why": "It is a read-only view over the original; copy first with new ArrayList<>(list) to get an independent unmodifiable list."}
 ]
 ```

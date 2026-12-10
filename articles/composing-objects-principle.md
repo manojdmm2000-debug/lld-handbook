@@ -51,7 +51,7 @@ import java.util.*;
 
 public class Main {
     public static void main(String[] args) {
-        List<String> songs = List.of("Intro", "Monsoon", "Night Drive");
+        List<String> songs = Arrays.asList("Intro", "Monsoon", "Night Drive");
         new Player().play(songs);
         new ReversePlayer().play(songs);
         new BluetoothReversePlayer().play(songs);
@@ -102,11 +102,13 @@ The composed version. The player owns a `PlayOrder` and an `AudioOutput`, each b
 
 ```java
 import java.util.*;
+import java.util.stream.Collectors;
 
 public class Main {
     public static void main(String[] args) {
-        List<String> songs = List.of("Intro", "Monsoon", "Night Drive");
-        Map<String, Integer> plays = Map.of("Intro", 3, "Monsoon", 12, "Night Drive", 7);
+        List<String> songs = Arrays.asList("Intro", "Monsoon", "Night Drive");
+        Map<String, Integer> plays = new HashMap<>();
+        plays.put("Intro", 3); plays.put("Monsoon", 12); plays.put("Night Drive", 7);
 
         Player player = new Player(new InOrder(), new Speaker());
         player.play(songs);
@@ -127,13 +129,18 @@ class InOrder implements PlayOrder {
     public List<String> arrange(List<String> songs) { return songs; }
 }
 class Reverse implements PlayOrder {
-    public List<String> arrange(List<String> songs) { return songs.reversed(); }
+    public List<String> arrange(List<String> songs) {
+        List<String> copy = new ArrayList<>(songs);
+        Collections.reverse(copy);
+        return copy;
+    }
 }
 class MostPlayedFirst implements PlayOrder {
     private final Map<String, Integer> plays;
     MostPlayedFirst(Map<String, Integer> plays) { this.plays = plays; }
     public List<String> arrange(List<String> songs) {
-        return songs.stream().sorted(Comparator.comparing((String s) -> plays.get(s)).reversed()).toList();
+        return songs.stream().sorted(Comparator.comparing((String s) -> plays.get(s)).reversed())
+                .collect(Collectors.toList());
     }
 }
 
@@ -176,7 +183,7 @@ Bluetooth(Earbuds): Intro
 --
 ```
 
-Adding `MostPlayedFirst` took one class, and it works with every output, including outputs written later. `Player` stays small and is easy to test: pass in a fake output that records what it was given. (`List.reversed()` comes from the `SequencedCollection` interface added in Java 21.)
+Adding `MostPlayedFirst` took one class, and it works with every output, including outputs written later. `Player` stays small and is easy to test: pass in a fake output that records what it was given.
 
 ### The fragile base class, live
 
@@ -187,7 +194,7 @@ import java.util.*;
 
 public class Main {
     public static void main(String[] args) {
-        List<String> tags = List.of("jazz", "lofi", "rock");
+        List<String> tags = Arrays.asList("jazz", "lofi", "rock");
 
         CountingHashSet inherited = new CountingHashSet();
         inherited.addAll(tags);
@@ -267,7 +274,7 @@ The player holds one play order and one output; each dimension grows on its own 
 |---|---|
 | Behaviour varies along two or more independent dimensions | There is a true, stable is-a relationship and the parent is designed for extension |
 | Behaviour must change at runtime | You implement a framework hook class meant to be subclassed, such as `HttpServlet` or `AbstractList` |
-| You want to reuse a class you do not own | You model a closed family with sealed classes and pattern matching |
+| You want to reuse a class you do not own | You model a small, closed family of types, such as an abstract class with a package-private constructor |
 | You need to test with fakes | The hierarchy is shallow (one level) and unlikely to grow |
 
 Trade-off: composition needs a little more wiring and a few more types, and the flow is spread over collaborators rather than visible in one class. Reading `Player.play` does not tell you which order runs until you see where the player was built. For one fixed variation that will never change, a simple subclass can be clearer. See [Inheritance vs Composition](#inheritance-vs-composition-when-to-use-what) for a deeper comparison.
@@ -279,7 +286,7 @@ Trade-off: composition needs a little more wiring and a few more types, and the 
 - **`ThreadPoolExecutor`:** its behaviour is composed from a `BlockingQueue`, a `ThreadFactory` and a `RejectedExecutionHandler` passed to the constructor, rather than from subclasses for each policy.
 - **`Collections.unmodifiableList` and `Collections.synchronizedList`:** wrap any existing list to add read-only or locking behaviour without knowing its concrete class.
 - **`Comparator` combinators:** `Comparator.comparing(Song::plays).thenComparing(Song::title)` builds a new comparator from smaller ones.
-- **Logback:** an `Appender` (console, file) is configured with an `Encoder` or `Layout` that decides the output format, so destinations and formats vary independently.
+- **`java.util.logging`:** a `Handler` (`ConsoleHandler`, `FileHandler`) is configured with a `Formatter` (`SimpleFormatter`, `XMLFormatter`) that decides the output format, so destinations and formats vary independently.
 
 ## In an LLD interview
 
@@ -305,7 +312,7 @@ The principle appears whenever a class could vary in more than one way.
 - **Forwarding everything.** Wrapping a class and re-exposing all its methods one by one often means you really wanted a smaller interface; expose only what clients need.
 - **Calling it composition when it is a god object.** Holding twenty collaborators is not good composition; group related ones into a smaller object or split the class.
 - **Ignoring object lifecycle.** If the container creates its parts, decide who closes resources such as streams or connections, and document it.
-- **Replacing a clean, shallow is-a with indirection.** A sealed `Shape` with `Circle` and `Square` does not need strategies; composition is a tool, not a ban on `extends`.
+- **Replacing a clean, shallow is-a with indirection.** A small abstract `Shape` with `Circle` and `Square` does not need strategies; composition is a tool, not a ban on `extends`.
 
 ## Interview questions
 
@@ -322,7 +329,7 @@ Subclasses depend on how the parent class is implemented, such as which methods 
 `BufferedReader` wraps any `Reader` and adds buffering, which is the Decorator pattern. `Collections.unmodifiableList(list)` wraps an existing list. `Thread` takes a `Runnable` rather than requiring you to subclass `Thread`.
 
 **Q: When is inheritance still the right choice?**
-When there is a genuine is-a relationship that satisfies [Liskov substitution](#liskov-substitution-principle-lsp), and the parent is designed for extension, like abstract framework classes with documented hooks. Sealed hierarchies for closed sets of types are also a good fit.
+When there is a genuine is-a relationship that satisfies [Liskov substitution](#liskov-substitution-principle-lsp), and the parent is designed for extension, like abstract framework classes with documented hooks. Small, closed hierarchies (for example an abstract class whose constructor is package-private, so only classes in the same package can extend it) are also a good fit.
 
 **Q: Which design patterns rely on composition?**
 Strategy, Decorator, Bridge, State, Composite and Proxy all hold a reference to another object and delegate to it. That is why they can change behaviour at runtime.
@@ -388,7 +395,7 @@ class ConsoleSink implements LogSink {
 class MemorySink implements LogSink {
     private final List<String> lines = new ArrayList<>();
     public void write(String line) { lines.add(line); }
-    List<String> lines() { return List.copyOf(lines); }
+    List<String> lines() { return Collections.unmodifiableList(new ArrayList<>(lines)); }
 }
 
 class Logger {
@@ -426,7 +433,7 @@ In memory: [{"level":"DEBUG","msg":"retrying payment"}]
 | Main gain | Independent dimensions: N + M classes, not N x M |
 | Runtime | Swap collaborators while running |
 | Fragile base class | Subclasses depend on parent internals; wrappers do not |
-| Safe inheritance | Implementing interfaces, framework hook classes, sealed types |
+| Safe inheritance | Implementing interfaces, framework hook classes, small closed hierarchies |
 | Patterns | Strategy, Decorator, Bridge, State, Composite, Proxy |
 
 ## Quiz
@@ -437,6 +444,6 @@ In memory: [{"level":"DEBUG","msg":"retrying payment"}]
   {"q": "Which JDK class is a known example of inheritance used where composition would be safer?", "options": ["java.util.Properties extending Hashtable", "BufferedReader wrapping a Reader", "ArrayList implementing List", "Thread accepting a Runnable"], "answer": 0, "why": "Inherited Hashtable methods allow non-string entries that Properties is not meant to hold."},
   {"q": "What does composition give that subclassing cannot easily give?", "options": ["Faster method calls", "Fewer interfaces", "Access to private fields of another class", "Changing behaviour at runtime by swapping a collaborator"], "answer": 3, "why": "A subclass's behaviour is fixed at construction, while a composed field can be replaced."},
   {"q": "A HashSet subclass overrides add and addAll to count insertions, and addAll(3 items) reports 6. Why?", "options": ["HashSet stores duplicates", "The inherited addAll calls the overridden add for each element", "addAll is not allowed to be overridden", "The count field is static"], "answer": 1, "why": "The subclass relied on an implementation detail of its parent, the fragile base class problem."},
-  {"q": "Which situation is the best fit for plain inheritance?", "options": ["A sealed Shape with Circle and Square used in pattern matching", "A player that needs Bluetooth and shuffle in any combination", "Reusing one string helper from a large service class", "Switching a pricing rule at runtime"], "answer": 0, "why": "A closed, stable is-a family is where inheritance stays simple and safe."}
+  {"q": "Which situation is the best fit for plain inheritance?", "options": ["A small, closed Shape hierarchy with Circle and Square", "A player that needs Bluetooth and shuffle in any combination", "Reusing one string helper from a large service class", "Switching a pricing rule at runtime"], "answer": 0, "why": "A closed, stable is-a family is where inheritance stays simple and safe."}
 ]
 ```

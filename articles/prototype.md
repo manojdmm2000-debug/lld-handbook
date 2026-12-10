@@ -24,7 +24,7 @@ This is the heart of most interview questions on Prototype.
 | | Shallow copy | Deep copy |
 |---|---|---|
 | Primitive fields | Copied | Copied |
-| References to immutable objects (`String`, records of immutables) | Reference copied; safe | Reference copied; safe |
+| References to immutable objects (`String`, `Integer`, `LocalDate`, immutable value classes) | Reference copied; safe | Reference copied; safe |
 | References to mutable objects (`List`, `Map`, arrays, mutable classes) | Reference copied; **shared between copies** | New independent object created |
 | Cost | Cheap | Proportional to the object graph |
 | Java default | `Object.clone()` | You write it |
@@ -67,7 +67,7 @@ A correct prototype copies exactly as deep as needed: every mutable thing the co
 | [Builder](#builder) | Assembles step by step; a `toBuilder()` copy is the immutable cousin of Prototype |
 | [Flyweight](#flyweight) | Shares one instance on purpose; Prototype hands out independent copies |
 | [Memento](#memento) | Copies state to restore it later; Prototype copies to create a new object |
-| Spring `prototype` scope | Means "a new instance per lookup"; no copying happens |
+| "New instance per lookup" factories (a `Supplier` calling `new`, or a DI container's per-lookup scope) | Run construction again each time; no copying happens |
 
 ## How it works in code
 
@@ -96,7 +96,7 @@ public class Main {
         AppointmentTemplate cardioCheckup = new AppointmentTemplate();
         cardioCheckup.department = "Cardiology";
         cardioCheckup.durationMinutes = 30;
-        cardioCheckup.checklist.addAll(List.of("ECG", "Blood pressure"));
+        cardioCheckup.checklist.addAll(Arrays.asList("ECG", "Blood pressure"));
 
         AppointmentTemplate forAnil = cardioCheckup.clone();
         forAnil.checklist.add("Fasting lipid test");   // only meant for Anil
@@ -173,13 +173,19 @@ class TemplateRegistry {
 }
 
 public class Main {
+    static Map<String, String> rooms(String... dayRoomPairs) {
+        Map<String, String> m = new HashMap<>();
+        for (int i = 0; i < dayRoomPairs.length; i += 2) m.put(dayRoomPairs[i], dayRoomPairs[i + 1]);
+        return m;
+    }
+
     public static void main(String[] args) {
         TemplateRegistry registry = new TemplateRegistry();
         System.out.println("Registering templates:");
         registry.register("cardio-checkup", new AppointmentTemplate("Cardiology", 30,
-            List.of("ECG", "Blood pressure"), Map.of("MON", "C-101", "THU", "C-104")));
+            Arrays.asList("ECG", "Blood pressure"), rooms("MON", "C-101", "THU", "C-104")));
         registry.register("eye-exam", new AppointmentTemplate("Ophthalmology", 20,
-            List.of("Vision chart"), Map.of("TUE", "E-02")));
+            Arrays.asList("Vision chart"), rooms("TUE", "E-02")));
 
         AppointmentTemplate anil = registry.create("cardio-checkup");
         anil.addCheck("Fasting lipid test");
@@ -270,8 +276,8 @@ Trade-offs: every class with mutable state must implement copying correctly, and
 
 - **`Object.clone()` and `java.lang.Cloneable`** are the JDK's built-in hook; `ArrayList.clone()` and `HashMap.clone()` return shallow copies (the elements themselves are shared).
 - **Arrays**: `int[].clone()` is the idiomatic way to copy a one-dimensional array; for nested arrays each inner array must be cloned too.
-- **Copy constructors and copy factories**: `new ArrayList<>(other)`, `new HashMap<>(other)`, and `List.copyOf(...)`, which returns an unmodifiable copy (and may return the argument itself if it is already an unmodifiable list from `List.of`).
-- **Spring's `AbstractBeanDefinition.cloneBeanDefinition()`** copies a configured bean definition so it can be adjusted without changing the original. Spring's `prototype` bean *scope*, by contrast, is not this pattern.
+- **Copy constructors and copy factories**: `new ArrayList<>(other)`, `new HashMap<>(other)`, `new TreeMap<>(sortedMap)` (which keeps the comparator), and `Arrays.copyOf(array, length)`.
+- **`java.util.Calendar.clone()` and `java.text.DecimalFormat.clone()`**: a configured calendar (time zone, locale, date) or number format (pattern, symbols) is copied and then adjusted, leaving the configured original untouched; cloning a configured `DecimalFormat` per thread is also a common way around its lack of thread safety.
 - **Game engines and editors**: "duplicate" in level editors, and AI search in board games, copy a configured object or board state and then modify the copy.
 
 ## In an LLD interview
@@ -287,7 +293,7 @@ Trade-offs: every class with mutable state must implement copying correctly, and
 - Using `super.clone()` on a class with collection fields and calling it done.
 - Not being able to explain shallow versus deep copy with an example.
 - Copies that keep the original's database ID or booking reference.
-- Confusing Spring's prototype scope with the pattern.
+- Confusing "create a new instance per request" with the pattern.
 
 ## Common mistakes
 
@@ -295,7 +301,7 @@ Trade-offs: every class with mutable state must implement copying correctly, and
 - **Deep-copying everything by reflex.** Copying immutable objects wastes time and memory; share them.
 - **Forgetting to update `copy()` when adding a field.** A unit test that mutates a copy and asserts the original is unchanged catches this.
 - **Copying identity.** A cloned entity that keeps the same database ID or booking reference will collide. Reset identity fields in the copy. See [Value Objects vs Entities](#value-objects-vs-entities).
-- **Treating Spring's prototype scope as the Prototype pattern.** One is "new instance per lookup", the other is "copy a configured instance".
+- **Treating any "new instance per call" factory as the Prototype pattern.** One is "construct again per lookup", the other is "copy a configured instance".
 - **Copying objects that own external resources.** Two copies of a connection wrapper both think they own the socket.
 
 ## Interview questions
@@ -312,8 +318,8 @@ When the configuration of an object is the expensive or variable part, and new k
 **Q: How does a prototype registry work?**
 It stores named, configured prototypes, usually in a map. `create(name)` looks up the prototype and returns `prototype.copy()`. Clients depend only on names and the common interface.
 
-**Q: Is Spring's prototype scope an example of this pattern?**
-No. Prototype scope tells the container to create a new bean instance every time one is requested, by running construction and injection again. Nothing is copied.
+**Q: Is a factory that returns a brand-new object on every call (for example a `Supplier<AppointmentTemplate>` calling `new`, or a DI container's "new instance per lookup" scope) an example of this pattern?**
+No. It runs construction and setup again every time one is requested. Nothing is copied, so it gives no saving when setup is expensive and no way to start from a runtime-configured example.
 
 **Q: Follow-up: the template holds a reference to a shared `Department` object that itself is mutable. Should `copy()` deep-copy it?**
 Usually not. The department is a separate entity that many appointments legitimately refer to, so the copy should point to the same department. Deep-copy what the copy *owns* (its checklist), share what it merely *references*. This is the ownership question behind [Composition](#composition) versus association.
@@ -440,7 +446,7 @@ XX.
 | Java advice | Prefer copy constructors over `Cloneable` |
 | Immutables | Share them; copy only mutable parts |
 | Registry | Map of name to prototype, returns copies |
-| Not the same | Spring prototype scope creates, it does not copy |
+| Not the same | A per-lookup factory creates, it does not copy |
 | Nested arrays | Clone every inner array, not just the outer one |
 
 ## Quiz

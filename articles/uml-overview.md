@@ -95,7 +95,15 @@ class Patient {
     String name() { return name; }
 }
 
-record Appointment(Patient patient, Doctor doctor, String time) {}
+final class Appointment {                       // immutable: who, with whom, when
+    private final Patient patient; private final Doctor doctor; private final String time;
+    Appointment(Patient patient, Doctor doctor, String time) {
+        this.patient = patient; this.doctor = doctor; this.time = time;
+    }
+    Patient patient() { return patient; }
+    Doctor doctor() { return doctor; }
+    String time() { return time; }
+}
 
 class AppointmentService {
     private final List<Appointment> booked = new ArrayList<>();
@@ -136,7 +144,7 @@ Total appointments: 2
 
 Mapping it to UML:
 
-- Each class and record becomes a box. `SlotStatus` becomes a box with the `<<enumeration>>` stereotype.
+- Each class becomes a box. `SlotStatus` becomes a box with the `<<enumeration>>` stereotype.
 - `Appointment` stores a `Patient` and a `Doctor`, so there are associations from `Appointment` to both, each with multiplicity 1 at the far end.
 - `AppointmentService` creates `Appointment` objects and keeps them in a private list that nobody else holds. That is composition.
 - `book()` receives `Patient` and `Doctor` as parameters but does not store them, so the service *depends on* them rather than being associated with them.
@@ -156,9 +164,10 @@ classDiagram
         +count() int
     }
     class Appointment {
-        +patient Patient
-        +doctor Doctor
-        +time String
+        -patient Patient
+        -doctor Doctor
+        -time String
+        +doctor() Doctor
     }
     class Doctor {
         -name String

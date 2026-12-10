@@ -42,7 +42,7 @@ Keep every box on a diagram at the same level. "Order", "Payment" and "Notificat
 
 ### Component, package, module, service
 
-These overlap but are not the same. A **package** is a namespace and offers weak hiding (package-private). A **JPMS module** adds strong hiding: only `exports`ed packages are visible, even through reflection by default. A **build module** (Maven or Gradle) controls what is on the compile classpath. A **service** adds a network boundary and separate deployment. A component diagram can be drawn at any of these levels; it describes logical structure, and a microservice split is only one way to realise it.
+These overlap but are not the same. A **package** is a namespace and offers weak hiding (package-private). A **build module** (Maven or Gradle) controls what is on the compile classpath. (Java 9 and later also add **JPMS modules**, where only `exports`ed packages are visible; on Java 8 the build module is the strongest in-process boundary.) A **service** adds a network boundary and separate deployment. A component diagram can be drawn at any of these levels; it describes logical structure, and a microservice split is only one way to realise it.
 
 ### Cycles
 
@@ -59,7 +59,8 @@ import java.util.*;
 
 // ---- Payment component internals ----
 class WalletPayments {
-    final Map<String, Integer> balances = new HashMap<>(Map.of("neha", 500, "arun", 100));
+    final Map<String, Integer> balances = new HashMap<>();
+    { balances.put("neha", 500); balances.put("arun", 100); }
 }
 
 // ---- Notification component internals ----
@@ -69,7 +70,8 @@ class SmsNotifier {
 
 // ---- Order component reaches straight into both ----
 class OrderService {
-    private final Map<String, Integer> menu = Map.of("Biryani", 220, "Raita", 40, "Kebab", 180);
+    private final Map<String, Integer> menu = new HashMap<>();
+    { menu.put("Biryani", 220); menu.put("Raita", 40); menu.put("Kebab", 180); }
     private final WalletPayments wallet = new WalletPayments();   // hard-wired implementation
     private final SmsNotifier sms = new SmsNotifier();            // hard-wired implementation
     private int nextId = 1;
@@ -88,8 +90,8 @@ class OrderService {
 public class Main {
     public static void main(String[] args) {
         OrderService orders = new OrderService();   // no way to pass a different payment or notifier
-        System.out.println(orders.placeOrder("neha", List.of("Biryani", "Raita")));
-        System.out.println(orders.placeOrder("arun", List.of("Kebab")));
+        System.out.println(orders.placeOrder("neha", Arrays.asList("Biryani", "Raita")));
+        System.out.println(orders.placeOrder("arun", Arrays.asList("Kebab")));
     }
 }
 ```
@@ -102,7 +104,7 @@ arun: payment failed for 180
 
 Drawn as a component diagram, Order has arrows into the *inside* of Payment and Notification. Switching to a card provider means rewriting `placeOrder`, the menu is not a component at all, and a unit test cannot run without a real wallet.
 
-The fixed version gives each component a provided interface. `OrderService` requires three interfaces through its constructor, and a composition root (the single place where the app is wired, such as `main` or a Spring configuration) plugs implementations in.
+The fixed version gives each component a provided interface. `OrderService` requires three interfaces through its constructor, and a composition root (the single place where the app is wired, such as `main` or a small bootstrap class) plugs implementations in.
 
 ```java
 import java.util.*;
@@ -115,13 +117,15 @@ interface OrderApi { String placeOrder(String customer, List<String> dishes); }
 
 // ---- Restaurant component ----
 class RestaurantCatalog implements MenuApi {
-    private final Map<String, Integer> menu = Map.of("Biryani", 220, "Raita", 40, "Kebab", 180);
+    private final Map<String, Integer> menu = new HashMap<>();
+    { menu.put("Biryani", 220); menu.put("Raita", 40); menu.put("Kebab", 180); }
     public int priceOf(String dish) { return menu.getOrDefault(dish, 0); }
 }
 
 // ---- Payment component ----
 class WalletPayments implements PaymentApi {
-    private final Map<String, Integer> balances = new HashMap<>(Map.of("neha", 500, "arun", 100));
+    private final Map<String, Integer> balances = new HashMap<>();
+    { balances.put("neha", 500); balances.put("arun", 100); }
     public boolean charge(String customer, int amount) {
         int balance = balances.getOrDefault(customer, 0);
         if (balance < amount) return false;
@@ -160,12 +164,12 @@ public class Main {
     public static void main(String[] args) {
         // composition root: the only place that names concrete classes
         OrderApi smsOrders = new OrderService(new RestaurantCatalog(), new WalletPayments(), new SmsNotifier());
-        System.out.println(smsOrders.placeOrder("neha", List.of("Biryani", "Raita")));
-        System.out.println(smsOrders.placeOrder("arun", List.of("Kebab")));
+        System.out.println(smsOrders.placeOrder("neha", Arrays.asList("Biryani", "Raita")));
+        System.out.println(smsOrders.placeOrder("arun", Arrays.asList("Kebab")));
 
         // swapping a component is a one-line change here, OrderService untouched
         OrderApi waOrders = new OrderService(new RestaurantCatalog(), new WalletPayments(), new WhatsAppNotifier());
-        System.out.println(waOrders.placeOrder("neha", List.of("Kebab")));
+        System.out.println(waOrders.placeOrder("neha", Arrays.asList("Kebab")));
     }
 }
 ```
@@ -180,7 +184,7 @@ neha: ORD-1
 
 The second wiring is a separate application instance with fresh components, which is why its order ID starts at 1 again. `OrderService` never names `WalletPayments`, `SmsNotifier` or `WhatsAppNotifier`; the swap happened entirely in `main`.
 
-> **Watch out:** In a single file everything is visible, so nothing stops a developer from importing `WalletPayments` directly next week. Real boundaries need enforcement: package-private implementation classes, a `module-info.java` that `exports` only the API package, separate build modules, or an architecture test that fails the build on forbidden imports.
+> **Watch out:** In a single file everything is visible, so nothing stops a developer from importing `WalletPayments` directly next week. Real boundaries need enforcement: package-private implementation classes, separate build modules (Maven or Gradle) so the implementation JAR is not on the caller's compile classpath, a `module-info.java` that `exports` only the API package if you later move to Java 9 or newer, or an architecture test that fails the build on forbidden imports.
 
 ## Diagram
 
@@ -230,10 +234,10 @@ Trade-off: clear boundaries make replacement and testing cheap, but every bounda
 
 ## Real-world usage
 
-- **JPMS `module-info.java`** expresses the diagram directly: `requires` names modules you depend on, `exports` publishes API packages, and `provides PaymentApi with WalletPayments` / `uses PaymentApi` declare provided and required services that `java.util.ServiceLoader` connects at run time.
+- **`java.util.ServiceLoader`** (available since Java 6, so usable on Java 8) connects required and provided interfaces at run time: a provider JAR lists its implementation class in `META-INF/services/<interface name>`, and the consumer calls `ServiceLoader.load(PaymentApi.class)` without naming the implementation.
+- **JPMS `module-info.java`** (Java 9 and later, mentioned here as background) expresses the diagram directly: `requires` names modules you depend on, `exports` publishes API packages, and `provides PaymentApi with WalletPayments` / `uses PaymentApi` declare provided and required services that `java.util.ServiceLoader` connects at run time.
 - **JDBC** is a classic component boundary: application code requires `java.sql.Connection` and `java.sql.Driver`, and vendor driver JARs provide them, discovered through `ServiceLoader`.
 - **SLF4J** splits a logging API (`slf4j-api`, with `org.slf4j.Logger`) from providers such as Logback; the application compiles against the API and the provider is chosen by what is on the classpath.
-- **Spring Modulith** treats top-level packages under the application's main package as modules and can verify that modules only use each other's public API, via `ApplicationModules.of(App.class).verify()`.
 - **ArchUnit** lets a JUnit test assert rules such as "classes in `..order..` must not depend on classes in `..payment.internal..`", failing the build on violations.
 - **The C4 model** uses "component" diagrams as its third zoom level, inside a container, which is how many teams document service internals today.
 
@@ -274,7 +278,7 @@ A class diagram shows individual classes, their fields, methods and relationship
 A component diagram shows logical building blocks and their interfaces. A deployment diagram shows physical nodes such as servers, containers and devices, and which artifacts run on each. Several components can be deployed together in one process.
 
 **Q: How would you enforce component boundaries in a Java codebase?**
-Use packages with package-private implementation classes, JPMS modules that `exports` only API packages, or separate Maven or Gradle modules. Architecture tests with ArchUnit, or Spring Modulith's verification, can fail the build when one component reaches into another's internals.
+On Java 8, use packages with package-private implementation classes (exposing only an interface and a public factory), or separate Maven or Gradle modules so internals are not on the caller's compile classpath. Architecture tests with ArchUnit can fail the build when one component reaches into another's internals. On Java 9 and later, JPMS modules that `exports` only API packages add compiler-enforced hiding.
 
 **Q: How do you avoid circular dependencies between components?**
 Make dependencies point one way, usually from high-level policy toward stable abstractions. When a lower component must notify a higher one, publish an event or call a callback interface defined by the lower component, instead of importing the higher one.
@@ -327,7 +331,7 @@ interface PaymentApi { boolean charge(String customer, int amountRupees); }
 
 // ---- vendor SDK (third-party code we cannot change); amounts in paise ----
 class PayFastClient {
-    private final Set<String> blockedCards = Set.of("card-arun");
+    private final Set<String> blockedCards = Collections.singleton("card-arun");
     String createCharge(String cardToken, long amountPaise) {
         if (blockedCards.contains(cardToken)) return "DECLINED";
         System.out.println("  PayFast charged " + amountPaise + " paise on " + cardToken);
@@ -361,8 +365,10 @@ class OrderService {
 
 public class Main {
     public static void main(String[] args) {
-        PaymentApi gateway = new PayFastPaymentAdapter(new PayFastClient(),
-            Map.of("neha", "card-neha", "arun", "card-arun"));
+        Map<String, String> cards = new HashMap<>();
+        cards.put("neha", "card-neha");
+        cards.put("arun", "card-arun");
+        PaymentApi gateway = new PayFastPaymentAdapter(new PayFastClient(), cards);
         OrderService orders = new OrderService(gateway);
         System.out.println(orders.placeOrder("neha", 260));
         System.out.println(orders.placeOrder("arun", 180));
@@ -393,7 +399,7 @@ test-user: ORD-1 paid 99
 | Wiring | Constructor injection in one composition root |
 | Rule | Depend on interfaces, never on another component's internals |
 | Cycles | Break with events or callback interfaces |
-| Enforcement | Package-private, JPMS `exports`, build modules, ArchUnit |
+| Enforcement | Package-private classes, build modules, `ServiceLoader`, ArchUnit |
 
 ## Quiz
 
@@ -402,7 +408,7 @@ test-user: ORD-1 paid 99
   {"q": "In UML component notation, what does a lollipop (line ending in a circle) represent?", "options": ["A required interface", "A provided interface", "A port", "A dependency"], "answer": 1, "why": "The lollipop is an interface the component offers; the socket is one it needs."},
   {"q": "The Order component calls WalletPayments directly. What is the main problem?", "options": ["It cannot compile", "Wallet payments are slow", "Components may never call each other", "Order is coupled to an implementation, so payments cannot be swapped easily"], "answer": 3, "why": "Depending on internals instead of a provided interface removes replaceability."},
   {"q": "Where are components usually wired together in a well-structured Java app?", "options": ["In a composition root such as main or a DI configuration", "Inside each component's constructor using new", "In static initialisers of interfaces", "In the database"], "answer": 0, "why": "A single composition root connects required interfaces to implementations."},
-  {"q": "Which module-info.java directive declares that a module offers an implementation of a service interface?", "options": ["exports", "requires", "provides ... with ...", "opens"], "answer": 2, "why": "provides X with Y registers Y as an implementation of service X for ServiceLoader."},
+  {"q": "On Java 8, how does java.util.ServiceLoader find implementations of a service interface such as PaymentApi?", "options": ["It scans every class for an annotation", "It reads META-INF/services files named after the interface, which list implementation classes", "It reads module-info.java", "It asks the compiler for all subclasses"], "answer": 1, "why": "A provider JAR ships META-INF/services/<fully qualified interface name> listing implementation class names; ServiceLoader instantiates them with their no-arg constructors."},
   {"q": "Payment needs to notify Order when a refund settles, and Order already depends on Payment. What avoids a cycle?", "options": ["Payment imports OrderService and calls it", "Payment defines a listener interface or publishes an event that Order handles", "Merge Order and Payment into one class", "Make both components microservices"], "answer": 1, "why": "A callback contract owned by Payment keeps every compile-time dependency pointing from Order to Payment."}
 ]
 ```

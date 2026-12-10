@@ -106,15 +106,15 @@ enum PaymentEvent { AUTHORIZE, DECLINE, CAPTURE, VOID, REFUND }
 class Payment {
     private static final Map<PaymentState, Map<PaymentEvent, PaymentState>> TRANSITIONS =
         new EnumMap<>(PaymentState.class);
+    private static void allow(PaymentState from, PaymentEvent event, PaymentState to) {
+        TRANSITIONS.computeIfAbsent(from, k -> new EnumMap<>(PaymentEvent.class)).put(event, to);
+    }
     static {
-        TRANSITIONS.put(PaymentState.CREATED, Map.of(
-            PaymentEvent.AUTHORIZE, PaymentState.AUTHORIZED,
-            PaymentEvent.DECLINE, PaymentState.FAILED));
-        TRANSITIONS.put(PaymentState.AUTHORIZED, Map.of(
-            PaymentEvent.CAPTURE, PaymentState.CAPTURED,
-            PaymentEvent.VOID, PaymentState.CANCELLED));
-        TRANSITIONS.put(PaymentState.CAPTURED, Map.of(
-            PaymentEvent.REFUND, PaymentState.REFUNDED));
+        allow(PaymentState.CREATED, PaymentEvent.AUTHORIZE, PaymentState.AUTHORIZED);
+        allow(PaymentState.CREATED, PaymentEvent.DECLINE, PaymentState.FAILED);
+        allow(PaymentState.AUTHORIZED, PaymentEvent.CAPTURE, PaymentState.CAPTURED);
+        allow(PaymentState.AUTHORIZED, PaymentEvent.VOID, PaymentState.CANCELLED);
+        allow(PaymentState.CAPTURED, PaymentEvent.REFUND, PaymentState.REFUNDED);
         // REFUNDED, FAILED and CANCELLED are final: no outgoing transitions
     }
 
@@ -123,13 +123,13 @@ class Payment {
     Payment(String id) { this.id = id; }
 
     synchronized void fire(PaymentEvent event) {
-        PaymentState next = TRANSITIONS.getOrDefault(state, Map.of()).get(event);
+        PaymentState next = TRANSITIONS.getOrDefault(state, Collections.<PaymentEvent, PaymentState>emptyMap()).get(event);
         if (next == null)
             throw new IllegalStateException(id + ": " + event + " not allowed in " + state);
         System.out.println(id + ": " + state + " --" + event + "--> " + next);
         state = next;
     }
-    synchronized boolean isFinal() { return TRANSITIONS.getOrDefault(state, Map.of()).isEmpty(); }
+    synchronized boolean isFinal() { return TRANSITIONS.getOrDefault(state, Collections.<PaymentEvent, PaymentState>emptyMap()).isEmpty(); }
     synchronized PaymentState state() { return state; }
 }
 
@@ -170,7 +170,7 @@ The second `CAPTURE` is rejected because no arrow labelled `CAPTURE` leaves `CAP
 
 ### Table, switch, or State pattern?
 
-A `switch` on the current state inside each method works for tiny machines but scatters the rules. A table is best when states differ only in which events they accept and where they go. When each state has substantially different *behaviour*, such as a vending machine that computes change only while dispensing, the [State pattern](#state) puts that behaviour in one class per state. Libraries such as Spring Statemachine add persistence, hierarchical states and listeners for complex cases.
+A `switch` on the current state inside each method works for tiny machines but scatters the rules. A table is best when states differ only in which events they accept and where they go. When each state has substantially different *behaviour*, such as a vending machine that computes change only while dispensing, the [State pattern](#state) puts that behaviour in one class per state. Dedicated state machine libraries add persistence, hierarchical states and listeners for complex cases, but an `EnumMap` table covers most interview-sized machines.
 
 > **Interview tip:** Say which implementation you chose and why in one sentence: "The states only differ in allowed events, so a transition table is enough; if they gain behaviour, I would move to the State pattern."
 
@@ -205,11 +205,11 @@ Trade-off: state machines make legal behaviour explicit and testable, but every 
 ## Real-world usage
 
 - **`java.lang.Thread.State`** is an enum of a thread's lifecycle: `NEW`, `RUNNABLE`, `BLOCKED`, `WAITING`, `TIMED_WAITING`, `TERMINATED`. The Javadoc describes which events move a thread between them.
-- **Spring Statemachine** lets you declare states, events and transitions (including guards and actions) by extending `StateMachineConfigurerAdapter`, and can persist machine state.
+- **`java.util.concurrent.FutureTask`** keeps its lifecycle in a private state field with values `NEW`, `COMPLETING`, `NORMAL`, `EXCEPTIONAL`, `CANCELLED`, `INTERRUPTING` and `INTERRUPTED`, and moves between them with compare-and-set, so `cancel` after completion simply returns `false` instead of corrupting the result.
 - **Payment providers** expose explicit lifecycles. Stripe's `PaymentIntent` moves through statuses such as `requires_payment_method`, `requires_confirmation`, `requires_action`, `processing`, `requires_capture`, `succeeded` and `canceled`.
 - **TCP** is specified as a state machine in RFC 793, with states such as `LISTEN`, `SYN-SENT`, `ESTABLISHED`, `FIN-WAIT-1` and `TIME-WAIT`.
 - **AWS Step Functions** calls its workflow definitions "state machines", written in the Amazon States Language.
-- **Persistence:** JPA entities usually store the state enum with `@Enumerated(EnumType.STRING)`, so reordering enum constants does not corrupt stored data as it would with the default ordinal mapping.
+- **Persistence:** with plain JDBC, store the state as `state.name()` in a `VARCHAR` column and read it back with `PaymentState.valueOf(rs.getString("state"))`, so reordering enum constants does not corrupt stored data as storing `ordinal()` would.
 
 ## In an LLD interview
 

@@ -110,7 +110,13 @@ The full tracker below uses each collection for the access pattern it was built 
 import java.util.*;
 import java.util.concurrent.*;
 
-record Sale(String sku, int qty) {}
+final class Sale {
+    private final String sku;
+    private final int qty;
+    Sale(String sku, int qty) { this.sku = sku; this.qty = qty; }
+    String sku() { return sku; }
+    int qty() { return qty; }
+}
 
 class InventoryTracker {
     // Many writers, many readers: ConcurrentHashMap with atomic per-key updates.
@@ -241,7 +247,7 @@ Trade-off: concurrent collections give per-operation safety with good scalabilit
 
 ## Real-world usage
 
-- `ConcurrentHashMap` is the standard JDK map for shared caches and registries; Spring, for example, keeps many internal metadata caches in `ConcurrentHashMap` instances.
+- `ConcurrentHashMap` is the standard JDK map for shared caches and registries, and the JDK uses it on itself: a parallel-capable `ClassLoader` keeps its per-class-name lock objects in a `ConcurrentHashMap` so different classes can load concurrently.
 - `CopyOnWriteArrayList` is the common choice for listener lists, so dispatch can iterate while listeners subscribe or unsubscribe.
 - Caffeine, a widely used Java caching library, is built on top of a `ConcurrentHashMap` and adds eviction policies around it.
 - `ConcurrentSkipListMap` gives a concurrent, sorted, navigable map with `ceilingKey`, `headMap` and `tailMap`, useful for order books and time-window indexes.
@@ -315,6 +321,7 @@ Each update is a single atomic call on a `ConcurrentHashMap`, so no submission i
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.*;
+import java.util.stream.Collectors;
 
 class Leaderboard {
     private final ConcurrentHashMap<String, Integer> bestScore = new ConcurrentHashMap<>();
@@ -327,23 +334,31 @@ class Leaderboard {
 
     List<Map.Entry<String, Integer>> top(int n) {
         return bestScore.entrySet().stream()
-                .map(e -> Map.entry(e.getKey(), e.getValue()))            // detach from the live map
+                .<Map.Entry<String, Integer>>map(e ->                     // detach from the live map
+                        new AbstractMap.SimpleImmutableEntry<>(e.getKey(), e.getValue()))
                 .sorted(Map.Entry.<String, Integer>comparingByValue().reversed()
-                        .thenComparing(Map.Entry.comparingByKey()))
-                .limit(n).toList();
+                        .thenComparing(Map.Entry.<String, Integer>comparingByKey()))
+                .limit(n).collect(Collectors.toList());
     }
 
     long totalAttempts() { return attempts.values().stream().mapToLong(LongAdder::sum).sum(); }
 }
 
 public class Main {
+    // Java 8 helper: create and start a platform thread.
+    static Thread startThread(Runnable task) {
+        Thread t = new Thread(task);
+        t.start();
+        return t;
+    }
+
     public static void main(String[] args) throws InterruptedException {
         Leaderboard board = new Leaderboard();
         List<Thread> players = new ArrayList<>();
         for (int p = 1; p <= 8; p++) {
             String name = "player-" + p;
             int skill = (p * 37) % 100;                                  // fixed per player
-            players.add(Thread.ofPlatform().start(() -> {
+            players.add(startThread(() -> {
                 for (int round = 0; round < 1_000; round++) board.submit(name, (round * 7) % skill + skill * 10);
             }));
         }

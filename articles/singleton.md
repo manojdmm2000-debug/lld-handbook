@@ -41,7 +41,7 @@ If the only reason is "it is convenient to reach from anywhere", that is a smell
 
 ### Singleton the pattern vs singleton the scope
 
-Interviewers often probe this distinction. The **GoF Singleton** (from the "Gang of Four" design patterns book) enforces uniqueness inside the class itself. A **singleton scope** in a dependency injection container, such as Spring's default bean scope, means the container creates one instance and hands that same object to everyone who asks the container. The class itself is an ordinary class with a public constructor; you can still create another one in a unit test. Most modern Java code prefers the second form because it gives the "only one" benefit without the hidden global lookup. See [Dependency Injection (DI)](#dependency-injection-di).
+Interviewers often probe this distinction. The **GoF Singleton** (from the "Gang of Four" design patterns book) enforces uniqueness inside the class itself. A **singleton by wiring** means the application's startup code (a composition root such as `main`, or a dependency injection container doing the same job) creates one instance and hands that same object to every class that needs it. The class itself is an ordinary class with a public or package-private constructor; you can still create another one in a unit test. Most well-tested Java code prefers the second form because it gives the "only one" benefit without the hidden global lookup. See [Dependency Injection (DI)](#dependency-injection-di).
 
 > **Interview tip:** When you say "I'll make this a Singleton", immediately add "and I'll inject it into the classes that use it". That one sentence shows you know the pattern's main cost and how to avoid it.
 
@@ -52,7 +52,7 @@ Interviewers often probe this distinction. The **GoF Singleton** (from the "Gang
 - **Double-checked locking.** Locks only on first creation; the field must be `volatile`. Easy to get wrong.
 - **Initialization-on-demand holder.** A private static nested class holds the instance; the JVM initialises it on first access. Lazy, lock-free on reads, thread-safe.
 - **Enum singleton.** One constant. Safe against reflection and serialization copies.
-- **Container-managed singleton.** Spring, Guice or CDI create one instance per container and inject it.
+- **Wiring-managed singleton.** `main` (or a DI container) creates one instance at startup and passes it through constructors; the class does not enforce anything itself.
 - **Multiton (registry of named instances).** One instance per key, for example one `CurrencyFormatter` per currency code. It is Singleton's sibling: the class controls creation, but uniqueness is per key.
 
 The details of the lazy variants live in [Thread-safe Singleton](#thread-safe-singleton).
@@ -63,7 +63,7 @@ The details of the lazy variants live in [Thread-safe Singleton](#thread-safe-si
 |---|---|
 | Static utility class (`Math`, `Collections`) | No instance at all, no state, cannot implement an interface or be passed as an object |
 | Monostate | Many instances, but all fields are `static`, so they share state; callers cannot tell |
-| Spring singleton bean | One per container, enforced by the container, not by the class |
+| One instance created in `main` and injected | One per application, enforced by the wiring code, not by the class |
 | [Flyweight](#flyweight) | Many shared instances, one per distinct intrinsic state, held in a factory |
 | [Object Pool](#object-pool) | A fixed set of reusable instances borrowed and returned, not one |
 
@@ -248,8 +248,8 @@ Trade-offs to state in an interview:
 - **`java.lang.Runtime`**: `Runtime.getRuntime()` returns the one `Runtime` for the current JVM; the constructor is private.
 - **`java.util.logging.LogManager`**: `LogManager.getLogManager()` returns the single global log manager that owns the logger namespace.
 - **Shared immutable instances in the JDK**: `Collections.emptyList()` returns the same immutable empty list every time, and `Comparator.naturalOrder()` returns a single shared comparator instance. These are stateless singletons used as constants.
-- **Spring Framework**: beans are singleton-scoped by default, meaning one instance per `ApplicationContext`; `@Scope("prototype")` switches to one per request for the bean.
-- **Guice and Jakarta CDI**: `@Singleton` (Guice, `jakarta.inject.Singleton`) and `@ApplicationScoped` (CDI) give container-managed single instances without a private constructor.
+- **`java.awt.Toolkit`**: `Toolkit.getDefaultToolkit()` returns the one default toolkit for the JVM, created lazily on first call; `java.awt.Desktop.getDesktop()` follows the same idea.
+- **Composition roots and DI containers**: applications that build their object graph once in `main` create one `DataSource`, one `ExecutorService` or one cache and inject it everywhere; DI containers automate the same idea with a "singleton scope", one instance per container, without a private constructor.
 
 ## In an LLD interview
 
@@ -283,8 +283,8 @@ Singleton appears in almost every LLD round, usually in small supporting roles:
 **Q: What two things does Singleton guarantee, and which one causes trouble?**
 It guarantees one instance and a global access point to it. The uniqueness is often useful; the global access point is what creates hidden dependencies and makes code hard to test. Separating the two, by enforcing one instance but injecting it, keeps the benefit and drops most of the cost.
 
-**Q: Is a Spring singleton bean the same as the Singleton pattern?**
-No. Spring's singleton scope means one instance per application context, created and handed out by the container. The class has a normal constructor, so tests can build their own instance or a mock. The GoF pattern enforces uniqueness inside the class itself with a private constructor.
+**Q: Is one instance created in `main` and injected everywhere (or a DI container's singleton scope) the same as the Singleton pattern?**
+No. That is one instance per application, created and handed out by the wiring code. The class has a normal constructor, so tests can build their own instance or a mock. The GoF pattern enforces uniqueness inside the class itself with a private constructor.
 
 **Q: Why is Singleton sometimes called an anti-pattern?**
 Because it is frequently used as a disguised global variable. Global mutable state couples distant parts of the code, makes test order matter and hides what a class depends on. The pattern itself is fine for genuinely unique resources; the overuse is the problem. See [Anti-Patterns](#anti-patterns).
@@ -329,7 +329,10 @@ final class RateLimitConfig {
 
     private RateLimitConfig() {
         CREATED.incrementAndGet();
-        limits = Map.of("free", 10, "pro", 100);   // pretend this came from a file
+        Map<String, Integer> m = new HashMap<>();   // pretend this came from a file
+        m.put("free", 10);
+        m.put("pro", 100);
+        limits = Collections.unmodifiableMap(m);
     }
 
     private static final class Holder {          // loaded on first getInstance()
@@ -393,7 +396,7 @@ asha (free) allowed 10 of 12 requests
 | Shared state | One instance still needs synchronized or immutable fields |
 | Testability | Inject the instance; avoid `getInstance()` inside business methods |
 | Scope | One per class loader per JVM, not one per cluster |
-| Real use | `Runtime.getRuntime()`; Spring singleton scope is the DI alternative |
+| Real use | `Runtime.getRuntime()`; one instance created in `main` and injected is the DI alternative |
 | Not the same as | Static utility class (no object), Multiton (one per key), Flyweight (many shared) |
 
 ## Quiz
@@ -404,6 +407,6 @@ asha (free) allowed 10 of 12 requests
   {"q": "A Singleton holds a counter incremented by many threads. The instance is created eagerly. What is still required?", "options": ["Nothing, eager creation makes it fully thread-safe", "A volatile instance field", "Synchronizing or otherwise guarding the counter updates", "A private static holder class"], "answer": 2, "why": "Eager creation makes construction safe, but concurrent updates to the shared field still race."},
   {"q": "Why is a single-constant enum considered a robust Singleton in Java?", "options": ["Enums are always created lazily", "Enums can extend any class", "Enums are stored outside the heap", "The JVM prevents reflective construction and preserves identity on deserialization"], "answer": 3, "why": "Enum constructors cannot be invoked by reflection and enum serialization resolves to the existing constant."},
   {"q": "A Payment service is deployed on 3 servers, each with a Singleton OrderIdGenerator starting at 1. What happens?", "options": ["IDs are unique because the class enforces one instance", "Each server issues the same IDs, so they collide", "The JVM coordinates the three instances", "Only the first server to start can issue IDs"], "answer": 1, "why": "A Singleton is unique per JVM and class loader, not across machines."},
-  {"q": "Which statement about a Spring singleton-scoped bean is true?", "options": ["Its class must have a private constructor", "It is one instance per JVM no matter how many contexts exist", "It is one instance per application context, and tests can still call its constructor", "It is created fresh for every injection point"], "answer": 2, "why": "The container enforces the single instance, so the class stays an ordinary, testable class."}
+  {"q": "A RateLimiter is created once in main and passed to every service that needs it. Which statement is true?", "options": ["Its class must have a private constructor", "It is one instance per JVM no matter how many applications share the JVM", "It is one instance per application, and tests can still call its constructor", "It is created fresh for every service"], "answer": 2, "why": "The wiring code enforces the single instance, so the class stays an ordinary, testable class."}
 ]
 ```

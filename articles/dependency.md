@@ -107,7 +107,13 @@ class ZoneSurge implements SurgePolicy {
     public double multiplierFor(String zone) { return zone.equals("AIRPORT") ? 1.8 : 1.0; }
 }
 
-record Ride(double km, String zone) {}
+final class Ride {                       // a simple immutable value
+    private final double km;
+    private final String zone;
+    Ride(double km, String zone) { this.km = km; this.zone = zone; }
+    double km() { return km; }
+    String zone() { return zone; }
+}
 
 // Dependency: FareCalculator uses SurgePolicy only for the duration of one call.
 // It keeps no field pointing at it.
@@ -146,7 +152,7 @@ What changed:
 - It depends on an interface, not on `ZoneSurge`, so any policy works, including a lambda in a test. That is DIP applied to a dependency.
 - The caller decides which policy applies to each ride. That suits cases where the policy varies per call, such as per city or per promotion.
 
-When the same collaborator is used on every call, passing it in each time gets noisy. Then you would store it in a field received through the constructor, which turns the relationship into an association but keeps the benefit of injection. Spring's constructor injection works exactly this way. Either form is fine; what you want to avoid is the class choosing a concrete collaborator for itself.
+When the same collaborator is used on every call, passing it in each time gets noisy. Then you would store it in a field received through the constructor, which turns the relationship into an association but keeps the benefit of injection. A hand-written composition root in `main` (or any DI container) supplies such constructor dependencies the same way. Either form is fine; what you want to avoid is the class choosing a concrete collaborator for itself.
 
 > **Watch out:** Money in `double`, as in this short example, is fine for illustrating relationships but not for production fares. Real pricing code uses integer minor units or `BigDecimal` to avoid rounding drift.
 
@@ -165,8 +171,10 @@ classDiagram
         +multiplierFor(zone) double
     }
     class Ride {
-        +km double
-        +zone String
+        -km double
+        -zone String
+        +km() double
+        +zone() String
     }
     FareCalculator ..> SurgePolicy : uses
     FareCalculator ..> Ride : uses
@@ -193,7 +201,7 @@ Trade-offs:
 
 - **`List.sort(Comparator)` and `Collections.sort(list, comparator)`:** use the comparator only during the call and keep no reference afterward.
 - **`java.time.Clock`:** `LocalDateTime.now(Clock)` and similar overloads exist so code can take time as an explicit dependency, and `Clock.fixed(...)` makes tests deterministic.
-- **Spring constructor injection:** a bean with a single constructor gets its collaborators injected without any annotation (since Spring 4.3), making every dependency visible in one place.
+- **`java.util.ServiceLoader`:** `ServiceLoader.load(SomeInterface.class)` finds implementations listed in `META-INF/services` files, so calling code depends only on the interface and the concrete class is chosen outside it.
 - **`jdeps`:** the JDK's dependency analysis tool lists which packages and classes your code depends on, useful for spotting unwanted links.
 - **ArchUnit:** a testing library for asserting dependency rules, such as "classes in `..domain..` must not depend on classes in `..infrastructure..`".
 
@@ -267,7 +275,15 @@ import java.util.*;
 
 interface ReceiptSender { String send(String guest, String text); }
 
-record Stay(String guest, String room, int roomCharge) {}
+final class Stay {
+    private final String guest;
+    private final String room;
+    private final int roomCharge;
+    Stay(String guest, String room, int roomCharge) { this.guest = guest; this.room = room; this.roomCharge = roomCharge; }
+    String guest() { return guest; }
+    String room() { return room; }
+    int roomCharge() { return roomCharge; }
+}
 
 class CheckoutService {
     private static final LocalTime FREE_UNTIL = LocalTime.of(11, 0);

@@ -40,9 +40,9 @@ Avoid coupling the sender of a request to its receiver by giving more than one o
 ### Variants
 
 - **Classic (first handler wins):** the request travels until one handler takes it. Approval ladders, UI event bubbling, and support-ticket escalation work this way.
-- **Pipeline (every handler may act):** each handler does its part and calls `next`, and any of them may short-circuit. Servlet filters and HTTP middleware work this way: authentication, logging, rate limiting, then the real handler. See [Middlewares](#middlewares) for the web-layer version.
+- **Pipeline (every handler may act):** each handler does its part and calls `next`, and any of them may short-circuit. HTTP filter chains and middleware work this way: authentication, logging, rate limiting, then the real handler. See [Middlewares](#middlewares) for the web-layer version.
 - **Linked handlers vs a list:** handlers can hold a `next` reference (as below), or a dispatcher can loop over a `List<Handler>` and stop at the first that returns "handled". The list form makes reordering and inspection easier and avoids deep recursion; the linked form lets each handler run code *after* the rest of the chain returns, which pipelines need for timing or cleanup.
-- **Explicit chain object:** in servlet filters the handler receives a `FilterChain` parameter and calls `chain.doFilter(...)`, so handlers do not store `next` at all and can be shared between chains.
+- **Explicit chain object:** the handler receives a chain parameter (for example `interface Chain { Response proceed(Request r); }`) and calls `chain.proceed(...)` to continue, so handlers do not store `next` at all and can be shared between chains. Most HTTP filter and interceptor APIs use this shape.
 
 > **Key insight:** the value is not the linked list; it is that each rule becomes independently testable and the *composition* of rules becomes configuration. Adding a VP level should be a one-line change to chain assembly, not a code change to any handler.
 
@@ -58,7 +58,17 @@ Avoid coupling the sender of a request to its receiver by giving more than one o
 ### Before: every rule in one method
 
 ```java
-record Expense(String employee, double amount, boolean hasReceipt) {}
+final class Expense {
+    private final String employee;
+    private final double amount;
+    private final boolean hasReceipt;
+    Expense(String employee, double amount, boolean hasReceipt) {
+        this.employee = employee; this.amount = amount; this.hasReceipt = hasReceipt;
+    }
+    String employee() { return employee; }
+    double amount() { return amount; }
+    boolean hasReceipt() { return hasReceipt; }
+}
 
 class ExpenseApprover {
     // One method owns every rule and every threshold.
@@ -99,7 +109,17 @@ All thresholds live together, so adding a VP level or a fraud check means editin
 ### After: each rule is a handler
 
 ```java
-record Expense(String employee, double amount, boolean hasReceipt) {}
+final class Expense {
+    private final String employee;
+    private final double amount;
+    private final boolean hasReceipt;
+    Expense(String employee, double amount, boolean hasReceipt) {
+        this.employee = employee; this.amount = amount; this.hasReceipt = hasReceipt;
+    }
+    String employee() { return employee; }
+    double amount() { return amount; }
+    boolean hasReceipt() { return hasReceipt; }
+}
 
 // Handler: decides to handle the request or pass it on
 abstract class Handler {
@@ -209,9 +229,8 @@ Trade-off in concrete terms: the ten-line ladder becomes an abstract class plus 
 
 ## Real-world usage
 
-- **Jakarta Servlet filters:** each `jakarta.servlet.Filter.doFilter(request, response, chain)` does its work and calls `chain.doFilter(...)` to continue, or returns without calling it to block the request.
-- **Spring Security:** `FilterChainProxy` delegates to a `SecurityFilterChain`, an ordered list of filters such as authentication, CSRF protection, and authorization.
-- **Spring MVC:** `HandlerInterceptor` instances in a `HandlerExecutionChain` run `preHandle` in order, and any interceptor returning `false` stops the request.
+- **`ClassLoader` delegation:** `loadClass` first asks the parent loader, and only if the parent cannot find the class does the loader call its own `findClass`; the request walks up the loader chain to the bootstrap loader and the first loader that can supply the class wins.
+- **Exception handling:** a thrown exception travels up the call stack, and each `try` block either catches it (handles and stops) or lets it pass to the caller, ending at the thread's `UncaughtExceptionHandler` as the terminal fallback.
 - **`java.util.logging`:** a `Logger` publishes a record to its own handlers and then, while `getUseParentHandlers()` is true (the default), to its parent's handlers, up to the root logger.
 - **Netty:** a `ChannelPipeline` passes inbound and outbound events through an ordered sequence of `ChannelHandler`s, each of which may forward or consume the event.
 
@@ -244,7 +263,7 @@ Trade-off in concrete terms: the ten-line ladder becomes an abstract class plus 
 ## Interview questions
 
 **Q: What are the two styles of Chain of Responsibility?**
-In the classic style a request moves along until one handler handles it, then stops, as in approval ladders. In the pipeline style every handler may do some work and pass it on, and any can short-circuit, as in servlet filters. Both decouple the sender from the receivers.
+In the classic style a request moves along until one handler handles it, then stops, as in approval ladders. In the pipeline style every handler may do some work and pass it on, and any can short-circuit, as in HTTP filter chains. Both decouple the sender from the receivers.
 
 **Q: How do you guarantee every request gets a response?**
 Put a terminal handler at the end, or make the base class's default behaviour return a rejection when there is no next handler. Tests should cover a request that no real handler accepts.
@@ -255,8 +274,8 @@ A decorator wraps an object and always delegates, adding behaviour before or aft
 **Q: How would you let different customers have different approval chains?**
 Keep the handlers generic and parameterised (role, limit), and build the chain from configuration per tenant. The chain-building code becomes a small factory that reads the config and links handlers in order.
 
-**Q: Where is Chain of Responsibility used in Java frameworks?**
-Servlet filters and the Spring Security filter chain are the most common, along with Spring MVC's `HandlerInterceptor`. `java.util.logging` passes records up the logger hierarchy, and Netty's channel pipeline routes events through ordered handlers.
+**Q: Where is Chain of Responsibility used in the JDK and common libraries?**
+`ClassLoader.loadClass` delegates to the parent loader before trying itself, `java.util.logging` passes records up the logger hierarchy, and exception propagation up the call stack is a built-in chain where each `try` block handles or passes on. Netty's channel pipeline routes events through ordered handlers, and most HTTP filter or interceptor APIs are pipeline-style chains.
 
 **Q: What is the downside of the pattern?**
 The flow is spread across classes, so it is harder to see why a request was approved or rejected. There is also a small cost per hop. Logging which handler acted, and keeping the assembly in one place, mitigates both.
@@ -380,7 +399,7 @@ left: 2000x0, 500x2, 100x0
 | Must have | A terminal fallback handler |
 | Order | Is behaviour; build the chain in one place and test it |
 | Side effects | Plan first, commit after the whole chain agrees |
-| Real uses | Servlet filters, Spring Security, `HandlerInterceptor`, logger hierarchy, Netty |
+| Real uses | `ClassLoader` delegation, logger hierarchy, exception propagation, Netty, HTTP filter chains |
 | Vs Decorator | Chain may stop; decorator always forwards |
 
 ## Quiz
@@ -388,7 +407,7 @@ left: 2000x0, 500x2, 100x0
 ```quiz
 [
   {"q": "In a classic approval chain, what happens when a handler can approve the request?", "options": ["It approves and still forwards to the next handler", "It approves and the request stops there", "It sends the request back to the client", "It notifies every other handler"], "answer": 1, "why": "In the first-wins style, handling stops at the handler that takes responsibility."},
-  {"q": "Which Java API is a well-known chain of handlers?", "options": ["java.util.Comparator", "java.util.Optional", "Servlet Filter with FilterChain", "java.lang.StringBuilder"], "answer": 2, "why": "Each filter does its work and calls chain.doFilter to continue, or returns to block."},
+  {"q": "Which JDK mechanism is a well-known chain of handlers?", "options": ["java.util.Comparator", "java.util.Optional", "ClassLoader parent delegation in loadClass", "java.lang.StringBuilder"], "answer": 2, "why": "Each class loader passes the request to its parent first and only defines the class itself if the parent cannot, so the first loader able to supply it wins."},
   {"q": "What is the main risk of a chain with no terminal handler?", "options": ["Requests can fall off the end without a response", "Handlers run in parallel", "The chain cannot be reordered", "It forces inheritance"], "answer": 0, "why": "Without a fallback, an unhandled request is silently dropped or causes a null reference."},
   {"q": "An 800 claim without a receipt was approved. The chain is TeamLead -> ReceiptCheck -> Manager. What is the fix?", "options": ["Raise the team lead's limit", "Make ReceiptCheck a decorator", "Notify all handlers with Observer", "Move ReceiptCheck to the head of the chain"], "answer": 3, "why": "Order is behaviour: validation filters must run before any handler that can approve and stop."},
   {"q": "How does a chain handler differ from a decorator?", "options": ["A chain handler may stop the request instead of forwarding it", "A decorator can only wrap interfaces", "Chain handlers must be stateless", "A decorator never calls the wrapped object"], "answer": 0, "why": "Decorators always delegate and add behaviour; chain handlers decide whether to forward at all."}

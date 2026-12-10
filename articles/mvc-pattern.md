@@ -13,7 +13,7 @@ Picture the seat-selection screen of a movie ticket app. The first version is on
 
 ## The idea
 
-MVC (Model-View-Controller) is one of the oldest UI patterns. Trygve Reenskaug described it while working on Smalltalk at Xerox PARC in 1978-79, and it is still the shape of most server-side web frameworks: Spring MVC, Ruby on Rails, ASP.NET Core MVC and Django (which calls its pieces model, template and view) all follow it.
+MVC (Model-View-Controller) is one of the oldest UI patterns. Trygve Reenskaug described it while working on Smalltalk at Xerox PARC in 1978-79, and it is still the shape of most server-side web frameworks: Ruby on Rails, ASP.NET Core MVC, Django (which calls its pieces model, template and view) and the common Java web frameworks all follow it.
 
 ### The three roles
 
@@ -41,9 +41,9 @@ The rule that makes MVC worth the extra classes is the **direction of dependency
 There are two well-known flavours, and interviewers like to check that you know the difference.
 
 - **Classic MVC** (desktop GUIs, Smalltalk, Swing). The view registers as a listener on the model and redraws itself whenever the model fires a change event. That is the [Observer](#observer) pattern. Several views can watch the same model, so a spreadsheet's grid and its chart stay in sync without either knowing about the other.
-- **Web MVC** (sometimes called "Model 2", after the JSP-era architecture). HTTP is request-response, so a view cannot sit around listening. The controller pulls data from the model, puts it into a map of attributes, and the view renders it once per request. In Spring MVC, a `@Controller` method adds attributes to a `Model` object and returns a view name; a `ViewResolver` maps that name to a template such as a Thymeleaf file.
+- **Web MVC** (sometimes called "Model 2", after the JSP-era architecture). HTTP is request-response, so a view cannot sit around listening. The controller pulls data from the model, puts it into a map of attributes, and the view renders it once per request. Typically a controller method puts attributes into a model map and returns a view name, and a view resolver maps that name to a template or renderer. The plain-Java front controller below does exactly this.
 
-Most web frameworks also add a **front controller**: one entry point (Spring's `DispatcherServlet`) receives every request and routes it to the right controller method. That is why your own controllers can stay small: routing, parsing and view resolution are the framework's job.
+Most web frameworks also add a **front controller**: one entry point (often called a dispatcher) receives every request and routes it to the right controller method. That is why your own controllers can stay small: routing, parsing and view resolution are the framework's job.
 
 ### What "the model" really means
 
@@ -78,7 +78,7 @@ class TicketScreen {
     private final Map<String, Boolean> seats = new TreeMap<>();
 
     TicketScreen() {
-        for (String s : List.of("A1", "A2", "B1", "B2")) seats.put(s, false);
+        for (String s : Arrays.asList("A1", "A2", "B1", "B2")) seats.put(s, false);
     }
 
     void handleInput(String line) {
@@ -109,7 +109,7 @@ import java.util.*;
 
 public class Main {
     public static void main(String[] args) {
-        ShowModel model = new ShowModel("Dune 2, 7 PM", List.of("A1", "A2", "B1", "B2"));
+        ShowModel model = new ShowModel("Dune 2, 7 PM", Arrays.asList("A1", "A2", "B1", "B2"));
         SeatMapView view = new ConsoleSeatMapView();
         BookingController controller = new BookingController(model, view);
 
@@ -189,28 +189,130 @@ What changed:
 
 > **Watch out:** The controller's `isBooked` check is a friendly early exit, not the real protection. With two users clicking the same seat at once, both could pass the check. The real guarantee must live in the model (or the database) as an atomic "book if free" operation, which is why `book()` re-checks and throws.
 
-### What it looks like in Spring MVC
+### A hand-written front controller in plain Java
 
-In a real web app the framework plays the role of `main`: the `DispatcherServlet` routes the HTTP request to the controller and a `ViewResolver` turns the returned view name into a template. Not runnable here, but the shape is the same:
+Web MVC adds one more piece: a **front controller** that receives every request, finds the right controller method, and then hands the controller's result to the right view. Frameworks provide this, but the mechanism is small enough to write by hand, and doing so shows exactly what "routing" and "view resolution" mean. Here a request is just a method, a path and a desired format; a real server would build it from the HTTP request.
 
 ```java
-@Controller
-@RequestMapping("/shows/{showId}/seats")
+import java.util.*;
+
+// ----- Model side: rules and state, no HTTP or view types -----
+class BookingService {
+    private final Map<String, Map<String, Boolean>> shows = new TreeMap<>();
+
+    BookingService() {
+        Map<String, Boolean> dune = new TreeMap<>();
+        for (String s : Arrays.asList("A1", "A2", "B1")) dune.put(s, false);
+        shows.put("dune", dune);
+    }
+    synchronized void book(String showId, String seatId) {
+        Map<String, Boolean> seats = shows.get(showId);
+        if (seats == null || !seats.containsKey(seatId))
+            throw new IllegalArgumentException("no seat " + seatId + " in " + showId);
+        if (seats.get(seatId)) throw new IllegalStateException(seatId + " already booked");
+        seats.put(seatId, true);
+    }
+    synchronized Map<String, Boolean> seatMap(String showId) {
+        return Collections.unmodifiableMap(new TreeMap<>(shows.get(showId)));
+    }
+}
+
+// ----- What a controller returns: a view name plus the data the view needs -----
+final class ModelAndView {
+    final String viewName;
+    final Map<String, Object> model = new LinkedHashMap<>();
+    ModelAndView(String viewName) { this.viewName = viewName; }
+    ModelAndView with(String key, Object value) { model.put(key, value); return this; }
+}
+
+final class Request {
+    final String method, path, format;            // format: "html" or "json"
+    Request(String method, String path, String format) {
+        this.method = method; this.path = path; this.format = format;
+    }
+}
+
+interface Handler { ModelAndView handle(String[] pathParts); }
+interface View { String render(Map<String, Object> model); }
+
+// ----- Controller: thin, one use case per method -----
 class SeatController {
-    private final BookingService bookingService;   // the model side
+    private final BookingService bookings;
+    SeatController(BookingService bookings) { this.bookings = bookings; }
 
-    SeatController(BookingService bookingService) { this.bookingService = bookingService; }
+    ModelAndView book(String showId, String seatId) {
+        try {
+            bookings.book(showId, seatId);
+            return list(showId);
+        } catch (RuntimeException e) {
+            return new ModelAndView("error").with("message", e.getMessage());
+        }
+    }
+    ModelAndView list(String showId) {
+        return new ModelAndView("seat-map").with("show", showId).with("seats", bookings.seatMap(showId));
+    }
+}
 
-    @PostMapping("/{seatId}")
-    String book(@PathVariable String showId, @PathVariable String seatId, Model model) {
-        bookingService.book(showId, seatId);
-        model.addAttribute("seats", bookingService.seatMap(showId));
-        return "seat-map";            // view name, rendered by a template engine
+// ----- Front controller: one entry point that routes and resolves views -----
+class FrontController {
+    private final Map<String, Handler> routes = new HashMap<>();
+    private final Map<String, View> views = new HashMap<>();
+
+    void route(String method, String pattern, Handler h) { routes.put(method + " " + pattern, h); }
+    void view(String name, View v) { views.put(name, v); }
+
+    String dispatch(Request req) {
+        String[] parts = req.path.substring(1).split("/");
+        // Convention for this demo: every second path segment is an id,
+        // so /shows/dune/seats/A1 matches the pattern /shows/*/seats/*
+        StringBuilder pattern = new StringBuilder();
+        for (int i = 0; i < parts.length; i++) pattern.append('/').append(i % 2 == 1 ? "*" : parts[i]);
+        Handler handler = routes.get(req.method + " " + pattern);
+        if (handler == null) return "404 no route for " + req.method + " " + req.path;
+        ModelAndView mv = handler.handle(parts);
+        return views.get(mv.viewName + "." + req.format).render(mv.model);   // view resolution
+    }
+}
+
+public class Main {
+    static String seatsJson(Object seats) {
+        StringBuilder sb = new StringBuilder("{");
+        for (Map.Entry<?, ?> e : ((Map<?, ?>) seats).entrySet()) {
+            if (sb.length() > 1) sb.append(',');
+            sb.append('"').append(e.getKey()).append("\":").append(e.getValue());
+        }
+        return sb.append('}').toString();
+    }
+
+    public static void main(String[] args) {
+        // Composition root: wire model, controller, routes and views by hand.
+        SeatController seats = new SeatController(new BookingService());
+        FrontController app = new FrontController();
+        app.route("POST", "/shows/*/seats/*", p -> seats.book(p[1], p[3]));
+        app.route("GET", "/shows/*/seats", p -> seats.list(p[1]));
+        app.view("seat-map.html", m -> "<h1>" + m.get("show") + "</h1> " + m.get("seats"));
+        app.view("seat-map.json", m -> "{\"show\":\"" + m.get("show") + "\",\"seats\":" + seatsJson(m.get("seats")) + "}");
+        app.view("error.html", m -> "<p class='err'>" + m.get("message") + "</p>");
+        app.view("error.json", m -> "{\"error\":\"" + m.get("message") + "\"}");
+
+        System.out.println(app.dispatch(new Request("POST", "/shows/dune/seats/A1", "html")));
+        System.out.println(app.dispatch(new Request("POST", "/shows/dune/seats/A1", "json")));
+        System.out.println(app.dispatch(new Request("POST", "/shows/dune/seats/Z9", "html")));
+        System.out.println(app.dispatch(new Request("GET", "/shows/dune/seats", "json")));
+        System.out.println(app.dispatch(new Request("DELETE", "/shows/dune", "html")));
     }
 }
 ```
 
-If you swap `@Controller` for `@RestController`, the return value is serialized to JSON by an `HttpMessageConverter` instead of going to a template. The "view" is then the JSON shape. Same pattern, different view technology, and the `BookingService` does not change at all.
+```output
+<h1>dune</h1> {A1=true, A2=false, B1=false}
+{"error":"A1 already booked"}
+<p class='err'>no seat Z9 in dune</p>
+{"show":"dune","seats":{"A1":true,"A2":false,"B1":false}}
+404 no route for DELETE /shows/dune
+```
+
+The controller never builds HTML or JSON; it returns a view name and data. The front controller owns routing (method plus path pattern to handler) and view resolution (view name plus format to renderer), so adding a JSON API took two view registrations and no change to `BookingService` or `SeatController`. This is the same split that web frameworks automate: they read routes from annotations or configuration instead of a hand-filled map, and look up templates by view name, but the flow is request, front controller, controller, model, view.
 
 ## Diagram
 
@@ -252,9 +354,9 @@ Concrete trade-offs: MVC adds one or two indirections per screen, which is nothi
 
 ## Real-world usage
 
-- **Spring MVC** (`spring-webmvc`): `DispatcherServlet` is the front controller, `@Controller` classes are controllers, `Model` / `ModelAndView` carry data, and `ViewResolver` implementations pick a template (Thymeleaf, FreeMarker, JSP).
+- **JDK `com.sun.net.httpserver.HttpServer`** (bundled since Java 6): `createContext(path, handler)` maps a path to an `HttpHandler`, so the server is a minimal front controller that routes each request to a controller-like handler, which writes the response the view produces.
 - **Java Swing** uses a variant of classic MVC: `JTable` renders a `TableModel`, and it redraws when the model fires `TableModelEvent`s to its `TableModelListener`s. Swing merges view and controller into one "UI delegate", which is why it is often called a separable-model architecture.
-- **Jakarta MVC** is a Jakarta EE specification for action-based MVC on top of Jakarta REST, with controllers annotated `@Controller` and returning view names; Eclipse Krazo is its implementation.
+- **JavaFX** (bundled with Oracle JDK 8): an FXML file describes the view, a controller class receives the UI events, and observable properties and collections such as `ObservableList` hold the model data that the controls display and react to.
 - **Ruby on Rails** and **ASP.NET Core MVC** organize every web app into models, views and controllers by convention. **Django** uses the same split under the name MTV, where its "view" function plays the controller role.
 
 ## In an LLD interview
@@ -270,7 +372,7 @@ MVC rarely is the question, but it is often the frame around your answer once a 
 **Red flags interviewers notice:**
 
 - Business rules (pricing, seat availability, refunds) written inside controller methods.
-- A model class that takes `HttpServletRequest` or returns HTML or JSON strings.
+- A model class that takes an HTTP request object or returns HTML or JSON strings.
 - Views that call setters on the model directly, creating update paths nobody can trace.
 - Claiming "MVC" but having no answer for how two views stay in sync.
 
@@ -278,7 +380,7 @@ MVC rarely is the question, but it is often the frame around your answer once a 
 
 - **Fat controllers.** Price calculations, validation rules and database calls inside controller methods mean the rule cannot be tested without simulating a request. Fix: move the rule into the model or a service and let the controller call one method.
 - **Views that make decisions.** A template that computes discounts or checks `user.role == "ADMIN"` hides business rules where nobody looks. Fix: compute the decision in the model or controller and pass a ready flag such as `canRefund` to the view.
-- **Model that imports UI types.** A `ShowModel` that takes an `HttpServletRequest` or returns HTML has lost the separation. Fix: map request data to plain values in the controller.
+- **Model that imports UI types.** A `ShowModel` that takes an HTTP request object or returns HTML has lost the separation. Fix: map request data to plain values in the controller.
 - **Treating "Model" as only database entities.** Anemic entities with all rules in controllers defeat the purpose. Fix: give the domain objects behaviour, as described in [Anemic vs Rich Domain Model](#anemic-vs-rich-domain-model).
 - **Letting the view write to the model.** A view that calls `model.book()` creates hidden update paths. Fix: route every change through a controller and expose read-only data to views.
 - **One controller for the whole app.** A giant `MainController` handling every route becomes a [God object](#avoiding-god-objects). Fix: one controller per resource or use case.
@@ -301,7 +403,7 @@ A controller that contains business logic, persistence and formatting. Fix it by
 Test `ShowModel` directly: book a seat, then assert the second booking throws. For the controller, pass a fake view that records calls and assert `showError` received the right message. No browser or server is needed.
 
 **Q: What is a front controller and how does it relate to MVC?**
-A front controller is a single entry point that receives every request and dispatches it to the right handler. Spring's `DispatcherServlet` is the standard Java example. It lets your own controllers focus on one use case each while routing, content negotiation and view resolution happen in one place.
+A front controller is a single entry point that receives every request and dispatches it to the right handler. In plain Java it is a dispatcher that looks up a handler in a `Map` keyed by method and path pattern, as in the front-controller example above. It lets your own controllers focus on one use case each while routing, content negotiation and view resolution happen in one place.
 
 **Q: How is MVC different from MVP and MVVM?**
 In MVP the view is passive and the presenter updates it through an interface, so the presenter is easy to unit test. In MVVM the view binds to observable properties on a ViewModel and updates automatically. MVC sits in between: the controller handles input, and the view either observes the model or is handed data.
@@ -310,7 +412,7 @@ In MVP the view is passive and the presenter updates it through an interface, so
 No. Both requests can pass the check before either books, which is a classic check-then-act race. The model or the database must perform an atomic "book if free" operation, for example a synchronized method, a compare-and-set, or a unique constraint on (show, seat). The controller check is only for a friendly early error message.
 
 **Q: Follow-up: you now need a JSON API alongside the HTML pages. What changes?**
-Only the view side. Add a new controller (or a `@RestController`) that calls the same model or service and returns data that is serialized to JSON. If the business rules had been in the HTML controller, you would now be copying them, which is exactly the problem MVC prevents.
+Only the view side. Register a JSON view for the same view names (as the front-controller example does), or add a controller that calls the same model or service and serializes its result to JSON. If the business rules had been in the HTML controller, you would now be copying them, which is exactly the problem MVC prevents.
 
 ## Practice
 
@@ -328,7 +430,10 @@ import java.util.*;
 
 public class Main {
     public static void main(String[] args) {
-        ParkingLotModel lot = new ParkingLotModel(Map.of("CAR", 2, "BIKE", 1));
+        Map<String, Integer> capacity = new HashMap<>();
+        capacity.put("CAR", 2);
+        capacity.put("BIKE", 1);
+        ParkingLotModel lot = new ParkingLotModel(capacity);
         lot.subscribe(new EntranceBoardView());
         lot.subscribe(new AdminConsoleView());
         GateController gate = new GateController(lot);
@@ -425,9 +530,9 @@ class GateController {
 | View | Renders data; no business decisions, no writes |
 | Controller | Input to model calls; picks the view |
 | Dependency direction | Controller knows both; model knows neither |
-| Web MVC | Controller pulls data, view renders once per request (Spring MVC, Rails) |
+| Web MVC | Controller pulls data, view renders once per request (front controller plus views, Rails) |
 | Classic MVC | View observes model and redraws on change (Swing `TableModel`) |
-| Front controller | One entry point routes all requests (`DispatcherServlet`) |
+| Front controller | One entry point routes all requests (a dispatcher with a route map) |
 | Main failure mode | Fat controllers holding business logic |
 
 ## Quiz

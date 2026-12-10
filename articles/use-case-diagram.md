@@ -62,10 +62,10 @@ import java.util.*;
 enum Actor { GUEST, RECEPTIONIST }
 
 enum UseCase {
-    SEARCH_ROOMS(Set.of(Actor.GUEST, Actor.RECEPTIONIST)),
-    BOOK_ROOM(Set.of(Actor.GUEST, Actor.RECEPTIONIST)),
-    CANCEL_BOOKING(Set.of(Actor.GUEST)),
-    CHECK_IN(Set.of(Actor.RECEPTIONIST));
+    SEARCH_ROOMS(EnumSet.of(Actor.GUEST, Actor.RECEPTIONIST)),
+    BOOK_ROOM(EnumSet.of(Actor.GUEST, Actor.RECEPTIONIST)),
+    CANCEL_BOOKING(EnumSet.of(Actor.GUEST)),
+    CHECK_IN(EnumSet.of(Actor.RECEPTIONIST));
     final Set<Actor> allowed;
     UseCase(Set<Actor> allowed) { this.allowed = allowed; }
 }
@@ -83,14 +83,14 @@ class FakeGateway implements PaymentGateway {
 class HotelSystem {                      // the system boundary
     private final PaymentGateway gateway;
     private final Map<String, String> bookings = new LinkedHashMap<>();
-    private final List<String> freeRooms = new ArrayList<>(List.of("101", "102"));
+    private final List<String> freeRooms = new ArrayList<>(Arrays.asList("101", "102"));
     HotelSystem(PaymentGateway gateway) { this.gateway = gateway; }
 
     private void require(Actor a, UseCase uc) {
         if (!uc.allowed.contains(a))
             throw new IllegalStateException(a + " cannot " + uc);
     }
-    List<String> searchRooms(Actor a) { require(a, UseCase.SEARCH_ROOMS); return List.copyOf(freeRooms); }
+    List<String> searchRooms(Actor a) { require(a, UseCase.SEARCH_ROOMS); return Collections.unmodifiableList(new ArrayList<>(freeRooms)); }
 
     String bookRoom(Actor a, String guest, int nights) {
         require(a, UseCase.BOOK_ROOM);
@@ -143,7 +143,7 @@ Omar got room 102
 Denied: GUEST cannot CHECK_IN
 ```
 
-Omar's four-night stay triggered the extension (12,000 became 10,800); Meera's two-night stay did not. Both bookings ran the included date validation. In a real system the permission table would live in an authorisation layer (for example Spring Security role checks), but the mapping from diagram to code is the same: one use case, one entry point; one actor-to-use-case line, one permission.
+Omar's four-night stay triggered the extension (12,000 became 10,800); Meera's two-night stay did not. Both bookings ran the included date validation. In a real system the permission table would live in an authorisation layer (for example a decorator in front of `HotelSystem` that checks the caller's role before forwarding each call), but the mapping from diagram to code is the same: one use case, one entry point; one actor-to-use-case line, one permission.
 
 > **Interview tip:** After drawing the diagram, say "each oval becomes a public method on the service, and each actor line becomes a permission check". That sentence connects requirements to design and is exactly what the interviewer wants to hear before you move to classes.
 
@@ -193,7 +193,7 @@ Concrete trade-offs: the diagram is cheap and excellent for scoping and permissi
 - **Requirements documents** in enterprise, government and regulated projects (banking, healthcare) often include use case diagrams with textual use case specifications, following the style popularised by Alistair Cockburn's *Writing Effective Use Cases*.
 - **PlantUML** has a dedicated use case syntax (`actor`, `usecase`, a `rectangle` for the boundary, and dotted arrows labelled include or extend), so teams can keep these diagrams as text in wikis and repositories.
 - **Enterprise Architect, Visual Paradigm and StarUML** support use case diagrams with traceability, linking each use case to the requirements, test cases and classes that realise it.
-- **Role-based access control design**: the actor-to-use-case lines map directly onto roles and permissions, which in Spring applications become checks such as `@PreAuthorize("hasRole('RECEPTIONIST')")`.
+- **Role-based access control design**: the actor-to-use-case lines map directly onto roles and permissions, which in plain Java become a role-to-permission map checked at each public entry point of the service, exactly as `require` does in the example above.
 - **Agile teams** rarely draw the diagram but keep the idea: user stories grouped by actor ("As a guest...") are essentially a textual use case index.
 
 ## In an LLD interview
@@ -292,9 +292,14 @@ import java.util.*;
 enum Role { RIDER, DRIVER }
 
 class CabSystem {
-    private static final Map<String, Role> PERMISSIONS = Map.of(
-        "requestRide", Role.RIDER, "cancelRide", Role.RIDER, "rateDriver", Role.RIDER,
-        "acceptRide", Role.DRIVER, "completeRide", Role.DRIVER);
+    private static final Map<String, Role> PERMISSIONS = new HashMap<>();
+    static {
+        PERMISSIONS.put("requestRide", Role.RIDER);
+        PERMISSIONS.put("cancelRide", Role.RIDER);
+        PERMISSIONS.put("rateDriver", Role.RIDER);
+        PERMISSIONS.put("acceptRide", Role.DRIVER);
+        PERMISSIONS.put("completeRide", Role.DRIVER);
+    }
     private int openRequests = 0;
     private final int availableDrivers = 1;
     private final Map<String, Integer> fares = new LinkedHashMap<>();

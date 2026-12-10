@@ -101,7 +101,7 @@ class Spot {
 }
 
 class ParkingLot {
-    private final List<Spot> spots = List.of(new Spot("S1"), new Spot("S2"));
+    private final List<Spot> spots = Arrays.asList(new Spot("S1"), new Spot("S2"));
     private int counter = 0;
 
     String park(Vehicle v, int hour) {
@@ -116,7 +116,7 @@ class ParkingLot {
         return "lot full";
     }
     int unpark(String spotId, int hour) {
-        Spot s = spots.stream().filter(x -> x.id.equals(spotId)).findFirst().orElseThrow();
+        Spot s = spots.stream().filter(x -> x.id.equals(spotId)).findFirst().get();
         int fee = (hour - s.ticket.entryHour) * 40;  // pricing rule buried here
         s.ticket = null;                             // forgot to clear vehicle.spotId
         return fee;
@@ -149,7 +149,13 @@ import java.util.*;
 
 enum SpotSize { SMALL, LARGE }
 
-record Vehicle(String plate, SpotSize needs) {}
+final class Vehicle {
+    private final String plate;
+    private final SpotSize needs;
+    Vehicle(String plate, SpotSize needs) { this.plate = plate; this.needs = needs; }
+    String plate() { return plate; }
+    SpotSize needs() { return needs; }
+}
 
 class Spot {
     final String id; final SpotSize size; Vehicle parked;
@@ -157,7 +163,19 @@ class Spot {
     boolean fits(Vehicle v) { return parked == null && (size == v.needs() || size == SpotSize.LARGE); }
 }
 
-record Ticket(String id, Vehicle vehicle, Spot spot, int entryHour) {}
+final class Ticket {
+    private final String id;
+    private final Vehicle vehicle;
+    private final Spot spot;
+    private final int entryHour;
+    Ticket(String id, Vehicle vehicle, Spot spot, int entryHour) {
+        this.id = id; this.vehicle = vehicle; this.spot = spot; this.entryHour = entryHour;
+    }
+    String id() { return id; }
+    Vehicle vehicle() { return vehicle; }
+    Spot spot() { return spot; }
+    int entryHour() { return entryHour; }
+}
 
 interface FeePolicy { int fee(Ticket ticket, int hours); }
 
@@ -193,11 +211,11 @@ class ParkingLot {
 
 public class Main {
     public static void main(String[] args) {
-        ParkingLot lot = new ParkingLot(List.of(
+        ParkingLot lot = new ParkingLot(Arrays.asList(
             new Spot("S1", SpotSize.SMALL), new Spot("L1", SpotSize.LARGE)), new HourlyFee());
         Vehicle bike = new Vehicle("KA01", SpotSize.SMALL);
-        Ticket first = lot.park(bike, 9).orElseThrow();
-        Ticket van = lot.park(new Vehicle("KA02", SpotSize.LARGE), 10).orElseThrow();
+        Ticket first = lot.park(bike, 9).get();
+        Ticket van = lot.park(new Vehicle("KA02", SpotSize.LARGE), 10).get();
         System.out.println(first.id() + " -> " + first.spot().id + ", " + van.id() + " -> " + van.spot().id);
         System.out.println("Truck parked? " + lot.park(new Vehicle("KA03", SpotSize.LARGE), 10).isPresent());
         System.out.println("Bike pays " + lot.unpark(first.id(), 12));
@@ -371,7 +389,17 @@ import java.util.*;
 
 enum SpotSize { SMALL, LARGE }
 
-record Vehicle(String plate, SpotSize needs, boolean electric) {}   // new field
+final class Vehicle {
+    private final String plate;
+    private final SpotSize needs;
+    private final boolean electric;                                // new field
+    Vehicle(String plate, SpotSize needs, boolean electric) {
+        this.plate = plate; this.needs = needs; this.electric = electric;
+    }
+    String plate() { return plate; }
+    SpotSize needs() { return needs; }
+    boolean electric() { return electric; }
+}
 
 class Spot {
     final String id; final SpotSize size; Vehicle parked;
@@ -387,7 +415,19 @@ class ChargingSpot extends Spot {                                  // new class
     int takeMeterReading() { int k = kwhDelivered; kwhDelivered = 0; return k; }
 }
 
-record Ticket(String id, Vehicle vehicle, Spot spot, int entryHour) {}
+final class Ticket {
+    private final String id;
+    private final Vehicle vehicle;
+    private final Spot spot;
+    private final int entryHour;
+    Ticket(String id, Vehicle vehicle, Spot spot, int entryHour) {
+        this.id = id; this.vehicle = vehicle; this.spot = spot; this.entryHour = entryHour;
+    }
+    String id() { return id; }
+    Vehicle vehicle() { return vehicle; }
+    Spot spot() { return spot; }
+    int entryHour() { return entryHour; }
+}
 
 interface FeePolicy { int fee(Ticket ticket, int hours); }
 
@@ -399,7 +439,8 @@ class ChargingFee implements FeePolicy {                           // new class
     private final FeePolicy base; private final int perKwh;
     ChargingFee(FeePolicy base, int perKwh) { this.base = base; this.perKwh = perKwh; }
     public int fee(Ticket t, int hours) {
-        int energy = t.spot() instanceof ChargingSpot c ? c.takeMeterReading() * perKwh : 0;
+        int energy = t.spot() instanceof ChargingSpot
+            ? ((ChargingSpot) t.spot()).takeMeterReading() * perKwh : 0;
         return base.fee(t, hours) + energy;
     }
 }
@@ -433,10 +474,10 @@ class ParkingLot {                                                 // unchanged
 public class Main {
     public static void main(String[] args) {
         ChargingSpot e1 = new ChargingSpot("E1", SpotSize.SMALL);
-        ParkingLot lot = new ParkingLot(List.of(e1, new Spot("S1", SpotSize.SMALL)),
+        ParkingLot lot = new ParkingLot(Arrays.asList(e1, new Spot("S1", SpotSize.SMALL)),
             new ChargingFee(new HourlyFee(), 15));
-        Ticket petrol = lot.park(new Vehicle("KA01", SpotSize.SMALL, false), 9).orElseThrow();
-        Ticket ev = lot.park(new Vehicle("KA09", SpotSize.SMALL, true), 9).orElseThrow();
+        Ticket petrol = lot.park(new Vehicle("KA01", SpotSize.SMALL, false), 9).get();
+        Ticket ev = lot.park(new Vehicle("KA09", SpotSize.SMALL, true), 9).get();
         System.out.println(petrol.id() + " -> " + petrol.spot().id + ", " + ev.id() + " -> " + ev.spot().id);
         e1.deliver(20);
         System.out.println("Petrol car pays " + lot.unpark(petrol.id(), 11));

@@ -21,7 +21,7 @@ DI separates **using** a collaborator from **choosing and building** it. The cla
 |---|---|---|
 | **Dependency** (service) | An object another object needs to do its job | `Notifier`, `IdGenerator` |
 | **Client** (consumer) | The object that uses the dependency | `BookingService` |
-| **Injector** (assembler, container) | Creates objects and passes dependencies in | `main`, or Spring's `ApplicationContext` |
+| **Injector** (assembler, container) | Creates objects and passes dependencies in | `main` (the composition root), or a DI container |
 | **Composition root** | The single place near the app's entry point where the object graph is wired | `Main.main` |
 | **Injection point** | Where the dependency enters: constructor, setter, method, or field | the `BookingService` constructor |
 
@@ -46,7 +46,7 @@ There are three ways for an object to get a dependency:
 - **Constructor injection:** dependencies are constructor parameters stored in `final` fields. The default for required dependencies, because the object can never exist without them.
 - **Setter injection:** dependencies are set after construction. Suits optional dependencies with a safe default.
 - **Method (parameter) injection:** the dependency is passed to the one method that needs it, for example `report.render(Clock clock)`. Good when it varies per call.
-- **Field injection** (framework only, for example `@Autowired` on a private field): convenient, but hides dependencies, blocks `final`, and makes the class unusable without the container. Avoid it in new production code.
+- **Field injection** (framework only: the container writes a private field by reflection, usually marked with an annotation): convenient, but hides dependencies, blocks `final`, and makes the class unusable without the container. Avoid it in new production code.
 
 [Constructor vs Setter Injection](#constructor-vs-setter-injection) compares the first two in depth, and [Manual DI vs Framework DI](#manual-di-vs-framework-di) covers who does the wiring.
 
@@ -102,6 +102,7 @@ The first line of output is the problem: merely constructing the service connect
 
 ```java
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 // Abstractions the service depends on
@@ -156,7 +157,7 @@ public class Main {
         BookingService underTest = new BookingService(fake, () -> "TEST-1");
         String id = underTest.book("qa@example.com", "101");
         System.out.println("test id ok?      " + id.equals("TEST-1"));
-        System.out.println("test message ok? " + fake.sent.equals(List.of("qa@example.com|Room 101 confirmed, ref TEST-1")));
+        System.out.println("test message ok? " + fake.sent.equals(Collections.singletonList("qa@example.com|Room 101 confirmed, ref TEST-1")));
     }
 }
 ```
@@ -170,7 +171,7 @@ test message ok? true
 
 The same `BookingService` runs in production with SMTP and in a test with a recording fake and a lambda ID generator. The test is deterministic, needs no network, and checks exactly what message would be sent. The constructor signature now documents everything the service depends on.
 
-> **Watch out:** Injecting the container itself (an `ApplicationContext`, a `Registry`) and calling `get(...)` inside methods is a Service Locator wearing a DI costume. The constructor then says "I need everything", which tells readers and tests nothing.
+> **Watch out:** Injecting the container itself (a `Container`, a `Registry`) and calling `get(...)` inside methods is a Service Locator wearing a DI costume. The constructor then says "I need everything", which tells readers and tests nothing.
 
 ### What to inject, what to just create
 
@@ -229,7 +230,7 @@ Concrete trade-off: DI adds an interface and a wiring line per collaborator, and
 
 ## Real-world usage
 
-- **Spring Framework:** the `ApplicationContext` creates beans and injects them through constructors, setters, or fields. Since Spring 4.3, a class with a single constructor needs no `@Autowired` for Spring to use it.
+- **The JDK itself:** `ThreadPoolExecutor` receives its `BlockingQueue`, `ThreadFactory` and `RejectedExecutionHandler` through its constructor, and `Thread` receives its `Runnable`. These are textbook constructor injection: the class defines the role, the caller picks the implementation.
 - **Google Guice:** bindings are declared in an `AbstractModule`, an `Injector` is created with `Guice.createInjector(...)`, and injection points are marked with `@Inject`.
 - **Dagger:** compile-time DI; an annotation processor generates the wiring from `@Component` and `@Module`/`@Provides` declarations, so missing bindings fail the build. Widely used on Android.
 - **Jakarta CDI** in Jakarta EE servers, using `@Inject` plus scopes such as `@ApplicationScoped` and `@RequestScoped`. The `@Inject`, `@Named`, `@Singleton` and `Provider` types come from JSR-330, now the `jakarta.inject` package.
@@ -243,19 +244,19 @@ DI is rarely asked as "explain DI"; it is judged by how you wire your classes in
 - **Parking lot or cab booking:** `ParkingService` receives a `PricingStrategy`, a `SlotAllocator` and a `Clock`, so the interviewer's "now add weekend pricing" or "test the overnight fee" are trivial.
 - **Food delivery or BookMyShow checkout:** `OrderService` receives a `PaymentGateway` interface; production wires a real adapter and tests wire a fake that approves or declines. The practice below builds this.
 
-**What to say:** "Each service will receive its collaborators through the constructor, typed as interfaces: the payment gateway, the notifier and a clock. `main`, or a Spring configuration in a real app, is the only place that picks concrete classes. That keeps the domain classes free of vendor details and lets me unit-test every rule with fakes and a fixed clock. Values like `Money` or lists I'll just create directly."
+**What to say:** "Each service will receive its collaborators through the constructor, typed as interfaces: the payment gateway, the notifier and a clock. `main`, the composition root, is the only place that picks concrete classes. That keeps the domain classes free of vendor details and lets me unit-test every rule with fakes and a fixed clock. Values like `Money` or lists I'll just create directly."
 
 **Red flags interviewers notice:**
 
 - `new StripeGateway()` or `RedisCache.getInstance()` inside business classes.
 - `LocalDateTime.now()` buried inside a fee or expiry rule with no way to test it.
-- Saying "I'd use Spring" as the whole answer, without being able to wire the graph by hand.
+- Saying "I'd use a DI framework" as the whole answer, without being able to wire the graph by hand.
 - Every class taking the same giant `AppContext` object.
 
 ## Common mistakes
 
 - **Injecting a concrete class everywhere** and calling it DI. Fix: depend on an interface wherever you need to substitute a fake or a second vendor.
-- **Field injection with a framework**, which hides dependencies and prevents `final` fields. Fix: constructor injection; a single constructor needs no annotation in Spring.
+- **Field injection with a framework**, which hides dependencies and prevents `final` fields. Fix: constructor injection, which every container also supports.
 - **Service Locator disguised as DI:** injecting the container or a registry and pulling dependencies inside methods. Fix: inject the specific collaborators.
 - **Doing work in constructors** of injected services (opening connections), so wiring the graph has side effects. Fix: connect lazily or in an explicit `start()` step.
 - **Injecting everything**, including value objects and pure utility functions. Fix: inject only I/O, non-determinism, and varying policies.
@@ -286,7 +287,7 @@ It is the one place, near the application's entry point, where the whole object 
 Usually that the class has too many responsibilities. DI did not cause the problem; it made it visible. Split the class, or group related collaborators behind one abstraction.
 
 **Q: Follow-up: the service needs a new object per call, such as a fresh report builder. How do you inject that?**
-Inject a factory rather than an instance: a `Supplier<ReportBuilder>`, a custom factory interface, or a framework provider such as JSR-330's `Provider<T>` or Spring's `ObjectProvider<T>`. The class still does not know the concrete type, but can ask for a new one whenever it needs it.
+Inject a factory rather than an instance: a `Supplier<ReportBuilder>`, a custom factory interface, or a container's provider type such as JSR-330's `Provider<T>`. The class still does not know the concrete type, but can ask for a new one whenever it needs it.
 
 **Q: Follow-up: a singleton service needs a request-scoped dependency such as the current user. What goes wrong and how do you fix it?**
 If the request-scoped object is injected directly into the singleton at startup, every request sees the same stale instance. Inject a provider and resolve it per call, or let the framework inject a scoped proxy, or simply pass the current user as a method parameter.
@@ -308,6 +309,7 @@ import java.time.Instant;
 import java.time.LocalTime;
 import java.time.ZoneId;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 interface PaymentGateway { boolean charge(String userId, int amountRupees); }
@@ -358,7 +360,7 @@ public class Main {
 
         OrderService evening = new OrderService(new FakeGateway(true), inbox, at("20:00"));
         check("order placed in the evening", evening.placeOrder("u1", 450).equals("PLACED"));
-        check("user notified once", inbox.messages.equals(List.of("u1: Order of Rs 450 confirmed")));
+        check("user notified once", inbox.messages.equals(Collections.singletonList("u1: Order of Rs 450 confirmed")));
 
         OrderService declined = new OrderService(new FakeGateway(false), inbox, at("20:00"));
         check("declined card rejected", declined.placeOrder("u2", 300).equals("REJECTED: payment declined"));
@@ -400,7 +402,7 @@ PASS no extra notifications
   {"q": "Which statement best describes dependency injection?", "options": ["A class creates its collaborators with new in its constructor", "A class pulls collaborators from a global registry", "A class receives its collaborators from outside", "A class inherits its collaborators from a superclass"], "answer": 2, "why": "DI means the object is given its dependencies rather than building or fetching them."},
   {"q": "Which of these is the weakest reason to inject a dependency?", "options": ["It is a plain ArrayList used internally", "It sends emails", "It reads the current time", "It talks to a database"], "answer": 0, "why": "Simple data structures have no side effects or variation and can just be created."},
   {"q": "What is the relationship between DI and IoC?", "options": ["They are unrelated", "DI is one specific form of Inversion of Control", "IoC is one specific form of DI", "DI is the opposite of IoC"], "answer": 1, "why": "DI inverts control over creating dependencies, which is one kind of IoC."},
-  {"q": "A service's constructor takes the whole ApplicationContext and calls getBean inside methods. What is this?", "options": ["Constructor injection done right", "Method injection", "Setter injection", "A Service Locator hidden behind DI"], "answer": 3, "why": "The class still pulls dependencies from a registry, so its real needs are hidden."},
+  {"q": "A service's constructor takes the whole DI container and calls container.get(...) inside methods. What is this?", "options": ["Constructor injection done right", "Method injection", "Setter injection", "A Service Locator hidden behind DI"], "answer": 3, "why": "The class still pulls dependencies from a registry, so its real needs are hidden."},
   {"q": "How should a late-fee rule get the current time so it can be tested deterministically?", "options": ["Call LocalDateTime.now() directly", "Receive a java.time.Clock and test with Clock.fixed", "Read System.currentTimeMillis() in a static helper", "Use a static mutable field holding the time"], "answer": 1, "why": "An injected Clock lets tests pin the time without touching global state."}
 ]
 ```

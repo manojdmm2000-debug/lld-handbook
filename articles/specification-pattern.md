@@ -28,7 +28,7 @@ If you can ask a single spec a yes/no question, you can build `and`, `or` and `n
 Two kinds of spec appear in every implementation:
 
 - **Leaf specs** test one fact: `CapacityAtLeast(3)`, `PriceAtMost(7000)`, `IsAvailable`.
-- **Composite specs** combine others: `And(a, b)`, `Or(a, b)`, `Not(a)`. In modern Java these are usually default methods returning lambdas rather than separate classes.
+- **Composite specs** combine others: `And(a, b)`, `Or(a, b)`, `Not(a)`. Since Java 8 these are usually default methods returning lambdas rather than separate classes.
 
 > **Key insight:** The value is not the `if` statement; it is giving the rule a **name and a single home**. Once "family room" is `CapacityAtLeast(FAMILY_SIZE)` in one place, the search page, the booking validator and the report all change together when the business changes its mind.
 
@@ -46,15 +46,15 @@ Validation is the use people forget. If the search page filters with one rule an
 
 ### Specification vs plain `Predicate`
 
-Java already has `java.util.function.Predicate<T>` with `and`, `or` and `negate` (and, since Java 11, the static `Predicate.not`). In plain code, a `Predicate` is often enough. The pattern adds value when:
+Java 8 already has `java.util.function.Predicate<T>` with `and`, `or` and `negate` (a static `Predicate.not` helper was added only in later releases; in Java 8 you call `negate()`). In plain code, a `Predicate` is often enough. The pattern adds value when:
 
 - rules have **business names** (`CapacityAtLeast`, `EligibleForLoyaltyUpgrade`) that domain experts recognise,
 - rules carry **parameters that must be inspectable**, for example to translate to a database query or to explain a rejection,
 - you want the same rule object in the domain layer, in validation, and in a [Repository](#repository-pattern) query method.
 
-A lambda is opaque: once you have `r -> r.capacity() >= 3`, nothing can read the `3` back out. A record such as `CapacityAtLeast(int guests)` can be printed, compared, logged and translated. That inspectability is the real dividing line between "a predicate" and "a specification".
+A lambda is opaque: once you have `r -> r.capacity() >= 3`, nothing can read the `3` back out. A small immutable class such as `CapacityAtLeast` with a `guests` field can be printed, compared, logged and translated. That inspectability is the real dividing line between "a predicate" and "a specification".
 
-Spring Data JPA ships a `Specification<T>` interface for exactly the query case: its `toPredicate(root, query, criteriaBuilder)` method builds a JPA Criteria predicate, and repositories that extend `JpaSpecificationExecutor` get `findAll(Specification<T>)`.
+Many persistence libraries offer the same idea for the query case: a spec object that can turn itself into a database predicate, so a repository needs only one `findAll(spec)` method. You can build the plain-Java version yourself in a few lines, as the SQL sketch below shows.
 
 > **Interview tip:** If the interviewer asks "how do you avoid dozens of `findByXAndY` methods?", answer with specifications plus one `find(spec)` method, then immediately mention the catch: in-memory specs do not scale, so for real data each leaf needs a database translation.
 
@@ -84,10 +84,11 @@ The number of methods grows with the number of combinations (four boolean filter
 
 ```java
 import java.util.*;
+import java.util.stream.Collectors;
 
 public class Main {
     public static void main(String[] args) {
-        RoomCatalog catalog = new RoomCatalog(List.of(
+        RoomCatalog catalog = new RoomCatalog(Arrays.asList(
                 new Room("101", 2, 3500, false, true),
                 new Room("102", 4, 6200, true, true),
                 new Room("201", 2, 4800, true, false),
@@ -107,11 +108,24 @@ public class Main {
         System.out.println("305 fits family budget? " + forFamily.and(budget).isSatisfiedBy(requested));
     }
     static void show(String label, List<Room> rooms) {
-        System.out.println(label + ": " + rooms.stream().map(Room::number).toList());
+        System.out.println(label + ": " + rooms.stream().map(Room::number).collect(Collectors.toList()));
     }
 }
 
-record Room(String number, int capacity, int pricePerNight, boolean seaView, boolean available) {}
+final class Room {
+    private final String number;
+    private final int capacity, pricePerNight;
+    private final boolean seaView, available;
+    Room(String number, int capacity, int pricePerNight, boolean seaView, boolean available) {
+        this.number = number; this.capacity = capacity; this.pricePerNight = pricePerNight;
+        this.seaView = seaView; this.available = available;
+    }
+    String number() { return number; }
+    int capacity() { return capacity; }
+    int pricePerNight() { return pricePerNight; }
+    boolean seaView() { return seaView; }
+    boolean available() { return available; }
+}
 
 // The pattern: one predicate-like interface plus combinators.
 interface Spec<T> {
@@ -122,13 +136,27 @@ interface Spec<T> {
     default Spec<T> not()              { return c -> !isSatisfiedBy(c); }
 }
 
-// Named, parameterised business rules.
-record CapacityAtLeast(int guests) implements Spec<Room> {
+// Named, parameterised business rules: small immutable value classes.
+final class CapacityAtLeast implements Spec<Room> {
+    final int guests;
+    CapacityAtLeast(int guests) { this.guests = guests; }
     public boolean isSatisfiedBy(Room r) { return r.capacity() >= guests; }
+    @Override public boolean equals(Object o) {
+        return o instanceof CapacityAtLeast && ((CapacityAtLeast) o).guests == guests;
+    }
+    @Override public int hashCode() { return guests; }
+    @Override public String toString() { return "CapacityAtLeast(" + guests + ")"; }
 }
 
-record PriceAtMost(int rupees) implements Spec<Room> {
+final class PriceAtMost implements Spec<Room> {
+    final int rupees;
+    PriceAtMost(int rupees) { this.rupees = rupees; }
     public boolean isSatisfiedBy(Room r) { return r.pricePerNight() <= rupees; }
+    @Override public boolean equals(Object o) {
+        return o instanceof PriceAtMost && ((PriceAtMost) o).rupees == rupees;
+    }
+    @Override public int hashCode() { return rupees; }
+    @Override public String toString() { return "PriceAtMost(" + rupees + ")"; }
 }
 
 // One query method replaces findByCapacityAndPriceAndSeaView(...) and friends.
@@ -136,7 +164,7 @@ class RoomCatalog {
     private final List<Room> rooms;
     RoomCatalog(List<Room> rooms) { this.rooms = rooms; }
     List<Room> find(Spec<Room> spec) {
-        return rooms.stream().filter(spec::isSatisfiedBy).toList();
+        return rooms.stream().filter(spec::isSatisfiedBy).collect(Collectors.toList());
     }
 }
 ```
@@ -151,12 +179,12 @@ Currently blocked: [201]
 Things to notice:
 
 - **Default methods do the composition.** `and`, `or` and `not` return new lambdas that are themselves `Spec<Room>`. No extra classes are needed for the combinators, and `&&` and `||` give short-circuiting for free.
-- **Records make parameterised rules cheap.** `CapacityAtLeast(3)` is a named rule with its parameter visible, and records give it `equals` and `toString` for free, which helps in logs and tests.
+- **Small value classes make parameterised rules explicit.** `new CapacityAtLeast(3)` is a named rule with its parameter visible in a final field, and its hand-written `equals` and `toString` (printing `CapacityAtLeast(3)`) help in logs and tests. Newer Java versions can generate those methods with records; in Java 8 you write them once per leaf.
 - **Method references are specs.** `Room::available` fits because `Spec` has a single abstract method, so Java treats it as a functional interface.
 - **One query method.** `RoomCatalog.find(Spec<Room>)` replaces the whole family of `findByXAndY` methods. New search screens combine existing rules; they do not add catalog methods.
 - **Validation reuses the same rule.** The last line checks one requested room against the family-budget rule, so search and booking cannot drift apart.
 
-> **Watch out:** The combined specs here are anonymous lambdas, so `available.and(forFamily)` cannot be printed or translated to SQL, even though its leaves can. If you need explanations or query generation, make the combinators real classes (or records) that keep references to their children, as the practice solution does for descriptions.
+> **Watch out:** The combined specs here are anonymous lambdas, so `available.and(forFamily)` cannot be printed or translated to SQL, even though its leaves can. If you need explanations or query generation, make the combinators real classes that keep references to their children, as the practice solution does for descriptions.
 
 ### Translating specs to a database
 
@@ -168,14 +196,16 @@ interface SqlSpec<T> extends Spec<T> {
     List<Object> params(); // bound separately, never concatenated
 }
 
-record CapacityAtLeast(int guests) implements SqlSpec<Room> {
+final class CapacityAtLeast implements SqlSpec<Room> {
+    private final int guests;
+    CapacityAtLeast(int guests) { this.guests = guests; }
     public boolean isSatisfiedBy(Room r) { return r.capacity() >= guests; }
     public String toSqlWhere() { return "capacity >= ?"; }
-    public List<Object> params() { return List.of(guests); }
+    public List<Object> params() { return Collections.<Object>singletonList(guests); }
 }
 ```
 
-Spring Data's `Specification` does the same job safely through the JPA Criteria API, so you never build SQL strings yourself.
+An `and` combinator over two `SqlSpec`s joins the fragments as `"(" + a + ") AND (" + b + ")"` and concatenates their parameter lists. The repository then prepares `"SELECT ... FROM rooms WHERE " + spec.toSqlWhere()` and binds each value with `PreparedStatement.setObject(i, value)`, so user input never becomes part of the SQL text.
 
 ## Diagram
 
@@ -219,16 +249,16 @@ Leaf rules implement `Spec`, combinators return new `Spec` objects, and the cata
 | Search screens combine many optional filters | There are one or two fixed filters; a plain method is clearer |
 | The same rule is needed in search, validation and reports | The rule is used once and has no business name |
 | Domain experts talk about named rules ("premium guest", "overdue loan") | Performance needs hand-tuned SQL that does not map to composable fragments |
-| You use Spring Data JPA and want dynamic queries without string building | A plain `Predicate<T>` already does everything you need |
+| Search screens need dynamic SQL composed safely from optional filters | A plain `Predicate<T>` already does everything you need |
 
 Trade-offs: many tiny classes, and an in-memory spec cannot always be pushed down to the database. If you filter a million rows in Java because the spec has no SQL form, you have traded design neatness for a performance problem. Debugging a deeply nested composite is also harder than reading one `WHERE` clause, which is why self-describing specs pay off.
 
 ## Real-world usage
 
-- **Spring Data JPA:** `org.springframework.data.jpa.domain.Specification` with `toPredicate`, combined via `and` / `or`, executed through `JpaSpecificationExecutor.findAll(spec)`.
-- **JDK:** `java.util.function.Predicate` supplies the same combinator shape (`and`, `or`, `negate`, `Predicate.not`), and `Collection.removeIf` and `Stream.filter` accept it.
-- **JPA Criteria API:** `CriteriaBuilder.and(...)` and `or(...)` compose `jakarta.persistence.criteria.Predicate` objects, the database-side version of spec composition.
-- **Querydsl:** `BooleanExpression` objects such as `room.capacity.goe(3)` are type-safe, composable query specifications, and Spring Data offers `QuerydslPredicateExecutor` to run them.
+- **JDK `Predicate`:** `java.util.function.Predicate` supplies the same combinator shape (`and`, `or`, `negate`), and `Collection.removeIf` and `Stream.filter` accept it.
+- **`java.util.logging.Filter`:** a one-method interface, `isLoggable(LogRecord)`, attached to a `Logger` or `Handler`; each filter is a named rule deciding whether a record qualifies.
+- **`java.io.FileFilter` and `java.nio.file.DirectoryStream.Filter`:** small rule objects passed to `File.listFiles(filter)` or `Files.newDirectoryStream(dir, filter)` to select directory entries, the selection use of a spec.
+- **Querydsl:** `BooleanExpression` objects such as `room.capacity.goe(3)` are type-safe, composable query specifications that the library translates into SQL.
 - **Rule-driven systems** such as e-commerce promotion engines and loan eligibility checks model each condition as a named rule and combine them, which is the same idea at a larger scale.
 
 ## In an LLD interview
@@ -239,7 +269,7 @@ Specifications show up whenever the problem has search filters or eligibility ru
 - **Cab booking driver matching:** `vehicle(SEDAN).and(notOnTrip()).and(minRating(4.5)).and(within(3km))` decides which drivers receive the ride request; self-describing specs explain why a driver was skipped.
 - **E-commerce coupons or library rules:** "coupon applies if cart over 500 and first order, or user is premium"; "member may borrow if no overdue loans and under the limit". Each condition is a leaf, and the policy is a composite.
 
-**What to say:** "I will model each business rule as a small specification with an `isSatisfiedBy` method and compose them with and, or and not. The repository exposes one `find(spec)` method instead of a method per filter combination. The same spec objects validate a single item at booking time, so search and validation cannot drift. For large data I would give each leaf a translation to a database predicate, as Spring Data's `Specification` does, so filtering happens in the database."
+**What to say:** "I will model each business rule as a small specification with an `isSatisfiedBy` method and compose them with and, or and not. The repository exposes one `find(spec)` method instead of a method per filter combination. The same spec objects validate a single item at booking time, so search and validation cannot drift. For large data I would give each leaf a translation to a SQL fragment with bound parameters, so filtering happens in the database."
 
 **Red flags interviewers notice:**
 
@@ -252,8 +282,8 @@ Specifications show up whenever the problem has search filters or eligibility ru
 
 - **Filtering in memory after loading everything.** `findAll().stream().filter(spec)` is fine for a hundred rooms and terrible for a million. Fix: push specs to the database when data is large.
 - **Specs with side effects.** A spec that logs, caches mutable state or updates the candidate makes combinations unpredictable. Fix: keep `isSatisfiedBy` a pure question and pass time or context in as parameters.
-- **Building SQL by string concatenation.** Turning parameters into raw SQL invites injection. Fix: bind parameters or use the JPA Criteria API.
-- **Anonymous lambdas for important rules.** `r -> r.capacity() >= 3` scattered in ten places is duplication with new syntax. Fix: give recurring rules a name, as a record or a static factory.
+- **Building SQL by string concatenation.** Turning parameters into raw SQL invites injection. Fix: bind parameters through `PreparedStatement`, as `SqlSpec.params()` allows.
+- **Anonymous lambdas for important rules.** `r -> r.capacity() >= 3` scattered in ten places is duplication with new syntax. Fix: give recurring rules a name, as a small class or a static factory.
 - **One mega-spec.** A `RoomSearchSpec` with twelve optional fields and a long `isSatisfiedBy` is a hidden God method. Fix: keep leaves small and compose them, in the spirit of [Single Responsibility](#single-responsibility-principle-srp).
 - **Ignoring short-circuit order.** Fix: in `and`, put cheap checks first so an expensive spec runs only when the cheap ones pass.
 
@@ -263,7 +293,7 @@ Specifications show up whenever the problem has search filters or eligibility ru
 It encapsulates a business rule as an object with an `isSatisfiedBy(candidate)` method. Specs can be combined with `and`, `or` and `not` into new specs. The same spec can be used to filter collections, validate a single object, or generate a database query.
 
 **Q: How is it different from Java's Predicate?**
-Structurally they are similar, and a `Predicate` is fine for local filtering. A specification is a domain concept: it has a business name, often carries inspectable parameters, and may also know how to translate or describe itself. Spring Data JPA's `Specification` is an example of the richer version.
+Structurally they are similar, and a `Predicate` is fine for local filtering. A specification is a domain concept: it has a business name, often carries inspectable parameters, and may also know how to translate or describe itself. The `SqlSpec` sketch above, which can also emit a SQL `WHERE` fragment, is an example of the richer version.
 
 **Q: Which design pattern does combining specifications resemble?**
 Composite. An `AndSpec` holds two specs and is itself a spec, so you can build trees of arbitrary depth and treat the whole tree like a single rule.
@@ -302,7 +332,7 @@ import java.util.*;
 
 public class Main {
     public static void main(String[] args) {
-        List<Driver> drivers = List.of(
+        List<Driver> drivers = Arrays.asList(
                 new Driver("D1", "SEDAN", 4.8, false, 1.2),
                 new Driver("D2", "SEDAN", 4.2, false, 0.8),
                 new Driver("D3", "SUV", 4.9, false, 2.0),
@@ -322,7 +352,19 @@ public class Main {
     }
 }
 
-record Driver(String id, String vehicle, double rating, boolean onTrip, double kmAway) {}
+final class Driver {
+    private final String id, vehicle;
+    private final double rating, kmAway;
+    private final boolean onTrip;
+    Driver(String id, String vehicle, double rating, boolean onTrip, double kmAway) {
+        this.id = id; this.vehicle = vehicle; this.rating = rating; this.onTrip = onTrip; this.kmAway = kmAway;
+    }
+    String id() { return id; }
+    String vehicle() { return vehicle; }
+    double rating() { return rating; }
+    boolean onTrip() { return onTrip; }
+    double kmAway() { return kmAway; }
+}
 
 // A spec that can also explain itself: useful for logs, support tools and tests.
 interface DriverSpec {
@@ -338,7 +380,10 @@ interface DriverSpec {
         return new DriverSpec() {
             public boolean isSatisfiedBy(Driver d) { return self.isSatisfiedBy(d) && other.isSatisfiedBy(d); }
             public String describe() { return self.describe() + " AND " + other.describe(); }
-            public Optional<String> whyNot(Driver d) { return self.whyNot(d).or(() -> other.whyNot(d)); }
+            public Optional<String> whyNot(Driver d) {
+                Optional<String> first = self.whyNot(d);          // report the first failing child
+                return first.isPresent() ? first : other.whyNot(d);
+            }
         };
     }
 
@@ -374,7 +419,7 @@ D5 -> fails within 3.0km
 | Composition | `and`, `or`, `not` return new specs (Composite) |
 | Three uses | Select, validate, build queries |
 | Spec vs Predicate | Spec is named and inspectable; a lambda is opaque |
-| Real use | Spring Data JPA `Specification` with `JpaSpecificationExecutor` |
+| JDK relatives | `Predicate`, `java.util.logging.Filter`, `FileFilter` |
 | Benefit | One home per rule; no `findByXAndYAndZ` explosion |
 | Risk | In-memory filtering over large data |
 | Rule | Specs must be pure; cheap checks first in `and` |
@@ -386,7 +431,7 @@ D5 -> fails within 3.0km
   {"q": "What does available.and(new CapacityAtLeast(3)) return?", "options": ["A boolean", "A list of rooms", "A new specification", "A SQL string"], "answer": 2, "why": "Combinators produce new specs that can be combined further or evaluated later."},
   {"q": "Which situation most justifies the Specification pattern?", "options": ["A single fixed filter used once", "Many optional search filters whose rules are also reused in validation", "Sorting a list alphabetically", "Reading a configuration file"], "answer": 1, "why": "Specs shine when rules are combined in many ways and reused across features."},
   {"q": "Why is findAll().stream().filter(spec) risky in production?", "options": ["It loads every record into memory before filtering", "Streams cannot use lambdas", "Specs cannot be used with streams", "It changes the order of results"], "answer": 0, "why": "In-memory filtering on large tables wastes memory and time compared with filtering in the database."},
-  {"q": "You need to log which rule rejected each driver. Why does a record like MinRating(4.5) help more than the lambda d -> d.rating() >= 4.5?", "options": ["Records run faster than lambdas", "Lambdas cannot be combined with and", "Records are thread-safe and lambdas are not", "The record keeps its parameter and name inspectable, while a lambda is opaque"], "answer": 3, "why": "A named, parameterised spec can describe or translate itself; a lambda exposes nothing beyond its result."},
+  {"q": "You need to log which rule rejected each driver. Why does a named spec object like new MinRating(4.5) help more than the lambda d -> d.rating() >= 4.5?", "options": ["Named classes run faster than lambdas", "Lambdas cannot be combined with and", "Named classes are thread-safe and lambdas are not", "The named object keeps its parameter and name inspectable, while a lambda is opaque"], "answer": 3, "why": "A named, parameterised spec can describe or translate itself; a lambda exposes nothing beyond its result."},
   {"q": "In cheap.and(expensive), where expensive calls a remote service, what is the benefit of the order shown?", "options": ["None; and evaluates both sides anyway", "The expensive check runs only when the cheap one passes, thanks to short-circuiting", "It makes the result cacheable", "It turns the spec into SQL"], "answer": 1, "why": "With && semantics the right-hand spec is skipped when the left is false, saving remote calls."}
 ]
 ```

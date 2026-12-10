@@ -47,7 +47,7 @@ The Java Language Specification guarantees that a class is initialised at most o
 - **Thread-safe Singleton vs thread-safe instance.** The variants here protect *creation* only. If the singleton has a mutable `HashMap` inside, that map still needs a `ConcurrentHashMap` or locking.
 - **Lazy singleton vs lazy per-key cache.** When you need one object per key (one fare card per city), the same atomicity problem appears per key. `ConcurrentHashMap.computeIfAbsent` solves it without any hand-written locking.
 - **Lazy singleton vs lazy field.** A lazy *instance* field cannot use the holder idiom (static state only); use double-checked locking or a memoizing supplier.
-- **JDK 25 `StableValue` (preview).** A set-at-most-once holder aimed at exactly this case; as a preview API it needs `--enable-preview`, so mention it rather than lead with it.
+- **Lazy singleton vs memoizing `Supplier`.** In Java 8 you can wrap the double-checked pattern once in a small `Supplier<T>` decorator (a `volatile` field plus a `synchronized` slow path) and reuse it for every lazy field, instead of repeating the idiom by hand.
 
 ## How it works in code
 
@@ -267,8 +267,8 @@ Trade-offs: laziness only pays off when construction is expensive and might neve
 - **`java.lang.Runtime`** uses the eager form: a `private static final Runtime` field created during class initialisation, returned by `Runtime.getRuntime()`.
 - **Guava `Suppliers.memoize(Supplier)`** wraps a supplier so the value is computed once and then cached, using a double-checked pattern internally; it is the library answer for lazy fields.
 - **`ConcurrentHashMap.computeIfAbsent`** runs the mapping function at most once per key while other threads asking for the same key wait, which makes it the standard tool for lazy per-key singletons (a Multiton).
-- **Spring's `DefaultSingletonBeanRegistry`** holds singleton beans in a concurrent map and guards bean creation with a lock, so two threads calling `getBean` for a not-yet-created singleton bean get the same instance.
-- **JDK 25 `java.lang.StableValue`** (preview, JEP 502) offers `orElseSet(Supplier)` for at-most-once lazy initialisation that the JIT can then constant-fold.
+- **`java.util.logging.LogManager`** creates its single global instance in a static initialiser and returns it from `LogManager.getLogManager()`, relying on the JVM's class-initialisation lock for thread safety, the same guarantee the holder idiom uses.
+- **`java.util.concurrent.atomic.AtomicReference.compareAndSet`** gives a lock-free "first writer wins" publish: several threads may build a candidate, but only one is installed and everyone returns that one; acceptable when construction is cheap and side-effect free.
 
 ## In an LLD interview
 
@@ -359,7 +359,13 @@ final class FareCardRegistry {
 
     private FareCard loadFromDatabase(String city) {
         loads.incrementAndGet();                                      // the expensive part
-        return new FareCard(city, switch (city) { case "Pune" -> 40; case "Delhi" -> 50; default -> 45; });
+        int base;
+        switch (city) {
+            case "Pune":  base = 40; break;
+            case "Delhi": base = 50; break;
+            default:      base = 45;
+        }
+        return new FareCard(city, base);
     }
 
     int loads() { return loads.get(); }
@@ -368,7 +374,7 @@ final class FareCardRegistry {
 public class Main {
     public static void main(String[] args) throws Exception {
         FareCardRegistry registry = new FareCardRegistry();
-        List<String> cities = List.of("Pune", "Delhi", "Chennai");
+        List<String> cities = Arrays.asList("Pune", "Delhi", "Chennai");
         CountDownLatch start = new CountDownLatch(1);
         ExecutorService pool = Executors.newFixedThreadPool(12);
         List<Future<FareCard>> futures = new ArrayList<>();

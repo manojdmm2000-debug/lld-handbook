@@ -22,8 +22,8 @@ What is inverted is *who owns the flow of control*: the loop, the ordering, the 
 | Aspect | Library (you are in control) | Framework (control inverted) |
 |---|---|---|
 | Who owns `main` / the loop | Your code | The framework |
-| How your code runs | You call library functions | The framework calls your callbacks, overrides, or beans |
-| Examples | `Math.max`, `String.format`, Jackson's `ObjectMapper` | Servlet containers, Spring, JUnit, Android activities |
+| How your code runs | You call library functions | The framework calls your callbacks, overrides, or registered components |
+| Examples | `Math.max`, `String.format`, Jackson's `ObjectMapper` | Servlet containers, DI containers, JUnit, Android activities |
 | Cross-cutting concerns (retry, logging, transactions) | You write them each time | The framework applies them uniformly |
 
 The line is not always sharp. `List.sort(comparator)` is a library call that inverts control in miniature: you hand over a callback and the sort decides when to call it. That is why IoC is better treated as a *direction of calls* than as a property of a whole product.
@@ -35,21 +35,21 @@ IoC is a broad principle with several concrete mechanisms:
 - **Template methods and hooks:** a base class runs the flow and calls your overrides. See [Template Method](#template-method).
 - **Callbacks and listeners:** you register a function and the framework calls it when something happens (an [Observer](#observer)-style mechanism).
 - **Dependency injection:** a container controls *creating and wiring* your objects instead of your code calling `new`. See [Dependency Injection (DI)](#dependency-injection-di).
-- **Lifecycle management:** the container calls `init` and `destroy` style hooks (`@PostConstruct` and `@PreDestroy` from `jakarta.annotation`, honoured by Spring and Jakarta EE containers).
+- **Lifecycle management:** the container calls `init` and `destroy` style hooks (JSR-250's `@PostConstruct` and `@PreDestroy` annotations, honoured by most Java containers; in plain Java, a `start()`/`stop()` interface like the one in the tiny container below).
 - **Event loops and dispatchers:** UI toolkits and servers own the loop and dispatch events to your handlers.
 - **Strategy plugged into a fixed algorithm:** `Comparator` into a sort, a `RejectedExecutionHandler` into a thread pool ([Strategy](#strategy)).
 
-So "IoC container" in Spring terminology means a container that inverts control over object creation and lifecycle; DI is how it supplies dependencies. Martin Fowler coined the name "Dependency Injection" in 2004 precisely because "Inversion of Control" was too generic to tell you *which* control had been inverted.
+So the common term "IoC container" means a container that inverts control over object creation and lifecycle; DI is how it supplies dependencies. Martin Fowler coined the name "Dependency Injection" in 2004 precisely because "Inversion of Control" was too generic to tell you *which* control had been inverted.
 
 > **Key insight:** Do not confuse three similar names. IoC is about *who drives the flow*. DI is one technique where *creation of dependencies* is moved out of a class. The [Dependency Inversion Principle (DIP)](#dependency-inversion-principle-dip) is about *which way source-code dependencies point* (both sides on an abstraction). You can have DI without DIP (injecting a concrete class) and IoC without DI (a JUnit test with no dependencies at all).
 
 ### Push vs pull
 
-Within object creation there are two styles. **Dependency lookup** (pull) means the object asks a container: a JNDI lookup, `applicationContext.getBean(...)`, or a Service Locator. **Dependency injection** (push) means the container hands the object what it needs. Both invert control over *creation*, but only push keeps the class ignorant of the container, which is why pull is treated as an anti-pattern in application code.
+Within object creation there are two styles. **Dependency lookup** (pull) means the object asks a container: a JNDI lookup, `container.get(...)` called from inside a service, or a Service Locator. **Dependency injection** (push) means the container hands the object what it needs. Both invert control over *creation*, but only push keeps the class ignorant of the container, which is why pull is treated as an anti-pattern in application code.
 
 ### Edge cases experts ask about
 
-- **Threads belong to the framework.** A servlet container calls one servlet instance from many request threads, and Spring singletons are shared the same way. Under IoC you do not choose your thread, so your callbacks must be thread-safe or stateless.
+- **Threads belong to the framework.** A servlet container calls one servlet instance from many request threads, and singleton objects in a DI container are shared the same way. Under IoC you do not choose your thread, so your callbacks must be thread-safe or stateless.
 - **Exceptions travel upward into framework code.** The framework must define a failure policy (retry, skip, mark failed, return 500). If it silently swallows exceptions, inverted control turns into invisible failure.
 - **Hook timing.** Calling user overrides from a base-class constructor runs subclass code before the subclass's fields are initialized. Frameworks avoid this with separate lifecycle callbacks such as `@PostConstruct`, which run after injection completes.
 
@@ -204,6 +204,98 @@ Notice the direction of calls: `BatchRunner.start()` calls `job.run()` and `list
 
 > **Watch out:** `maxAttempts()` is a hook with a default. If the default were 3, every job would be retried, including non-idempotent ones like "send statement email". Safe defaults matter more in frameworks, because nobody reads them.
 
+### IoC over creation and lifecycle: a tiny container
+
+The batch runner inverts control over *when code runs*. A DI container inverts control over *when objects are created, started and stopped*. The core of one is a registry of factories in plain Java 8: each type is registered with a function that builds it, the container creates each object once (singleton scope), calls `start()` on anything that implements a `Lifecycle` interface, and at shutdown calls `stop()` in reverse order.
+
+```java
+import java.util.*;
+import java.util.function.Function;
+
+// ---- The "container": a registry of factories that owns creation and lifecycle ----
+interface Lifecycle { void start(); void stop(); }
+
+final class Container {
+    private final Map<Class<?>, Function<Container, ?>> factories = new HashMap<>();
+    private final Map<Class<?>, Object> singletons = new HashMap<>();
+    private final Deque<Lifecycle> started = new ArrayDeque<>();
+
+    <T> Container register(Class<T> type, Function<Container, T> factory) {
+        factories.put(type, factory);
+        return this;
+    }
+
+    <T> T get(Class<T> type) {
+        Object existing = singletons.get(type);
+        if (existing != null) return type.cast(existing);
+        Function<Container, ?> factory = factories.get(type);
+        if (factory == null) throw new IllegalStateException("nothing registered for " + type.getSimpleName());
+        T created = type.cast(factory.apply(this));      // dependencies are created first, inside apply
+        singletons.put(type, created);
+        if (created instanceof Lifecycle) {               // the container, not the app, calls start()
+            Lifecycle component = (Lifecycle) created;
+            component.start();
+            started.push(component);
+        }
+        return created;
+    }
+
+    void shutdown() {                                     // stop in reverse order of start
+        while (!started.isEmpty()) started.pop().stop();
+    }
+}
+
+// ---- Application code: plain classes with constructors and lifecycle hooks ----
+class RateFeed implements Lifecycle {
+    public void start() { System.out.println("  RateFeed connected"); }
+    public void stop() { System.out.println("  RateFeed disconnected"); }
+    double usdToInr() { return 83.0; }
+}
+
+class StatementPrinter implements Lifecycle {
+    private final RateFeed rates;
+    StatementPrinter(RateFeed rates) { this.rates = rates; }
+    public void start() { System.out.println("  StatementPrinter ready"); }
+    public void stop() { System.out.println("  StatementPrinter flushed"); }
+    String print(String account, double usd) { return account + ": Rs " + Math.round(usd * rates.usdToInr()); }
+}
+
+class NightlyBatch {
+    private final StatementPrinter printer;
+    NightlyBatch(StatementPrinter printer) { this.printer = printer; }
+    void run() { System.out.println("  " + printer.print("ACC-7", 120.0)); }
+}
+
+public class Main {
+    public static void main(String[] args) {
+        Container container = new Container()            // composition root: registrations only
+                .register(RateFeed.class, c -> new RateFeed())
+                .register(StatementPrinter.class, c -> new StatementPrinter(c.get(RateFeed.class)))
+                .register(NightlyBatch.class, c -> new NightlyBatch(c.get(StatementPrinter.class)));
+
+        System.out.println("container starting");
+        NightlyBatch batch = container.get(NightlyBatch.class);
+        System.out.println("application code runs");
+        batch.run();
+        System.out.println("container stopping");
+        container.shutdown();
+    }
+}
+```
+
+```output
+container starting
+  RateFeed connected
+  StatementPrinter ready
+application code runs
+  ACC-7: Rs 9960
+container stopping
+  StatementPrinter flushed
+  RateFeed disconnected
+```
+
+Application code never calls `new`, `start()` or `stop()` on these components. It registers factories and asks for the top-level object; the container decides the creation order (dependencies first), starts each component as soon as it is wired, and stops them in reverse so `StatementPrinter` flushes before the `RateFeed` it uses disconnects. Framework containers do the same with annotations (`@PostConstruct`, `@PreDestroy`) or interfaces instead of explicit registrations, and add classpath scanning, scopes and proxies. The registrations in `main` are still a composition root; see [Manual DI vs Framework DI](#manual-di-vs-framework-di) for a reflection-based variant.
+
 ## Diagram
 
 ```mermaid
@@ -236,8 +328,8 @@ Trade-off: IoC removes duplicated plumbing and makes behaviour uniform, but the 
 
 ## Real-world usage
 
-- **Servlet containers** (Tomcat, Jetty) own the request loop and call `init()`, `service()`, and `destroy()` on your `jakarta.servlet.http.HttpServlet`; `HttpServlet.service()` in turn dispatches to your `doGet()` or `doPost()`, a template method.
-- **Spring's `ApplicationContext`** creates beans, injects them, calls `@PostConstruct` methods, and wraps beans in proxies for `@Transactional`. `JdbcTemplate` is IoC in the small: it opens the connection, handles exceptions and cleanup, and calls your `RowMapper` once per row.
+- **Servlet containers** (Tomcat, Jetty) own the request loop and call `init()`, `service()`, and `destroy()` on your `HttpServlet` subclass; `HttpServlet.service()` in turn dispatches to your `doGet()` or `doPost()`, a template method.
+- **JDK `Runtime.addShutdownHook(Thread)`**: you register a thread and the JVM decides when to run it, during an orderly shutdown. A hand-written container can register its own `shutdown()` this way so components are stopped even when the process is asked to exit.
 - **JUnit 5 (Jupiter)** discovers methods annotated with `@Test`, creates a fresh test-class instance per test method by default, and calls `@BeforeEach`, the test, and `@AfterEach`. You never write the loop.
 - **Swing and JavaFX** own the event dispatch thread and call your `ActionListener` or event handler.
 - **`java.util.concurrent.ExecutorService`** owns the worker threads and calls your `Runnable` or `Callable`; `ScheduledExecutorService` also decides *when*.
@@ -271,19 +363,19 @@ IoC appears whenever you design the engine and let others supply behaviour:
 ## Interview questions
 
 **Q: What is Inversion of Control?**
-It is a design principle where a framework or container controls the program flow and calls application code at defined points, instead of application code calling everything itself. The application supplies pieces such as callbacks, subclasses, or beans. It is often summarized as the Hollywood Principle.
+It is a design principle where a framework or container controls the program flow and calls application code at defined points, instead of application code calling everything itself. The application supplies pieces such as callbacks, subclasses, or registered components. It is often summarized as the Hollywood Principle.
 
 **Q: What is the difference between a library and a framework?**
 You call a library; a framework calls you. A library gives functions you invoke when you choose, while a framework owns the main flow and invokes your code through hooks. IoC is the defining feature of a framework.
 
 **Q: How are IoC and DI related?**
-DI is a specific kind of IoC in which control over creating and supplying dependencies moves from the class to an external injector. Other forms of IoC include template methods, callbacks, and event loops. Spring's "IoC container" mainly means it controls object creation and lifecycle.
+DI is a specific kind of IoC in which control over creating and supplying dependencies moves from the class to an external injector. Other forms of IoC include template methods, callbacks, and event loops. The term "IoC container" mainly means a container that controls object creation and lifecycle, like the tiny one above.
 
 **Q: How is IoC different from the Dependency Inversion Principle?**
 IoC is about control flow: who calls whom and when. DIP is about source-code dependencies: high-level and low-level modules should both depend on abstractions. They often appear together, because a framework calling your code through an interface also satisfies DIP, but each can exist without the other.
 
 **Q: Can you give examples of IoC in Java?**
-Servlet containers calling `init` and `service`, JUnit calling `@Test` methods, Spring calling `@PostConstruct` and injecting beans, `JdbcTemplate` calling your `RowMapper`, and an `ExecutorService` calling your `Runnable`. In each case, you never write the loop or the lifecycle code.
+Servlet containers calling `init` and `service`, JUnit calling `@Test` methods, a DI container creating objects and calling their lifecycle hooks, `List.sort` calling your `Comparator`, and an `ExecutorService` calling your `Runnable`. In each case, you never write the loop or the lifecycle code.
 
 **Q: What are the downsides of IoC?**
 Control flow is less visible, so debugging and onboarding take longer. You depend on the framework's lifecycle and conventions, and misconfiguration can mean your code is silently not called. Startup time and memory can also grow with heavy containers.
@@ -294,7 +386,7 @@ Keep framework-facing classes thin: a controller or job class that receives inpu
 **Q: Follow-up: in your `BatchRunner`, what happens if a listener itself throws?**
 An exception from `onJobDone` is thrown inside the same `try` as `job.run()`, so the runner counts it as a failed attempt and may run a job that already succeeded a second time; an exception from `onJobFailed` escapes and aborts the remaining jobs. Both let an observer change the outcome it was only meant to watch. The fix is to notify listeners outside the job's `try` and wrap each listener call in its own catch-and-log.
 
-**Q: Follow-up: is service lookup through `applicationContext.getBean()` a form of IoC?**
+**Q: Follow-up: is service lookup through `container.get()` from inside a service a form of IoC?**
 Partially. Creation is still controlled by the container, so control over instantiation is inverted, but the class pulls its dependency and therefore depends on the container. That is dependency lookup, the Service Locator style; constructor injection is preferred because it keeps the class container-agnostic and its needs visible.
 
 ## Practice
@@ -310,13 +402,25 @@ You are building the request layer of a hotel-booking system. Write a tiny `Mini
 
 ```java
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
-record Request(String path, String user) {}
-record Response(int status, String body) {}
+final class Request {
+    private final String path, user;
+    Request(String path, String user) { this.path = path; this.user = user; }
+    String path() { return path; }
+    String user() { return user; }
+}
+
+final class Response {
+    private final int status; private final String body;
+    Response(int status, String body) { this.status = status; this.body = body; }
+    int status() { return status; }
+    String body() { return body; }
+}
 
 // ---- Framework: owns the dispatch loop ----
 interface Handler { Response handle(Request req); }
@@ -380,7 +484,7 @@ public class Main {
                 .route("/book", new BookingHandler())
                 .route("/invoice", req -> { throw new IllegalStateException("billing down"); });
 
-        server.serve(List.of(
+        server.serve(Arrays.asList(
                 new Request("/rooms", "guest"),
                 new Request("/book", "guest"),
                 new Request("/book", "priya"),
@@ -423,6 +527,6 @@ public class Main {
   {"q": "Which is NOT a mechanism for Inversion of Control?", "options": ["Template method hooks", "Registered callbacks", "Dependency injection by a container", "Calling a static utility method like Math.max"], "answer": 3, "why": "Calling a library function keeps control in your code; nothing is inverted."},
   {"q": "What does JUnit do that makes it an example of IoC?", "options": ["It discovers and calls your test and lifecycle methods", "It requires you to write a main method", "It compiles your code", "It replaces the JVM"], "answer": 0, "why": "JUnit owns the test loop and invokes your annotated methods."},
   {"q": "A servlet stores the logged-in user in an instance field. What goes wrong?", "options": ["Nothing, each request gets a new servlet", "The container calls the same servlet instance from many threads, so users overwrite each other", "The field is reset by @PostConstruct", "The servlet cannot compile"], "answer": 1, "why": "Under IoC the container owns threading, and by default one servlet instance serves concurrent requests."},
-  {"q": "Which pair is correctly matched?", "options": ["IoC: direction of source dependencies; DIP: who owns the loop", "DI: always requires Spring", "IoC: who drives the control flow; DIP: both layers depend on abstractions", "DIP: a container calls your lifecycle methods"], "answer": 2, "why": "IoC concerns control flow, while DIP concerns where source-code dependencies point."}
+  {"q": "Which pair is correctly matched?", "options": ["IoC: direction of source dependencies; DIP: who owns the loop", "DI: always requires a framework", "IoC: who drives the control flow; DIP: both layers depend on abstractions", "DIP: a container calls your lifecycle methods"], "answer": 2, "why": "IoC concerns control flow, while DIP concerns where source-code dependencies point."}
 ]
 ```

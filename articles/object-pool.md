@@ -264,9 +264,9 @@ Trade-offs: a pool adds failure modes that plain allocation does not have. Leaks
 
 ## Real-world usage
 
-- **JDBC connection pools** such as HikariCP, Apache Commons DBCP and application-server pools. Code calls `dataSource.getConnection()` and `connection.close()`; with a pooled `DataSource`, `close()` returns the connection to the pool instead of closing the socket. Spring Boot uses HikariCP by default when it is on the classpath.
+- **JDBC connection pools** such as HikariCP, Apache Commons DBCP and application-server pools. Code calls `dataSource.getConnection()` and `connection.close()`; with a pooled `DataSource`, `close()` returns the connection to the pool instead of closing the socket.
 - **Thread pools**: `java.util.concurrent.ThreadPoolExecutor` keeps worker threads alive and reuses them for many tasks. See [Thread Pools and Executors](#thread-pools-and-executors).
-- **Virtual threads (Java 21)** are the counter-example: they are cheap to create, and the JDK guidance is to create one per task rather than pool them; use a `Semaphore` if you need to limit concurrency.
+- **`ForkJoinPool.commonPool()`** (Java 8) is a JVM-wide pool of worker threads, sized by default to one less than the number of available processors, that parallel streams and `CompletableFuture.supplyAsync` (without an explicit executor) borrow instead of creating threads per task.
 - **Apache Commons Pool** (`GenericObjectPool`, `GenericKeyedObjectPool`) provides borrow, return, validation and eviction policies; Jedis uses it to pool Redis connections.
 - **HTTP clients**: Apache HttpClient's `PoolingHttpClientConnectionManager` and OkHttp's `ConnectionPool` keep open connections per route for reuse.
 
@@ -314,8 +314,8 @@ The pool itself is often one shared instance per resource, such as one `DataSour
 **Q: Follow-up: a connection sat idle for an hour and a firewall silently dropped it. The next borrower's query fails. How should the pool handle this?**
 Validate before handing out (a cheap check such as JDBC's `Connection.isValid(timeout)`) or validate idle objects periodically and evict dead ones. Also retire connections after a maximum lifetime shorter than any network or database idle timeout, which is what HikariCP's `maxLifetime` setting is for.
 
-**Q: Follow-up: should you pool virtual threads in Java 21?**
-No. Virtual threads are cheap to create and are meant to be one per task; pooling them brings back the overhead and limits of platform-thread pools. If the real goal is to limit concurrent access to a resource, use a `Semaphore` around that resource, or a connection pool for it.
+**Q: Follow-up: should you pool small, short-lived objects such as `StringBuilder`s or request DTOs to reduce garbage collection?**
+No. On a modern JVM, allocating a small object is a pointer bump in a thread-local allocation buffer, and a young-generation collection reclaims dead short-lived objects very cheaply. Pooling them keeps them alive long enough to be promoted to the old generation, adds synchronization on every borrow and return, and risks one caller seeing another's leftover state. If the real goal is to limit concurrent access to a resource, use a `Semaphore` around that resource, or a pool of the expensive resource itself.
 
 **Q: How do you make a pool's release automatic for clients?**
 Return an `AutoCloseable` lease (or a proxy of the resource whose `close()` returns it to the pool) and have clients use try-with-resources. Make `close()` idempotent so double-closing is harmless, and reject use of the lease after it is closed.
@@ -389,24 +389,24 @@ public class Main {
     public static void main(String[] args) throws Exception {
         RendererPool pool = new RendererPool(2);
 
-        try (var a = pool.acquire(50); var b = pool.acquire(50)) {
+        try (RendererPool.Lease a = pool.acquire(50); RendererPool.Lease b = pool.acquire(50)) {
             System.out.println(a.get().render("INV-1"));
             System.out.println(b.get().render("INV-2"));
-            try (var c = pool.acquire(50)) {
+            try (RendererPool.Lease c = pool.acquire(50)) {
                 System.out.println(c.get().render("INV-3"));
             } catch (IllegalStateException e) {
                 System.out.println("Third request: " + e.getMessage());
             }
         }
 
-        try (var lease = pool.acquire(50)) {
+        try (RendererPool.Lease lease = pool.acquire(50)) {
             lease.get().render("INV-4-corrupt");
         } catch (IllegalStateException e) {
             System.out.println("Job failed: " + e.getMessage());
         }
 
-        for (String inv : List.of("INV-5", "INV-6", "INV-7")) {
-            try (var lease = pool.acquire(50)) {
+        for (String inv : Arrays.asList("INV-5", "INV-6", "INV-7")) {
+            try (RendererPool.Lease lease = pool.acquire(50)) {
                 System.out.println(lease.get().render(inv));
             }
         }
@@ -437,7 +437,7 @@ Renderers ever created: 2
 | Must decide | Max size, creation policy, exhaustion policy, validation, reset |
 | Main risks | Leaks, dirty state, stale objects, wrong size |
 | Real uses | HikariCP and other JDBC pools, `ThreadPoolExecutor`, Commons Pool |
-| Do not pool | Cheap, short-lived plain objects, or virtual threads |
+| Do not pool | Cheap, short-lived plain objects such as `StringBuilder`s or DTOs |
 | vs Flyweight | Pool lends mutable objects exclusively; Flyweight shares immutable ones |
 
 ## Quiz

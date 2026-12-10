@@ -108,8 +108,24 @@ The store claims keys atomically, remembers the request fingerprint and final re
 ```java
 import java.util.*;
 
-record PayRequest(String card, long paise) {}
-record PayResponse(int status, String body) {}
+final class PayRequest {                     // immutable value: equality by fields
+    private final String card; private final long paise;
+    PayRequest(String card, long paise) { this.card = card; this.paise = paise; }
+    String card() { return card; }
+    long paise() { return paise; }
+    @Override public boolean equals(Object o) {
+        if (!(o instanceof PayRequest)) return false;
+        PayRequest other = (PayRequest) o;
+        return paise == other.paise && card.equals(other.card);
+    }
+    @Override public int hashCode() { return Objects.hash(card, paise); }
+}
+
+final class PayResponse {
+    private final int status; private final String body;
+    PayResponse(int status, String body) { this.status = status; this.body = body; }
+    @Override public String toString() { return "PayResponse[status=" + status + ", body=" + body + "]"; }
+}
 
 class ChargeNotAttemptedException extends RuntimeException {
     ChargeNotAttemptedException(String m) { super(m); }
@@ -314,7 +330,15 @@ A wallet service consumes `TopUpEvent(eventId, userId, amount)` messages from a 
 ```java
 import java.util.*;
 
-record TopUpEvent(String eventId, String userId, long amount) {}
+final class TopUpEvent {
+    private final String eventId, userId; private final long amount;
+    TopUpEvent(String eventId, String userId, long amount) {
+        this.eventId = eventId; this.userId = userId; this.amount = amount;
+    }
+    String eventId() { return eventId; }
+    String userId() { return userId; }
+    long amount() { return amount; }
+}
 
 class Wallet {
     private final Map<String, Long> balances = new HashMap<>();
@@ -365,7 +389,7 @@ public class Main {
         broker.publish(new TopUpEvent("evt-2", "riya", 200));
         broker.publish(new TopUpEvent("evt-3", "arun", 100));
 
-        new TopUpConsumer(wallet, Set.of("evt-2")).drain(broker);
+        new TopUpConsumer(wallet, Collections.singleton("evt-2")).drain(broker);
         System.out.println("riya balance = " + wallet.balance("riya") + " (expected 700)");
         System.out.println("arun balance = " + wallet.balance("arun"));
     }

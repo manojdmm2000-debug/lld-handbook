@@ -43,7 +43,7 @@ This is the "Hollywood principle" in miniature: "don't call us, we'll call you".
 
 - **Classic inheritance form:** abstract base class, `final` template, `protected` steps. This is what the GoF describe and what the code below uses.
 - **Hooks as "pre/post" callbacks:** empty methods like `beforeImport()` and `afterImport()` that subclasses may fill. Many frameworks expose lifecycle hooks this way.
-- **Callback (functional) form:** the template is a concrete method that takes the varying step as a lambda or interface, for example `importLines(lines, parser)`. Spring's `JdbcTemplate` works like this: it owns connection handling, statement execution and exception translation, and you pass a `RowMapper`. This keeps the fixed-skeleton benefit while replacing inheritance with composition, so it sits between Template Method and [Strategy](#strategy).
+- **Callback (functional) form:** the template is a concrete method that takes the varying step as a lambda or interface, for example `importLines(lines, parser)`. A hand-written JDBC helper works like this: its `query(sql, rowMapper)` method owns getting the `Connection`, executing the `PreparedStatement`, closing resources and translating `SQLException`, and you pass a `RowMapper` lambda that turns one `ResultSet` row into an object. This keeps the fixed-skeleton benefit while replacing inheritance with composition, so it sits between Template Method and [Strategy](#strategy).
 - **Default-method form:** a Java interface can have a `default` method that calls abstract interface methods. That is a template method without a base class, though it cannot be `final` and cannot hold state.
 
 > **Watch out:** Never call overridable steps from the base class constructor. The base constructor runs before the subclass's field initializers, so an overridden `maxLength()` that reads a subclass field sees `0` or `null`. Call the template from a normal method after construction.
@@ -59,6 +59,7 @@ This is the "Hollywood principle" in miniature: "don't call us, we'll call you".
 ### Before: the same flow copied per format
 
 ```java
+import java.util.Arrays;
 import java.util.List;
 
 class CsvStockImporter {
@@ -91,8 +92,8 @@ class FixedWidthStockImporter {
 
 public class Main {
     public static void main(String[] args) {
-        new CsvStockImporter().importLines(List.of("sku,qty", "PEN-01, 40", "INK-07, -3"));
-        new FixedWidthStockImporter().importLines(List.of("PAD-22     15", "CLIP-9      0"));
+        new CsvStockImporter().importLines(Arrays.asList("sku,qty", "PEN-01, 40", "INK-07, -3"));
+        new FixedWidthStockImporter().importLines(Arrays.asList("PAD-22     15", "CLIP-9      0"));
     }
 }
 ```
@@ -110,9 +111,16 @@ The two classes duplicate the loop, counting, validation, saving, and summary. E
 ### After: one skeleton, small overrides
 
 ```java
+import java.util.Arrays;
 import java.util.List;
 
-record StockRow(String sku, int qty) {}
+final class StockRow {
+    private final String sku;
+    private final int qty;
+    StockRow(String sku, int qty) { this.sku = sku; this.qty = qty; }
+    String sku() { return sku; }
+    int qty() { return qty; }
+}
 
 abstract class StockImporter {
     // The template method: fixed skeleton, final so subclasses cannot reorder it
@@ -160,9 +168,9 @@ class WarehouseFeedImporter extends FixedWidthStockImporter {
 
 public class Main {
     public static void main(String[] args) {
-        new CsvStockImporter().importLines(List.of("sku,qty", "PEN-01, 40", "INK-07, -3", "broken"));
-        new FixedWidthStockImporter().importLines(List.of("PAD-22     15", "CLIP-9      0"));
-        new WarehouseFeedImporter().importLines(List.of("PAD-22     15", "CLIP-9      0"));
+        new CsvStockImporter().importLines(Arrays.asList("sku,qty", "PEN-01, 40", "INK-07, -3", "broken"));
+        new FixedWidthStockImporter().importLines(Arrays.asList("PAD-22     15", "CLIP-9      0"));
+        new WarehouseFeedImporter().importLines(Arrays.asList("PAD-22     15", "CLIP-9      0"));
     }
 }
 ```
@@ -232,10 +240,9 @@ Concrete trade-off: it uses inheritance, so subclasses are tightly coupled to th
 
 - **`java.io.InputStream`:** subclasses implement the abstract `read()` for one byte, and the base class's `read(byte[], int, int)` is built on top of it (subclasses usually override it too for speed).
 - **`java.util.AbstractList`:** implement `get(int)` and `size()`, and you inherit working `iterator()`, `indexOf()`, `contains()`, `equals()` and `hashCode()`.
-- **`jakarta.servlet.http.HttpServlet`:** `service()` inspects the HTTP method and dispatches to `doGet()`, `doPost()` and so on, which you override.
+- **`javax.swing.JComponent.paint()`:** a fixed painting sequence that calls `paintComponent()`, then `paintBorder()`, then `paintChildren()`; custom components override `paintComponent()` and leave the order alone.
 - **`java.util.concurrent.locks.AbstractQueuedSynchronizer`:** implements queuing and blocking, while you override `tryAcquire()` and `tryRelease()` (or the shared variants) to define what "acquire" means. `ReentrantLock` and `Semaphore` are built this way.
-- **Spring `AbstractApplicationContext.refresh()`:** a fixed startup sequence that calls overridable steps such as `postProcessBeanFactory()` and `onRefresh()`.
-- **Spring `JdbcTemplate`:** the callback variant; it fixes connection and exception handling and calls your `RowMapper` for each row.
+- **`java.util.concurrent.ThreadPoolExecutor`:** each worker runs a task through a fixed sequence and calls the empty hook methods `beforeExecute()` and `afterExecute()` around it (plus `terminated()` at shutdown), so a subclass can add timing or logging without touching the run loop.
 
 ## In an LLD interview
 
@@ -280,7 +287,7 @@ When the variation must be chosen at runtime, when there are several independent
 The base class calls the subclass's methods at the right time, so control flows from the general code to the specific code. Frameworks apply the same principle at a larger scale, calling your controllers, tests, or jobs at points of their lifecycle.
 
 **Q: Can you implement Template Method without inheritance?**
-Yes, with the callback form: the template is a concrete method that takes the varying steps as functional interfaces. Spring's `JdbcTemplate` with a `RowMapper` is the standard example. You keep the fixed skeleton and gain runtime flexibility, at the cost of the steps no longer having access to protected state.
+Yes, with the callback form: the template is a concrete method that takes the varying steps as functional interfaces. A JDBC helper whose `query(sql, rowMapper)` method owns connection handling and takes a `RowMapper` lambda per row is the standard example. You keep the fixed skeleton and gain runtime flexibility, at the cost of the steps no longer having access to protected state.
 
 **Q: Follow-up: a subclass overrides `maxLength()` to return a field set in its constructor, but the base constructor calls `send()`. What happens?**
 The base constructor runs before the subclass's fields are assigned, so `maxLength()` returns `0` and the code may throw or truncate everything. This is why overridable methods must not be called during construction. Move the call out of the constructor.
@@ -312,7 +319,7 @@ abstract class NotificationSender {
 
     // Template method: validate -> format -> trim -> deliver -> audit
     public final boolean send(String userId, String message) {
-        if (userId == null || userId.isBlank()) {
+        if (userId == null || userId.trim().isEmpty()) {
             auditLog.add(channel() + " REJECTED: no recipient");
             return false;
         }
@@ -390,7 +397,7 @@ audit:
 | Visibility | Steps `protected`, template `public` |
 | Constructor | Never call overridable steps from it |
 | JDK | `AbstractList`, `InputStream`, `AbstractQueuedSynchronizer` |
-| Callback form | `JdbcTemplate` with `RowMapper` |
+| Callback form | JDBC helper `query(sql, rowMapper)` with a lambda per row |
 | Vs Strategy | Parts via inheritance vs whole via composition |
 
 ## Quiz

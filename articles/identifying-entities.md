@@ -60,10 +60,10 @@ Some entities are verbs in disguise. "A member *borrows* a copy" hides a **Loan*
 ### Entity, value object, or service
 
 - **Entity:** identified by an ID; two members both named "Priya" are different people, and a member who changes their name is the same person. Equality by ID.
-- **Value object:** identified by its content; two `Isbn("978-0062316097")` objects are interchangeable. Make it immutable; Java records (standard since Java 16) generate value-based `equals`, `hashCode` and `toString` for you.
+- **Value object:** identified by its content; two `Isbn("978-0062316097")` objects are interchangeable. Make it immutable: in Java 8 that is a `final` class with `private final` fields, no setters, and `equals`, `hashCode` and `toString` based on its fields (IDEs generate them; newer Java versions can generate them with records).
 - **Service:** behaviour that needs several entities, such as "find a free copy and create a loan". Rules about one entity's own state stay on that entity (`Member.canBorrow()`), or you drift into an [anemic domain model](#anemic-vs-rich-domain-model).
 
-> **Watch out:** A Java record always has value equality. That is perfect for `Isbn`, but if you make an entity such as `Loan` a record to save typing, two loans with identical fields compare equal. Either give it an explicit id field, or say aloud that you are taking that shortcut.
+> **Watch out:** Field-based `equals` is perfect for `Isbn`, but if you let the IDE generate the same field-based `equals` for an entity such as `Loan`, two loans with identical fields compare equal and one can silently replace the other in a `Set` or `Map`. Leave entities with the default identity equality, or compare by an explicit id field, and say aloud which you chose.
 
 ### How much to extract
 
@@ -118,11 +118,27 @@ Jon is refused although a copy is on the shelf. The second `add` silently overwr
 ```java
 import java.util.*;
 
-// Value object: identified by its value, immutable
-record Isbn(String value) {}
+// Value object: immutable, equal when the value is equal (safe as a map key)
+final class Isbn {
+    private final String value;
+    Isbn(String value) { this.value = Objects.requireNonNull(value); }
+    String value() { return value; }
+    @Override public boolean equals(Object o) { return o instanceof Isbn && ((Isbn) o).value.equals(value); }
+    @Override public int hashCode() { return value.hashCode(); }
+    @Override public String toString() { return value; }
+}
 
-// Catalogue title; its natural identity is the ISBN
-record Book(Isbn isbn, String title, String author) {}
+// Catalogue title, immutable; its natural identity is the ISBN
+final class Book {
+    private final Isbn isbn;
+    private final String title, author;
+    Book(Isbn isbn, String title, String author) { this.isbn = isbn; this.title = title; this.author = author; }
+    Isbn isbn() { return isbn; }
+    String title() { return title; }
+    String author() { return author; }
+    @Override public boolean equals(Object o) { return o instanceof Book && ((Book) o).isbn.equals(isbn); }
+    @Override public int hashCode() { return isbn.hashCode(); }
+}
 
 enum CopyStatus { AVAILABLE, ON_LOAN }
 
@@ -148,12 +164,21 @@ class Member {
     String name() { return name; }
     boolean canBorrow() { return loans.size() < MAX_LOANS; }
     void addLoan(Loan loan) { loans.add(loan); }
-    @Override public boolean equals(Object o) { return o instanceof Member m && m.id.equals(id); }
+    @Override public boolean equals(Object o) { return o instanceof Member && ((Member) o).id.equals(id); }
     @Override public int hashCode() { return id.hashCode(); }
 }
 
-// Entity hidden in the verb "borrow": who took which copy, and until when
-record Loan(BookCopy copy, Member member, int dueDay) {}
+// Entity hidden in the verb "borrow": who took which copy, and until when.
+// No equals override: two loans are different objects even if their fields match.
+final class Loan {
+    private final BookCopy copy;
+    private final Member member;
+    private final int dueDay;
+    Loan(BookCopy copy, Member member, int dueDay) { this.copy = copy; this.member = member; this.dueDay = dueDay; }
+    BookCopy copy() { return copy; }
+    Member member() { return member; }
+    int dueDay() { return dueDay; }
+}
 
 // Service: coordinates several entities, owns no business rule of its own
 class LoanService {
@@ -162,7 +187,7 @@ class LoanService {
 
     Optional<Loan> lend(Isbn isbn, Member member, int today) {
         if (!member.canBorrow()) return Optional.empty();
-        Optional<BookCopy> free = shelf.getOrDefault(isbn, List.of()).stream()
+        Optional<BookCopy> free = shelf.getOrDefault(isbn, Collections.<BookCopy>emptyList()).stream()
             .filter(BookCopy::isAvailable).findFirst();
         return free.map(copy -> {
             copy.markOnLoan();
@@ -184,7 +209,7 @@ public class Main {
         Isbn key = new Isbn("978-0062316097");         // a fresh value object still matches
         System.out.println("Same ISBN value? " + key.equals(sapiens.isbn()));
         System.out.println("Same member after rename? " + priya.equals(new Member("M1", "Priya S.")));
-        for (Member m : List.of(priya, jon, priya))
+        for (Member m : Arrays.asList(priya, jon, priya))
             System.out.println(m.name() + " -> " + loans.lend(key, m, 1)
                 .map(l -> l.copy().barcode() + " due day " + l.dueDay()).orElse("none available"));
     }
@@ -199,20 +224,20 @@ Jon -> C-002 due day 15
 Priya -> none available
 ```
 
-Four things to notice. First, the `Isbn` built separately in `main` equals the one inside the book, because records implement value equality; that is what makes it a safe map key. Second, `Member` overrides `equals` by id, so the same member with a changed name is still the same entity. Third, splitting `Book` from `BookCopy` lets two members hold two copies of one title; Priya's second request fails only because both copies are out. Fourth, `title`, `author` and `barcode` stayed as fields, `CopyStatus` became an enum rather than a boolean so `RESERVED` or `LOST` can be added later, and `Librarian` did not become a class because in this scope it has no state or rules.
+Four things to notice. First, the `Isbn` built separately in `main` equals the one inside the book, because `Isbn` overrides `equals` and `hashCode` to compare the value; that is what makes it a safe map key. Second, `Member` overrides `equals` by id, so the same member with a changed name is still the same entity. Third, splitting `Book` from `BookCopy` lets two members hold two copies of one title; Priya's second request fails only because both copies are out. Fourth, `title`, `author` and `barcode` stayed as fields, `CopyStatus` became an enum rather than a boolean so `RESERVED` or `LOST` can be added later, and `Librarian` did not become a class because in this scope it has no state or rules.
 
-Two shortcuts worth saying aloud: `Book` is a record, which is acceptable because the ISBN is its natural identity; and `Loan` is a record without an id, which a real system would add so that two loans of the same copy on the same day stay distinct.
+Two choices worth saying aloud: `Book` is immutable and compares by ISBN only, which is acceptable because the ISBN is its natural identity; and `Loan` keeps Java's default identity equality instead of a generated field-based `equals`, so two loans of the same copy on the same day stay distinct objects. A real system would also give each loan an id so it can be stored and looked up.
 
 ## Diagram
 
 ```mermaid
 classDiagram
     class Isbn {
-        <<record>>
+        <<value object>>
         +String value
     }
     class Book {
-        <<record>>
+        <<value object>>
         +Isbn isbn
         +String title
         +String author
@@ -235,7 +260,7 @@ classDiagram
         +addLoan(Loan loan)
     }
     class Loan {
-        <<record>>
+        <<entity>>
         +BookCopy copy
         +Member member
         +int dueDay
@@ -254,11 +279,11 @@ classDiagram
     LoanService ..> Member
 ```
 
-The diagram shows the catalogue/item split between `Book` and `BookCopy`, the `Loan` entity that came from the verb "borrow", and which types are records (value equality) versus classes with identity.
+The diagram shows the catalogue/item split between `Book` and `BookCopy`, the `Loan` entity that came from the verb "borrow", and which types are value objects (equality by value) versus entities with identity.
 
 ## When to use it and when not to
 
-| Make it a class or record when | Keep it as a field or skip it when |
+| Make it a class when | Keep it as a field or skip it when |
 |---|---|
 | It has identity and state that changes over time | It is a simple attribute like a name or a count |
 | It enforces rules (limits, validation, invariants) | It is an actor outside the system with no stored state |
@@ -270,8 +295,8 @@ Trade-off: too few types produce god objects, boolean flags and primitives valid
 
 ## Real-world usage
 
-- **Jakarta Persistence (JPA):** `@Entity` with an `@Id` marks entities, while `@Embeddable` types embedded with `@Embedded` model value objects such as an address, stored in the owner's table.
-- **Java records** (JEP 395, Java 16) are the idiomatic way to write small immutable value types, with component-based `equals` and `hashCode`.
+- **JDBC row mapping by hand:** a plain-Java repository maps a table with a primary key (`member_id`) to an entity class, while columns such as `street` and `city` in the same row are read into an immutable `Address` value object; the database key becomes the entity's `equals`.
+- **`java.util.Objects.equals` and `Objects.hash`** (since Java 7) are the JDK helpers for writing value-based `equals` and `hashCode` by hand, null-safe and in one line each, which is how Java 8 code builds value objects such as `Isbn` or `Money`.
 - **JDK value types:** `java.time.LocalDate` is documented as a value-based class, and `java.math.BigDecimal` and `java.util.UUID` are immutable values; you compare them with `equals`, never `==`.
 - **Domain-Driven Design** (Eric Evans, 2003) named the Entity, Value Object, Service and Aggregate categories used in the filter table.
 - **Hibernate's documentation** discusses how to implement `equals` and `hashCode` for entities, because identity-based equality interacts with generated ids and collections.
@@ -282,7 +307,7 @@ Trade-off: too few types produce god objects, boolean flags and primitives valid
 - **Parking lot:** `ParkingSpot` is an entity; `Vehicle` may be a value if you only need plate and size; `Ticket` is the event entity hidden in "parks".
 - **Splitwise:** `Expense` is the event entity; `Money` is a value object (use `BigDecimal` or long minor units, never `double`); a user's balance is derived, not stored as a separate entity.
 
-**What to say:** "I'll extract nouns from the requirements and sort them. Member, copy and loan have identity, so they are entities. ISBN is a value object, so I'll make it a record. Title and author are just fields. The word 'book' hides two concepts, the catalogue title and the physical copy, and only the copy can be on loan. 'Borrow' carries a due date, so it becomes a `Loan` entity."
+**What to say:** "I'll extract nouns from the requirements and sort them. Member, copy and loan have identity, so they are entities. ISBN is a value object, so I'll make it an immutable class with value-based equals. Title and author are just fields. The word 'book' hides two concepts, the catalogue title and the physical copy, and only the copy can be on loan. 'Borrow' carries a due date, so it becomes a `Loan` entity."
 
 **Red flags interviewers notice:**
 
@@ -295,7 +320,7 @@ Trade-off: too few types produce god objects, boolean flags and primitives valid
 
 - **Merging two concepts behind one noun.** Fix: ask "many of these per one of those, each with state?" and split catalogue from item.
 - **Classes for actors with no state.** Fix: model them as callers or roles until the scope gives them rules.
-- **Mutable value objects**, so that changing one `Money` silently changes another order's total. Fix: make them immutable records.
+- **Mutable value objects**, so that changing one `Money` silently changes another order's total. Fix: make them immutable (final fields, no setters, operations return new objects).
 - **Missing the entity behind a verb**, such as a list of books on `Member` instead of a `Loan` with a due date. Fix: if a relationship carries data, make it a type.
 - **Every rule in a service.** Fix: keep single-entity rules like `canBorrow()` on the entity.
 - **Class hierarchies for fixed options** with no differing behaviour, such as `GoldMember` and `SilverMember`. Fix: an enum, possibly with fields.
@@ -339,7 +364,7 @@ Identify the entities for a small hotel booking system and code the core. Requir
 <details>
 <summary>Show solution</summary>
 
-`RoomType` is an enum carrying the rate. `DateRange` is a value object that validates itself and owns `overlaps` and `nights`. `Room` and `Reservation` are entities (records here for brevity; the room number and reservation id are their identities). `BookingService` coordinates them. The half-open overlap test (`checkIn < other.checkOut && other.checkIn < checkOut`) is what lets Lina check out on day 12 as Arjun checks in.
+`RoomType` is an enum carrying the rate. `DateRange` is a value object that validates itself and owns `overlaps` and `nights`. `Room` and `Reservation` are entities: `Room` compares by its number, and `Reservation` carries an id and keeps default identity equality. `BookingService` coordinates them. The half-open overlap test (`checkIn < other.checkOut && other.checkIn < checkOut`) is what lets Lina check out on day 12 as Arjun checks in.
 
 ```java
 import java.util.*;
@@ -349,19 +374,46 @@ enum RoomType { SINGLE(3000), DOUBLE(4500), SUITE(9000);
     final int nightlyRate; RoomType(int rate) { this.nightlyRate = rate; } }
 
 // Value object: immutable, compared by value, owns its own rules
-record DateRange(int checkIn, int checkOut) {
-    DateRange {
+final class DateRange {
+    private final int checkIn, checkOut;
+    DateRange(int checkIn, int checkOut) {
         if (checkOut <= checkIn) throw new IllegalArgumentException("checkOut must be after checkIn");
+        this.checkIn = checkIn; this.checkOut = checkOut;
     }
     int nights() { return checkOut - checkIn; }
     boolean overlaps(DateRange other) { return checkIn < other.checkOut && other.checkIn < checkOut; }
+    @Override public boolean equals(Object o) {
+        if (!(o instanceof DateRange)) return false;
+        DateRange d = (DateRange) o;
+        return d.checkIn == checkIn && d.checkOut == checkOut;
+    }
+    @Override public int hashCode() { return 31 * checkIn + checkOut; }
+    @Override public String toString() { return "days " + checkIn + "-" + checkOut; }
 }
 
 // Entity: a physical room, identified by its number
-record Room(String number, RoomType type) {}
+final class Room {
+    private final String number;
+    private final RoomType type;
+    Room(String number, RoomType type) { this.number = number; this.type = type; }
+    String number() { return number; }
+    RoomType type() { return type; }
+    @Override public boolean equals(Object o) { return o instanceof Room && ((Room) o).number.equals(number); }
+    @Override public int hashCode() { return number.hashCode(); }
+}
 
-// Entity hidden in the verb "book"
-record Reservation(int id, String guest, Room room, DateRange stay) {
+// Entity hidden in the verb "book"; its id is its identity
+final class Reservation {
+    private final int id;
+    private final String guest;
+    private final Room room;
+    private final DateRange stay;
+    Reservation(int id, String guest, Room room, DateRange stay) {
+        this.id = id; this.guest = guest; this.room = room; this.stay = stay;
+    }
+    int id() { return id; }
+    Room room() { return room; }
+    DateRange stay() { return stay; }
     int total() { return stay.nights() * room.type().nightlyRate; }
 }
 
@@ -390,7 +442,7 @@ class BookingService {
 
 public class Main {
     public static void main(String[] args) {
-        BookingService hotel = new BookingService(List.of(
+        BookingService hotel = new BookingService(Arrays.asList(
             new Room("101", RoomType.DOUBLE), new Room("102", RoomType.DOUBLE),
             new Room("201", RoomType.SUITE)));
         String[][] requests = { {"Meera", "DOUBLE", "10", "13"}, {"Arjun", "DOUBLE", "12", "14"},
@@ -424,7 +476,7 @@ Rejected: checkOut must be after checkIn
 |---|---|
 | Start | Nouns from clarified requirements; scan verbs for events |
 | Entity | Identity plus changing state; equality by id |
-| Value object | Defined by value, immutable; records fit well |
+| Value object | Defined by value, immutable; final class with value-based `equals`/`hashCode` |
 | Enum | Small closed set; prefer over a boolean that may grow |
 | Service | Coordinates several entities; single-entity rules stay on the entity |
 | Hidden splits | Book vs copy, movie vs show, room type vs room |
@@ -438,7 +490,7 @@ Rejected: checkOut must be after checkIn
   {"q": "A library owns three copies of the same title. What is the best modelling choice?", "options": ["One Book class with a count field and a borrowed flag", "A Book type for the title and a BookCopy entity for each physical copy", "Three subclasses of Book", "A static list of titles in LoanService"], "answer": 1, "why": "Each copy has its own state, so it needs its own entity separate from the catalogue title."},
   {"q": "Which of these is best modelled as a value object?", "options": ["Member", "Loan", "BookCopy", "Isbn"], "answer": 3, "why": "An ISBN is defined entirely by its value and never changes."},
   {"q": "The requirement says a member borrows a copy and must return it within 14 days. What does 'borrows' suggest?", "options": ["A Loan entity holding the copy, member and due date", "A borrow() method on Book only", "A Borrower subclass of Member", "Nothing; it is just a verb"], "answer": 0, "why": "The relationship carries data and a lifecycle, so it becomes its own entity."},
-  {"q": "You write `record Loan(BookCopy copy, Member member, int dueDay)`. What is the hidden risk?", "options": ["Records cannot hold references", "Records are mutable", "Two distinct loans with identical fields compare equal", "Records cannot be stored in a List"], "answer": 2, "why": "Records always use value equality, so an entity modelled as a record needs an id to stay distinct."},
+  {"q": "You let the IDE generate equals and hashCode for Loan from its copy, member and dueDay fields. What is the hidden risk?", "options": ["Final classes cannot hold references", "The class becomes mutable", "Two distinct loans with identical fields compare equal", "Loans can no longer be stored in a List"], "answer": 2, "why": "Field-based equality is value equality, so an entity modelled that way needs an id, or the default identity equality, to stay distinct."},
   {"q": "A copy can be available or on loan, and the librarian mentions lost copies may come later. What should model the status?", "options": ["A boolean onLoan", "An enum CopyStatus", "A String status", "Subclasses AvailableCopy and OnLoanCopy"], "answer": 1, "why": "An enum is a closed set that grows by one constant, unlike a boolean, and is type-safe, unlike a string."}
 ]
 ```

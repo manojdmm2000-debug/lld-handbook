@@ -396,10 +396,12 @@ public class Main {
         List<Thread> threads = new ArrayList<>();
         for (int t = 0; t < 12; t++) {
             String client = clients.get(t % 3);
-            threads.add(Thread.ofPlatform().start(() -> {
+            Thread th = new Thread(() -> {
                 for (int i = 0; i < 100; i++)
                     if (registry.allow(client)) allowed.computeIfAbsent(client, k -> new LongAdder()).increment();
-            }));
+            });
+            th.start();
+            threads.add(th);
         }
         for (Thread t : threads) t.join(5_000);
         Map<String, Long> result = new TreeMap<>();
@@ -410,7 +412,7 @@ public class Main {
     public static void main(String[] args) throws InterruptedException {
         ManualClock clock = new ManualClock();
         RateLimiterRegistry registry = new RateLimiterRegistry(clock);
-        List<String> clients = List.of("partner-a", "partner-b", "mobile-app");
+        List<String> clients = Arrays.asList("partner-a", "partner-b", "mobile-app");
 
         System.out.println("t=0s, 400 attempts per client: " + storm(registry, clients));
         clock.advance(1_000);

@@ -108,10 +108,23 @@ Two relationship mistakes, two visible bugs. The balances of an equal three-way 
 
 ```java
 import java.util.*;
+import java.util.stream.Collectors;
 
-record User(String name) {}                              // shared, lives outside any group
+final class User {                                       // shared, lives outside any group
+    private final String name;
+    User(String name) { this.name = name; }
+    String name() { return name; }
+    @Override public boolean equals(Object o) { return o instanceof User && ((User) o).name.equals(name); }
+    @Override public int hashCode() { return name.hashCode(); }
+}
 
-record Share(User user, long amount) {}                  // part of one expense
+final class Share {                                      // immutable part of one expense
+    private final User user;
+    private final long amount;
+    Share(User user, long amount) { this.user = user; this.amount = amount; }
+    User user() { return user; }
+    long amount() { return amount; }
+}
 
 interface SplitRule { List<Share> split(long total, List<User> people); }
 
@@ -131,7 +144,7 @@ class ExactSplit implements SplitRule {
     public List<Share> split(long total, List<User> people) {
         long sum = people.stream().mapToLong(u -> amounts.getOrDefault(u, 0L)).sum();
         if (sum != total) throw new IllegalArgumentException("exact shares sum to " + sum + ", not " + total);
-        return people.stream().map(u -> new Share(u, amounts.getOrDefault(u, 0L))).toList();
+        return people.stream().map(u -> new Share(u, amounts.getOrDefault(u, 0L))).collect(Collectors.toList());
     }
 }
 
@@ -141,7 +154,7 @@ class Expense {                                          // composed by Group, c
     private final long amount;                           // minor units (paise)
     private final List<Share> shares;
     Expense(String note, User paidBy, long amount, List<Share> shares) {
-        this.note = note; this.paidBy = paidBy; this.amount = amount; this.shares = List.copyOf(shares);
+        this.note = note; this.paidBy = paidBy; this.amount = amount; this.shares = Collections.unmodifiableList(new ArrayList<>(shares));
     }
     User paidBy() { return paidBy; }
     long amount() { return amount; }
@@ -179,17 +192,24 @@ class BalanceSheet {                                     // dependency: reads a 
 public class Main {
     public static void main(String[] args) {
         User anu = new User("Anu"), bala = new User("Bala"), chen = new User("Chen");
-        List<User> all = List.of(anu, bala, chen);
+        List<User> all = Arrays.asList(anu, bala, chen);
         Group flat = new Group("Flat 4B", all);
         flat.addExpense("Groceries", anu, 10000, all, new EqualSplit());
         flat.addExpense("Internet", bala, 60000, all,
-            new ExactSplit(Map.of(anu, 10000L, bala, 20000L, chen, 30000L)));
+            new ExactSplit(amounts(anu, 10000L, bala, 20000L, chen, 30000L)));
         Map<User, Long> net = BalanceSheet.net(flat);
         net.forEach((u, v) -> System.out.printf("%s %s %.2f%n", u.name(), v >= 0 ? "gets back" : "owes", Math.abs(v) / 100.0));
         System.out.println("Sum of balances: " + net.values().stream().mapToLong(Long::longValue).sum());
         try {
-            flat.addExpense("Cab", chen, 5000, all, new ExactSplit(Map.of(anu, 2000L, chen, 2000L)));
+            flat.addExpense("Cab", chen, 5000, all, new ExactSplit(amounts(anu, 2000L, chen, 2000L)));
         } catch (IllegalArgumentException e) { System.out.println("Rejected: " + e.getMessage()); }
+    }
+
+    // Small helper: builds a map from alternating user, amount arguments.
+    static Map<User, Long> amounts(Object... userThenAmount) {
+        Map<User, Long> m = new HashMap<>();
+        for (int i = 0; i < userThenAmount.length; i += 2) m.put((User) userThenAmount[i], (Long) userThenAmount[i + 1]);
+        return m;
     }
 }
 ```
@@ -204,7 +224,7 @@ Rejected: exact shares sum to 4000, not 5000
 
 Check the numbers. Groceries cost 100.00 (10000 paise); three-way equal shares are 3334, 3333 and 3333, so the remainder paisa is assigned explicitly rather than lost. Anu paid 100.00 and owes 33.34 of it plus 100.00 of internet, so she owes 33.34 net. Bala paid 600.00 and owes 33.33 plus 200.00, so she gets back 366.67. The balances sum to exactly zero, which is the invariant to assert in tests.
 
-Each relationship in the table is visible in the code. `Group` aggregates the user list passed in, but composes `Expense` by creating it inside `addExpense`, which also checks membership. `Expense` composes its shares with `List.copyOf`. The `SplitRule` is a parameter, a dependency. `BalanceSheet` takes the group as an argument and keeps nothing. There is no reverse link from `User` to anything, so there is nothing to forget to update.
+Each relationship in the table is visible in the code. `Group` aggregates the user list passed in, but composes `Expense` by creating it inside `addExpense`, which also checks membership. `Expense` composes its shares by keeping its own unmodifiable copy (`Collections.unmodifiableList(new ArrayList<>(shares))`). The `SplitRule` is a parameter, a dependency. `BalanceSheet` takes the group as an argument and keeps nothing. There is no reverse link from `User` to anything, so there is nothing to forget to update.
 
 > **Interview tip:** When you present this, read the diagram aloud using the relationship words: "Group aggregates users, composes expenses; expense composes shares and is associated with its payer." Interviewers listen for whether you use the terms precisely.
 
@@ -213,11 +233,11 @@ Each relationship in the table is visible in the code. `Group` aggregates the us
 ```mermaid
 classDiagram
     class User {
-        <<record>>
+        <<value object>>
         +String name
     }
     class Share {
-        <<record>>
+        <<value object>>
         +User user
         +long amount
     }
@@ -270,10 +290,10 @@ Trade-off: strong relationships make ownership and lifetimes explicit and simpli
 
 ## Real-world usage
 
-- **Jakarta Persistence (JPA):** `@OneToMany(mappedBy = ..., cascade = CascadeType.ALL, orphanRemoval = true)` is how composition is usually expressed; `mappedBy` marks the inverse side of a bidirectional association, which the application must keep in sync itself.
+- **Plain JDBC repositories:** composition shows up as "save and delete the parts with the whole in one transaction": a repository calls `connection.setAutoCommit(false)`, writes the expense row and its share rows, then `commit()`, and deletes them together the same way. Associations are just foreign-key columns read back into references.
 - **Hibernate's documentation** recommends add/remove helper methods on the owning side for bidirectional associations, precisely because forgetting one side is so common.
 - **SQL foreign keys:** `ON DELETE CASCADE` encodes composition, while `ON DELETE RESTRICT` or `SET NULL` encodes association or aggregation.
-- **Defensive copies:** `List.copyOf` (Java 10) returns an unmodifiable copy, and `Collections.unmodifiableList` returns a read-only view, the two usual ways to stop a composed collection escaping.
+- **Defensive copies:** `Collections.unmodifiableList(new ArrayList<>(list))` returns an unmodifiable copy, while `Collections.unmodifiableList(list)` alone returns a read-only view that still reflects later changes to the original; these are the two usual Java 8 ways to stop a composed collection escaping.
 - **The lapsed listener problem:** observers registered with a long-lived subject (for example Swing listeners) stay reachable until removed, a memory leak caused by an unnoticed back-reference; `java.util.WeakHashMap` is one tool for references that must not keep objects alive.
 
 ## In an LLD interview
@@ -313,7 +333,7 @@ Each extra direction must be kept consistent, which is more code and more chance
 When the subtype is a true, permanent kind of the parent and can be used anywhere the parent is expected without surprises. Roles or tiers that change at runtime fail the "permanent" test and are better as composition. For interchangeable algorithms, an interface with implementations is usually cleaner than an abstract base class.
 
 **Q: How do relationships affect deletion?**
-Composition implies cascading deletion: delete a group and its expenses go too. Aggregation and association do not: deleting a group must not delete users. The same choice shows up as cascade settings in JPA and `ON DELETE` rules in SQL.
+Composition implies cascading deletion: delete a group and its expenses go too. Aggregation and association do not: deleting a group must not delete users. The same choice shows up as `ON DELETE CASCADE` versus `RESTRICT` rules in SQL, and as which child rows a hand-written JDBC repository deletes in the same transaction.
 
 **Q: How does multiplicity show up in code?**
 `1` is a non-null final field set in the constructor; `0..1` is a nullable or `Optional` field with state checks; `*` is a collection; `1..*` is a collection validated as non-empty. Writing the numbers first tells you which checks the constructor needs.
@@ -373,8 +393,17 @@ classDiagram
 ```java
 import java.util.*;
 
-record Customer(String name) {}
-record DeliveryAgent(String name) {}
+final class Customer {
+    private final String name;
+    Customer(String name) { this.name = name; }
+    String name() { return name; }
+}
+
+final class DeliveryAgent {
+    private final String name;
+    DeliveryAgent(String name) { this.name = name; }
+    String name() { return name; }
+}
 
 class MenuItem {                                   // composed by Restaurant
     private final String name; private long price;
@@ -394,7 +423,13 @@ class Restaurant {
 }
 
 // Part of one order. Keeps a reference to the item AND a price snapshot.
-record OrderLine(MenuItem item, int quantity, long unitPrice) {
+final class OrderLine {
+    private final MenuItem item;
+    private final int quantity;
+    private final long unitPrice;
+    OrderLine(MenuItem item, int quantity, long unitPrice) { this.item = item; this.quantity = quantity; this.unitPrice = unitPrice; }
+    MenuItem item() { return item; }
+    int quantity() { return quantity; }
     long total() { return unitPrice * quantity; }
 }
 

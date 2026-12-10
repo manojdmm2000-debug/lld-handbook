@@ -86,7 +86,7 @@ class SyncJob implements Runnable {
     public void run() {
         while (!stopRequested) {             // re-reads the field from memory each time
             batchesSynced++;
-            Thread.onSpinWait();
+            Thread.yield();                  // be polite to other threads while spinning
         }
     }
     void stop() { stopRequested = true; }
@@ -124,7 +124,7 @@ public class Main {
         int[] seen = new int[1];
         Thread reader = new Thread(() -> {
             int total;
-            while ((total = report.totalIfReady()) == -1) Thread.onSpinWait(); // spin on volatile flag
+            while ((total = report.totalIfReady()) == -1) Thread.yield(); // spin on volatile flag
             seen[0] = total;
         });
         reader.start();
@@ -194,7 +194,7 @@ Trade-offs: `volatile` reads are cheap on x86 (an ordinary load; the cost is mos
 ## Real-world usage
 
 - `java.util.concurrent` documents "memory consistency effects" for its classes; for example, actions before putting an object into a `BlockingQueue` or `ConcurrentHashMap` happen-before actions after another thread retrieves it.
-- `java.util.concurrent.atomic` classes give volatile semantics for `get`/`set`, and `VarHandle` (Java 9+) exposes finer modes such as acquire/release and opaque.
+- `java.util.concurrent.atomic` classes give volatile semantics for `get`/`set`, and `lazySet` offers a cheaper write whose visibility may be slightly delayed; field updaters such as `AtomicIntegerFieldUpdater` apply the same semantics to a `volatile` field of an ordinary class.
 - `java.util.concurrent.FutureTask` guarantees that actions in the task happen-before `get()` returns, so results can be plain fields.
 - `Thread.interrupt()` is the JDK's built-in visible cancellation signal, and blocking methods such as `sleep`, `wait` and `BlockingQueue.take` respond to it with `InterruptedException`.
 - The OpenJDK `jcstress` harness tests memory-model behaviour, including outcomes that only appear on weaker hardware such as ARM.
@@ -270,7 +270,7 @@ import java.util.concurrent.*;
 class ProgressReporter implements Runnable {
     private volatile boolean running = true;         // volatile rule: stop() becomes visible
     private long ticks = 0;                          // only touched by the reporter thread
-    public void run() { while (running) { ticks++; Thread.onSpinWait(); } }
+    public void run() { while (running) { ticks++; Thread.yield(); } }
     void stop() { running = false; }
     long ticks() { return ticks; }                   // read only after join()
 }
@@ -292,17 +292,22 @@ public class Main {
         List<Thread> workers = new ArrayList<>();
         for (int w = 0; w < 4; w++) {
             int slot = w;
-            workers.add(Thread.ofPlatform().start(() -> partial[slot] = revenueFor(slot)));
+            Thread worker = new Thread(() -> partial[slot] = revenueFor(slot));
+            worker.start();
+            workers.add(worker);
         }
         for (Thread t : workers) t.join(5_000);
         long viaJoin = Arrays.stream(partial).sum();
 
         // 2) Executor + futures: task completion happens-before Future.get().
         long viaFutures = 0;
-        try (ExecutorService pool = Executors.newFixedThreadPool(4)) {
+        ExecutorService pool = Executors.newFixedThreadPool(4);
+        try {
             List<Future<Long>> futures = new ArrayList<>();
             for (int w = 0; w < 4; w++) { int slot = w; futures.add(pool.submit(() -> revenueFor(slot))); }
             for (Future<Long> f : futures) viaFutures += f.get(5, TimeUnit.SECONDS);
+        } finally {
+            pool.shutdown();                         // Java 8 executors are not AutoCloseable
         }
 
         // 3) Volatile flag, then join() before reading the reporter's plain field.

@@ -70,19 +70,19 @@ class Order {
 
     void advance() {
         switch (status) {
-            case "PLACED" -> status = "PREPARING";
-            case "PREPARING" -> status = "OUT_FOR_DELIVERY";
-            case "OUT_FOR_DELIVERY" -> status = "DELIVERED";
-            default -> System.out.println("Cannot advance from " + status);
+            case "PLACED":           status = "PREPARING"; break;
+            case "PREPARING":        status = "OUT_FOR_DELIVERY"; break;
+            case "OUT_FOR_DELIVERY": status = "DELIVERED"; break;
+            default: System.out.println("Cannot advance from " + status);
         }
     }
 
     void cancel() {
         // the same switch again; every new status touches every method
         switch (status) {
-            case "PLACED" -> { status = "CANCELLED"; System.out.println("Full refund"); }
-            case "PREPARING" -> { status = "CANCELLED"; System.out.println("50% refund"); }
-            default -> System.out.println("Cannot cancel when " + status);
+            case "PLACED":    status = "CANCELLED"; System.out.println("Full refund"); break;
+            case "PREPARING": status = "CANCELLED"; System.out.println("50% refund"); break;
+            default: System.out.println("Cannot cancel when " + status);
         }
     }
 }
@@ -231,7 +231,7 @@ Concrete trade-off: the order example went from one class with two switches to s
 ## Real-world usage
 
 - **Hibernate / Jakarta Persistence entity lifecycle:** an entity is transient (new), managed (persistent), detached, or removed, and what `persist`, `merge` or `remove` do depends on that state. This is a textbook lifecycle state machine, documented in the Hibernate user guide. By contrast, `Thread.State` is only an enum of labels, not the pattern.
-- **Spring Statemachine** (`org.springframework.statemachine.StateMachine`) is a framework for declaring states, events and transitions, with guards and actions, for when a hand-written machine grows too large.
+- **`java.nio.charset.CharsetDecoder`** follows a documented lifecycle (reset, then one or more `decode` calls, then a final `decode` with end of input, then `flush`), and calling a method out of order throws `IllegalStateException`. The current step is internal state that decides which calls are legal.
 - **`java.util.concurrent.FutureTask`** keeps an internal `state` field with values such as `NEW`, `COMPLETING`, `NORMAL`, `CANCELLED` and `INTERRUPTED`, and `cancel()` or `get()` behave differently in each. It is an FSM implemented with int constants and CAS, not with state classes, which is a useful contrast to mention.
 - **TCP connections** move through `LISTEN`, `SYN_SENT`, `ESTABLISHED` and other states; the GoF book's original State example was a `TCPConnection`.
 
@@ -283,7 +283,7 @@ Store a stable identifier such as `"PREPARING"` in the database and map it back 
 Both can read the same current state, so the order could be both refunded and dispatched. Make the context's event methods `synchronized`, or hold the state in an `AtomicReference` and retry with `compareAndSet`. In a service backed by a database, use optimistic locking (a version column) so the second update fails and is retried.
 
 **Q: Follow-up: the business now wants operations staff to add new states without a deploy. Does the State pattern still fit?**
-Not well, because State encodes transitions in compiled classes. Move to a table-driven FSM where states, events and allowed transitions are data loaded from configuration, and keep code only for the actions attached to transitions. Spring Statemachine or a workflow engine is a common choice at that scale.
+Not well, because State encodes transitions in compiled classes. Move to a table-driven FSM where states, events and allowed transitions are data loaded from configuration, and keep code only for the actions attached to transitions. A state-machine library or a workflow engine is a common choice at that scale; in plain Java an `EnumMap<State, EnumMap<Event, State>>` transition table is the first step.
 
 **Q: Follow-up: several states share the same rule, for example "cancel requires manager approval". Where does it go?**
 Put it in an abstract base class such as `ActiveState` that those states extend, which models a hierarchical state. Alternatively give the interface a default method and override it only where the rule differs. Do not copy the rule into each state.

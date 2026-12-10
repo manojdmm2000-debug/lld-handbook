@@ -100,7 +100,13 @@ The surge branch duplicates the sedan formula. Add a night tariff and you edit t
 ### After: each formula is a strategy
 
 ```java
-record Trip(double km, int minutes) {}
+final class Trip {
+    private final double km;
+    private final int minutes;
+    Trip(double km, int minutes) { this.km = km; this.minutes = minutes; }
+    double km() { return km; }
+    int minutes() { return minutes; }
+}
 
 // The family of interchangeable algorithms
 interface FareStrategy {
@@ -166,10 +172,10 @@ Notice three things. `RideQuote` never changes when a pricing rule is added. `Su
 Somebody still has to pick. Push that choice to the edge of the system: a factory, a `Map<RideType, FareStrategy>`, or [dependency injection](#dependency-injection-di) configuration. The `if-else` does not vanish completely, but it moves to one place that only *selects* and never *computes*.
 
 ```java
-Map<String, FareStrategy> byType = Map.of(
-        "MINI", new MiniFare(),
-        "SEDAN", new SedanFare(),
-        "SURGE", new SurgeFare(new SedanFare(), 1.8));
+Map<String, FareStrategy> byType = new HashMap<>();
+byType.put("MINI", new MiniFare());
+byType.put("SEDAN", new SedanFare());
+byType.put("SURGE", new SurgeFare(new SedanFare(), 1.8));
 FareStrategy chosen = byType.getOrDefault(rideType, new MiniFare());
 ```
 
@@ -228,7 +234,7 @@ Trade-off in concrete terms: three pricing rules become four small types (an int
 
 - `java.util.Comparator`, passed to `List.sort`, `Collections.sort`, `TreeMap`, or `Stream.sorted`: the sorting algorithm is fixed, the comparison rule is the strategy.
 - `java.util.concurrent.RejectedExecutionHandler` in `ThreadPoolExecutor`, with the built-in `AbortPolicy`, `CallerRunsPolicy`, `DiscardPolicy`, and `DiscardOldestPolicy`, decides what happens when the pool cannot accept a task.
-- Spring Security's `PasswordEncoder` interface, with implementations such as `BCryptPasswordEncoder` and `Pbkdf2PasswordEncoder`, makes the hashing algorithm a pluggable strategy.
+- `java.util.zip.Checksum`, with the JDK implementations `CRC32` and `Adler32`, lets code that streams bytes plug in the checksum algorithm without knowing which one it is using.
 - Hibernate's `PhysicalNamingStrategy` lets you plug in the rule that maps entity and field names to table and column names.
 - Jackson's `PropertyNamingStrategies` (for example `SNAKE_CASE`) is a strategy for turning Java property names into JSON keys.
 
@@ -307,7 +313,13 @@ import java.util.Map;
 
 enum VehicleType { BIKE, CAR, EV }
 
-record ParkingTicket(VehicleType type, int hoursParked) {}
+final class ParkingTicket {
+    private final VehicleType type;
+    private final int hoursParked;
+    ParkingTicket(VehicleType type, int hoursParked) { this.type = type; this.hoursParked = hoursParked; }
+    VehicleType type() { return type; }
+    int hoursParked() { return hoursParked; }
+}
 
 interface FeeStrategy {
     int fee(ParkingTicket ticket);

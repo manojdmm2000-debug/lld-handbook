@@ -56,11 +56,12 @@ DRY and the [Single Responsibility Principle](#single-responsibility-principle-s
 Here is the hotel example with the rule copied into three methods. Notice that the refund path still uses the old tax rate.
 
 ```java
+import java.util.Arrays;
 import java.util.List;
 
 public class Main {
     public static void main(String[] args) {
-        List<String> nights = List.of("FRI", "SAT", "SUN");
+        List<String> nights = Arrays.asList("FRI", "SAT", "SUN");
         BookingScreens screens = new BookingScreens();
         System.out.println("Quote:   " + screens.quote(nights, 100.0));
         System.out.println("Charged: " + screens.charge(nights, 100.0));
@@ -107,11 +108,12 @@ The fix is to give the pricing rule one home. `StayPricer` owns the weekend rule
 
 ```java
 import java.time.DayOfWeek;
+import java.util.Arrays;
 import java.util.List;
 
 public class Main {
     public static void main(String[] args) {
-        List<DayOfWeek> nights = List.of(DayOfWeek.FRIDAY, DayOfWeek.SATURDAY, DayOfWeek.SUNDAY);
+        List<DayOfWeek> nights = Arrays.asList(DayOfWeek.FRIDAY, DayOfWeek.SATURDAY, DayOfWeek.SUNDAY);
         StayPricer pricer = new StayPricer(0.18, 0.20);
         BookingScreens screens = new BookingScreens(pricer);
         System.out.println("Quote:   " + screens.quote(nights, 100.0));
@@ -202,8 +204,8 @@ The trade-off is coupling. Every time you extract shared code, everything that u
 ## Real-world usage
 
 - **Java enums with fields and methods**: constants such as `java.util.concurrent.TimeUnit` carry their own conversion behaviour (`toMillis`, `toSeconds`), so conversion logic is not repeated at every call site.
-- **Spring Boot `@ConfigurationProperties`**: binds a group of externalised settings to one typed class, so a value like a tax rate or timeout is defined once and injected wherever it is needed.
-- **Jakarta Bean Validation**: a constraint such as `@NotNull` or `@Size` is declared once on a field, and the same rule is checked by Spring MVC when a request body is annotated `@Valid` and by JPA providers before persisting.
+- **`java.util.Properties`**: settings such as a tax rate or timeout are loaded once from a `.properties` file into one typed config object, which is then passed to every class that needs the value.
+- **`Comparator.comparing` and `thenComparing`**: a sort key is written once as a key extractor and combined or `reversed()`, instead of hand-writing near-identical `compare` methods for each ordering.
 - **Maven `<dependencyManagement>` and BOMs**: dependency versions are declared once in a parent POM or bill of materials, and child modules omit the version.
 - **Flyway and Liquibase**: database schema changes live in one ordered set of migration files instead of being re-described by every environment.
 - **OpenAPI Generator**: generates client and server stubs from one API specification so the contract is not hand-copied in each language.
@@ -246,7 +248,7 @@ Yes, when it is applied to incidental duplication. Merging code that changes for
 They support each other. Once a rule has one home, that home has a clear responsibility, which is what SRP asks for. Both push you to group code by the reason it changes.
 
 **Q: What is an example of DRY in the Java ecosystem?**
-Enums with fields and methods keep the behaviour of each constant in one place instead of repeating `switch` blocks. Spring's externalised configuration keeps values like rates or URLs in one property file. Bean Validation annotations let one constraint definition be checked by every layer that validates the object.
+Enums with fields and methods keep the behaviour of each constant in one place instead of repeating `switch` blocks. A `java.util.Properties` file loaded into one config object keeps values like rates or URLs in one place. `Comparator.comparing` lets one key definition drive every sort order built from it.
 
 **Q: When would you deliberately accept duplication?**
 When two modules are owned by different teams and sharing code would tie their release cycles together, when tests read more clearly with repeated setup, or when I have seen a pattern only twice and do not understand it well enough to name it.
@@ -272,6 +274,7 @@ A food delivery app shows a delivery fee on the cart screen, charges it at check
 The customer fee (base, per-km, free threshold) is one piece of knowledge used by two screens, so it moves into `DeliveryFeePolicy`, and both `CartPreview` and `Checkout` delegate to it. The rider payout has the same shape but is owned by rider operations and changes on a different schedule, so it stays a separate `RiderPayout` class. Merging it would mean a free-delivery promotion could accidentally cut rider pay.
 
 ```java
+import java.util.Arrays;
 import java.util.List;
 
 public class Main {
@@ -283,7 +286,7 @@ public class Main {
 
         Order small = new Order("ORD-1", 320, 4.5);
         Order big = new Order("ORD-2", 650, 4.5);
-        for (Order o : List.of(small, big)) {
+        for (Order o : Arrays.asList(small, big)) {
             System.out.println(o.id() + " preview fee:  " + preview.feeShown(o));
             System.out.println(o.id() + " charged fee:  " + checkout.feeCharged(o));
             System.out.println(o.id() + " rider earns:  " + payout.forTrip(o));
@@ -291,7 +294,15 @@ public class Main {
     }
 }
 
-record Order(String id, int itemTotal, double distanceKm) {}
+final class Order {
+    private final String id;
+    private final int itemTotal;
+    private final double distanceKm;
+    Order(String id, int itemTotal, double distanceKm) { this.id = id; this.itemTotal = itemTotal; this.distanceKm = distanceKm; }
+    String id() { return id; }
+    int itemTotal() { return itemTotal; }
+    double distanceKm() { return distanceKm; }
+}
 
 /** The one home of the customer delivery-fee rule. */
 class DeliveryFeePolicy {

@@ -46,7 +46,7 @@ In Java, there is no keyword for composition and no destructor. The garbage coll
 - never return a mutable reference to internal collections or mutable parts,
 - route every change through methods of the whole that check rules.
 
-> **Watch out:** `Collections.unmodifiableList(lines)` returns a read-only *view*: callers cannot change it, but they will see later changes the whole makes. `List.copyOf(lines)` returns an unmodifiable *snapshot*. Both protect the whole; pick based on whether callers should see later updates.
+> **Watch out:** `Collections.unmodifiableList(lines)` returns a read-only *view*: callers cannot change it, but they will see later changes the whole makes. `Collections.unmodifiableList(new ArrayList<>(lines))` returns an unmodifiable *snapshot*. Both protect the whole; pick based on whether callers should see later updates.
 
 ### Aggregate roots
 
@@ -54,7 +54,7 @@ Domain-driven design calls this kind of whole an aggregate root: the only entry 
 
 ### Composed parts can be mutable or immutable
 
-Immutable parts (records, value objects) are the easy case: handing out a read-only list of them is safe. Mutable parts, such as a line whose quantity can change, must never escape. Either expose them through read-only views (a record snapshot of each line) or expose behaviour on the whole (`order.changeQty(sku, 3)`) instead of the part itself.
+Immutable parts (value objects written as final classes with final fields) are the easy case: handing out a read-only list of them is safe. Mutable parts, such as a line whose quantity can change, must never escape. Either expose them through read-only views (an immutable snapshot object for each line) or expose behaviour on the whole (`order.changeQty(sku, 3)`) instead of the part itself.
 
 ## How it works in code
 
@@ -63,7 +63,14 @@ Immutable parts (records, value objects) are the easy case: handing out a read-o
 ```java
 import java.util.*;
 
-record OrderLine(String sku, int qty, int unitPrice) {
+final class OrderLine {
+    private final String sku;
+    private final int qty;
+    private final int unitPrice;
+    OrderLine(String sku, int qty, int unitPrice) { this.sku = sku; this.qty = qty; this.unitPrice = unitPrice; }
+    String sku() { return sku; }
+    int qty() { return qty; }
+    int unitPrice() { return unitPrice; }
     int total() { return qty * unitPrice; }
 }
 
@@ -103,7 +110,14 @@ The order claims to be shipped, yet it now has three lines and a total of 60500.
 ```java
 import java.util.*;
 
-record OrderLine(String sku, int qty, int unitPrice) {
+final class OrderLine {
+    private final String sku;
+    private final int qty;
+    private final int unitPrice;
+    OrderLine(String sku, int qty, int unitPrice) { this.sku = sku; this.qty = qty; this.unitPrice = unitPrice; }
+    String sku() { return sku; }
+    int qty() { return qty; }
+    int unitPrice() { return unitPrice; }
     int total() { return qty * unitPrice; }
 }
 
@@ -123,7 +137,9 @@ class Order {
 
     void ship() { shipped = true; }
     int total() { return lines.stream().mapToInt(OrderLine::total).sum(); }
-    List<OrderLine> lines() { return List.copyOf(lines); } // read-only snapshot
+    List<OrderLine> lines() {                       // read-only snapshot
+        return Collections.unmodifiableList(new ArrayList<>(lines));
+    }
 }
 
 public class Main {
@@ -157,11 +173,11 @@ Lines: 2, total: 500
 What makes this composition:
 
 - `addLine` takes plain values and constructs the `OrderLine` inside. Callers never build a line and push it in.
-- The list is private and `lines()` returns `List.copyOf`, an unmodifiable snapshot, so the internal list cannot leak.
-- `OrderLine` is a record, which is immutable, so even the snapshot's elements cannot be changed. If the part were mutable, you would need to copy it too, or expose only read methods.
+- The list is private and `lines()` returns `Collections.unmodifiableList(new ArrayList<>(lines))`, an unmodifiable snapshot, so the internal list cannot leak.
+- `OrderLine` is an immutable final class (private final fields, no setters), so even the snapshot's elements cannot be changed. If the part were mutable, you would need to copy it too, or expose only read methods.
 - Every rule (not after shipping, quantity positive) lives in the whole, because the whole is the only door.
 
-> **Interview tip:** When you write a getter on a composed whole, say what it returns: "a snapshot via `List.copyOf`, so callers cannot add lines behind the order's back." Interviewers look for exactly this sentence when they probe encapsulation.
+> **Interview tip:** When you write a getter on a composed whole, say what it returns: "an unmodifiable copy, so callers cannot add lines behind the order's back." Interviewers look for exactly this sentence when they probe encapsulation.
 
 ## Diagram
 
@@ -177,9 +193,12 @@ classDiagram
         +lines() List
     }
     class OrderLine {
-        +sku String
-        +qty int
-        +unitPrice int
+        -sku String
+        -qty int
+        -unitPrice int
+        +sku() String
+        +qty() int
+        +unitPrice() int
         +total() int
     }
     Order "1" *-- "*" OrderLine : owns
@@ -204,10 +223,10 @@ Trade-offs:
 ## Real-world usage
 
 - **`ArrayList`:** creates and owns its internal `Object[]` array (`elementData`), never exposes it, and `toArray()` returns a fresh copy.
-- **`String`:** owns its internal character storage (a `byte[]` since compact strings in Java 9); methods like `getBytes()` and `toCharArray()` return new arrays, which is how strings stay immutable.
+- **`String`:** owns its internal character storage (a `char[]` in Java 8); methods like `getBytes()` and `toCharArray()` return new arrays, which is how strings stay immutable.
 - **`java.time.LocalDateTime`:** is composed of a `LocalDate` and a `LocalTime`, both immutable, so sharing the parts is harmless.
-- **JPA owned collections:** `@OneToMany(mappedBy = "order", cascade = CascadeType.ALL, orphanRemoval = true)` makes order lines live and die with their order in the database.
-- **JPA `@Embeddable` and `@ElementCollection`:** value types stored as part of the owning entity, with no identity or lifecycle of their own.
+- **`java.util.HashMap`:** creates and owns its internal entry nodes; callers only see them through the map's views, and once the map is unreachable its nodes are too.
+- **`ON DELETE CASCADE` in a relational schema:** a foreign key from `order_lines` to `orders` with this clause deletes the lines when their order is deleted, composition expressed in the database that a JDBC repository relies on.
 
 ## In an LLD interview
 
@@ -226,7 +245,7 @@ Trade-offs:
 
 ## Common mistakes
 
-- **Returning the internal list or a mutable part.** This breaks ownership, as the "before" code shows. Fix: return `List.copyOf` or an unmodifiable view.
+- **Returning the internal list or a mutable part.** This breaks ownership, as the "before" code shows. Fix: return an unmodifiable copy or an unmodifiable view.
 - **Accepting a caller-built mutable part** and storing that reference. Fix: build the part from values, or copy what you receive.
 - **Composing things that are shared in the domain**, such as a `Product` inside a `Cart`. Fix: aggregate or associate shared things.
 - **Drawing filled diamonds for every field** because of the "composition over inheritance" slogan. Fix: use the diamond only for real exclusive ownership.
@@ -239,10 +258,10 @@ Trade-offs:
 Composition is whole-part with exclusive ownership and a shared lifecycle; aggregation is whole-part where parts are shared and independent. Delete an order and its lines go; delete a playlist and its songs remain. In UML, composition uses a filled diamond and aggregation a hollow one.
 
 **Q: Java has no destructors, so how does "parts die with the whole" work?**
-It is a design rule, not a runtime feature. If only the whole references its parts, then once the whole becomes unreachable the parts do too, and the garbage collector reclaims them together. For persistence, ORMs express it with cascade delete and orphan removal, for example JPA's `orphanRemoval = true`.
+It is a design rule, not a runtime feature. If only the whole references its parts, then once the whole becomes unreachable the parts do too, and the garbage collector reclaims them together. For persistence, the database expresses it with a cascading foreign key (`ON DELETE CASCADE`), and ORMs offer cascade delete and orphan removal for the same purpose.
 
 **Q: How do you stop composed parts from leaking?**
-Keep them private, create them inside the whole, and return unmodifiable or copied views. Prefer immutable parts such as records so that read access is harmless. Expose behaviour (`total()`, `lineCount()`) rather than the raw collection when you can.
+Keep them private, create them inside the whole, and return unmodifiable or copied views. Prefer immutable parts (final classes with final fields) so that read access is harmless. Expose behaviour (`total()`, `lineCount()`) rather than the raw collection when you can.
 
 **Q: Can a composed part be moved to another whole?**
 Yes, but it must be removed from the first whole at the same time, so it never has two owners. In practice it is often simpler to create a new part in the new whole and discard the old one, especially when the parts are small values.
@@ -253,11 +272,11 @@ The advice means building behaviour by holding and delegating to other objects i
 **Q: Where would you use composition in an LLD problem like a hotel booking system?**
 A `Booking` could compose its `BookingLine` items (room nights, add-ons) because they are meaningless outside that booking and must obey its rules, such as no changes after check-in. The `Room` and `Guest` would be associated, not composed, because they exist independently.
 
-**Q: What is the difference between `List.copyOf` and `Collections.unmodifiableList` when returning composed parts?**
-`List.copyOf` makes an unmodifiable copy, so the caller sees a frozen snapshot. `Collections.unmodifiableList` wraps the original list, so the caller cannot modify it but does see later changes the owner makes. Both stop callers from adding or removing parts; neither protects mutable elements inside.
+**Q: What is the difference between returning an unmodifiable copy and `Collections.unmodifiableList(lines)`?**
+`Collections.unmodifiableList(new ArrayList<>(lines))` makes an unmodifiable copy, so the caller sees a frozen snapshot. `Collections.unmodifiableList` wraps the original list, so the caller cannot modify it but does see later changes the owner makes. Both stop callers from adding or removing parts; neither protects mutable elements inside.
 
 **Q: Follow-up: `OrderLine` is now mutable because quantities can change before shipping. How do you keep composition intact?**
-Never return the line objects themselves. Add `changeQty(sku, newQty)` on `Order`, which checks the shipping rule, and have `lines()` return immutable snapshot records built from the internal lines. The mutable class can even be a private nested class so it cannot escape.
+Never return the line objects themselves. Add `changeQty(sku, newQty)` on `Order`, which checks the shipping rule, and have `lines()` return immutable snapshot objects built from the internal lines. The mutable class can even be a private nested class so it cannot escape.
 
 **Q: Follow-up: an order with 50,000 lines is copied on every `lines()` call and it shows up in profiling. What now?**
 Return an unmodifiable view instead of a copy, or stop exposing the collection and offer targeted queries such as `total()`, `lineCount()` or a paged `lines(from, size)`. The ownership rule stays the same; only the way reads are served changes.
@@ -266,17 +285,26 @@ Return an unmodifiable view instead of a copy, or stop exposing the collection a
 
 Design an `Invoice` for a food delivery platform. An invoice has at most five lines; each line has an item name, a quantity and a unit price, and quantities can be changed until the invoice is finalised. After `finalise()`, nothing may change. Outside code must be able to read the lines but must never get a reference that lets it change a line or the list. Write the classes and a `main()` that changes a quantity, hits the five-line limit, finalises, and shows that changes after finalising and edits through the returned list are rejected.
 
-**Hint:** Keep the mutable line as a private nested class and return immutable record snapshots from `lines()`.
+**Hint:** Keep the mutable line as a private nested class and return immutable snapshot objects from `lines()`, inside an unmodifiable list.
 
 <details>
 <summary>Show solution</summary>
 
-The mutable `Line` is a private nested class, so it can never escape `Invoice`. Readers get `LineView` records built on demand, and every change goes through a method of the whole that checks the finalised flag and the size limit.
+The mutable `Line` is a private nested class, so it can never escape `Invoice`. Readers get immutable `LineView` snapshots built on demand, in an unmodifiable list, and every change goes through a method of the whole that checks the finalised flag and the size limit.
 
 ```java
 import java.util.*;
+import java.util.stream.*;
 
-record LineView(String item, int qty, int unitPrice) {}
+final class LineView {                          // immutable snapshot for readers
+    private final String item;
+    private final int qty;
+    private final int unitPrice;
+    LineView(String item, int qty, int unitPrice) { this.item = item; this.qty = qty; this.unitPrice = unitPrice; }
+    @Override public String toString() {
+        return "LineView[item=" + item + ", qty=" + qty + ", unitPrice=" + unitPrice + "]";
+    }
+}
 
 class Invoice {
     private static final int MAX_LINES = 5;
@@ -300,7 +328,11 @@ class Invoice {
     }
     void finalise() { finalised = true; }
     int total() { return lines.stream().mapToInt(l -> l.qty * l.unitPrice).sum(); }
-    List<LineView> lines() { return lines.stream().map(l -> new LineView(l.item, l.qty, l.unitPrice)).toList(); }
+    List<LineView> lines() {
+        return Collections.unmodifiableList(lines.stream()
+            .map(l -> new LineView(l.item, l.qty, l.unitPrice))
+            .collect(Collectors.toList()));
+    }
     private void requireOpen() { if (finalised) throw new IllegalStateException("invoice is finalised"); }
 }
 
@@ -314,7 +346,7 @@ public class Main {
     }
     public static void main(String[] args) {
         Invoice inv = new Invoice();
-        for (String item : List.of("Dosa", "Idli", "Vada", "Coffee", "Lassi")) inv.addLine(item, 1, 60);
+        for (String item : Arrays.asList("Dosa", "Idli", "Vada", "Coffee", "Lassi")) inv.addLine(item, 1, 60);
         inv.changeQty("Dosa", 3);
         attempt(() -> inv.addLine("Halwa", 1, 90));
         System.out.println("Total before finalise: " + inv.total());
@@ -355,9 +387,9 @@ First line: LineView[item=Dosa, qty=3, unitPrice=60], total: 420
 ```quiz
 [
   {"q": "Which pair is best modelled as composition?", "options": ["Cart and Product", "Team and Player", "Course and Student", "Invoice and InvoiceLine"], "answer": 3, "why": "An invoice line has no meaning outside its invoice and belongs to exactly one, which is composition."},
-  {"q": "Order.getLines() returns the internal ArrayList directly. What is the main problem?", "options": ["Outside code can bypass the order's rules and change its parts", "It uses too much memory", "Records cannot be stored in lists", "It turns the relationship into realization"], "answer": 0, "why": "Leaking the mutable collection breaks the whole's control over its parts."},
+  {"q": "Order.getLines() returns the internal ArrayList directly. What is the main problem?", "options": ["Outside code can bypass the order's rules and change its parts", "It uses too much memory", "Final classes cannot be stored in lists", "It turns the relationship into realization"], "answer": 0, "why": "Leaking the mutable collection breaks the whole's control over its parts."},
   {"q": "How is composition drawn in UML?", "options": ["Dashed arrow with open head", "Hollow diamond on the part", "Filled diamond on the whole", "Hollow triangle on the parent"], "answer": 2, "why": "A filled diamond next to the owning class marks composition."},
   {"q": "A getter returns Collections.unmodifiableList(lines). The owner later adds a line. What does a caller holding the returned list see?", "options": ["An exception on the next read", "The new line, because it is a read-only view of the same list", "The old contents, because it is a copy", "Nothing; the list becomes empty"], "answer": 1, "why": "unmodifiableList wraps the original, so later changes by the owner are visible through it."},
-  {"q": "In JPA, which setting best expresses that order lines die with their order?", "options": ["fetch = FetchType.LAZY", "@Transient on the list", "@ManyToMany with a join table", "cascade = CascadeType.ALL with orphanRemoval = true"], "answer": 3, "why": "Cascading all operations and removing orphans ties the lines' persistence lifecycle to the order."}
+  {"q": "In a relational schema, which setting best expresses that order lines die with their order?", "options": ["An index on order_lines.sku", "A nullable order_id column on order_lines", "A many-to-many join table", "A foreign key from order_lines to orders with ON DELETE CASCADE"], "answer": 3, "why": "The cascading foreign key deletes the lines whenever their order is deleted, tying their lifecycle to the order."}
 ]
 ```

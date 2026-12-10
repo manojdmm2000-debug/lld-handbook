@@ -26,7 +26,7 @@ Because one is about structure and the other about execution, you can have eithe
 | One thread runs one task to completion, then the next | No | No | A simple batch script |
 | One thread interleaves many tasks | Yes | No | Node.js event loop, a Swing event dispatch thread, a Netty event loop serving many channels |
 | Many cores executing slices of one computation | Not really (one logical task) | Yes | `parallelStream().sum()` over a big array, SIMD instructions |
-| Many threads handling many requests on many cores | Yes | Yes | A Spring Boot service on Tomcat under load |
+| Many threads handling many requests on many cores | Yes | Yes | A Java web server (Tomcat, Jetty) using its worker thread pool under load |
 
 > **Key insight:** You *design* for concurrency; the hardware and scheduler *may* give you parallelism. Code that is correct only when tasks never overlap in real time is broken, because you rarely control how many cores the scheduler actually uses.
 
@@ -44,17 +44,21 @@ A useful sizing rule for a pool doing blocking I/O comes from Brian Goetz: threa
 **Interleaving** means the scheduler switches between tasks so each gets turns. There are two flavours:
 
 - **Cooperative**: a task gives up control voluntarily, at an `await`, a callback boundary or a blocking call. Event loops and coroutines work this way.
-- **Preemptive**: the OS can stop a thread between any two machine instructions. Java platform threads are preemptively scheduled by the operating system.
+- **Preemptive**: the OS can stop a thread between any two machine instructions. Java threads are preemptively scheduled by the operating system.
 
 Preemption is why a race needs no parallelism. If thread A reads a counter, is preempted, and thread B increments the same counter, A's later write erases B's update. One core is enough to lose data. See [Thread Safety](#thread-safety).
 
-### Virtual threads changed the I/O story in Java
+### Doing I/O concurrency in Java 8
 
-Since Java 21 (JEP 444), **virtual threads** are a final feature. A virtual thread is a `Thread` managed by the JVM rather than the OS; many virtual threads are multiplexed onto a small pool of OS "carrier" threads (by default a `ForkJoinPool` sized to the core count). When a virtual thread blocks on I/O, the JVM unmounts it and the carrier runs another one.
+Every Java 8 `Thread` is an operating-system thread with its own stack (typically 512 KB to 1 MB reserved), so "one thread per waiting task" stops scaling somewhere in the thousands. Java 8 gives three ways to get lots of I/O concurrency anyway:
 
-That makes the "one thread per request" style cheap again for I/O-bound services: you can have a million mostly-waiting tasks without a million OS threads. It does **not** add parallelism. Virtual threads still run on as many carriers as you have cores, so CPU-bound work gains nothing from them. Since Java 24 (JEP 491), blocking inside a `synchronized` block no longer pins the carrier in most cases; earlier versions did, which is a common outdated claim.
+- **A bigger, bounded I/O pool.** Size an `ExecutorService` with the Goetz formula above; if tasks wait 95% of the time, a pool of about 20 threads per core keeps the CPU busy. Keep it separate from any CPU-bound pool.
+- **`CompletableFuture` composition.** `supplyAsync(call, ioPool)` for each downstream call, then `thenCombine` or `allOf` to merge results, so the caller is not blocked while the calls overlap.
+- **Non-blocking I/O.** A `java.nio.channels.Selector` lets one thread watch thousands of sockets and handle whichever is ready, the event-loop model that Netty builds on.
 
-> **Interview tip:** When an interviewer asks "would virtual threads speed this up?", answer with the workload type. Waiting-heavy: yes, more concurrency for less memory. Compute-heavy: no, the core count is still the limit.
+None of these adds parallelism: CPU-bound work is still limited by the core count, however many threads wait. Later JDKs (Project Loom) added JVM-managed lightweight threads to make thread-per-request cheap again; the Java 8 tools above solve the same problem with pools and callbacks.
+
+> **Interview tip:** When an interviewer asks "would more threads speed this up?", answer with the workload type. Waiting-heavy: yes, up to the limit of what the downstream system can take. Compute-heavy: no, the core count is the limit, and extra threads only add context switches.
 
 ### Limits on speed-up
 
@@ -105,8 +109,8 @@ public class Main {
     public static void main(String[] args) {
         System.out.println("== Concurrency: two orders interleaved on ONE thread ==");
         RoundRobinLoop loop = new RoundRobinLoop();
-        loop.submit(new OrderTask("order-A", List.of("accept", "cook", "dispatch")));
-        loop.submit(new OrderTask("order-B", List.of("accept", "cook", "dispatch")));
+        loop.submit(new OrderTask("order-A", Arrays.asList("accept", "cook", "dispatch")));
+        loop.submit(new OrderTask("order-B", Arrays.asList("accept", "cook", "dispatch")));
         loop.run();
 
         System.out.println("== Parallelism: one big sum split across cores ==");
@@ -141,10 +145,14 @@ The interleaved output is fully deterministic because a single thread decides th
 A short fragment showing the same concurrency idea with threads instead of a hand-written loop:
 
 ```java
-try (ExecutorService io = Executors.newVirtualThreadPerTaskExecutor()) {
+ExecutorService io = Executors.newFixedThreadPool(16);   // I/O pool, larger than the core count
+try {
     io.submit(() -> trackOrder("order-A"));   // spends most time waiting on network
     io.submit(() -> trackOrder("order-B"));   // makes progress while A waits
-}   // close() waits for both tasks to finish
+} finally {
+    io.shutdown();                            // accept no new tasks
+    io.awaitTermination(1, TimeUnit.MINUTES); // wait for both tasks to finish
+}
 ```
 
 Whether those two tasks also run in parallel depends on the hardware and the scheduler, not on your code.
@@ -193,37 +201,37 @@ Trade-offs to keep in mind:
 - Parallel streams on tiny collections are often *slower* than sequential ones because forking and joining has a fixed cost.
 - Parallel streams share the JVM-wide common `ForkJoinPool` (default parallelism is cores minus one). Running blocking I/O inside them starves every other parallel stream in the process.
 - Adding threads to CPU-bound work beyond the core count gives no speed-up, only context-switch overhead and more memory.
-- Virtual threads remove the memory cost of waiting, but not the need for synchronization, timeouts or back-pressure on the downstream system you are calling.
+- A larger I/O pool reduces waiting, but each thread costs stack memory, and it does not remove the need for synchronization, timeouts or back-pressure on the downstream system you are calling.
 
 ## Real-world usage
 
 - `java.util.stream` parallel streams and `Arrays.parallelSort` split CPU-bound work across `ForkJoinPool.commonPool()`.
-- `Executors.newVirtualThreadPerTaskExecutor()` (Java 21+) gives one cheap virtual thread per blocking task; Spring Boot 3.2+ can run request handling on virtual threads when `spring.threads.virtual.enabled=true`.
-- Netty, which underlies many Java network servers, runs each channel on a single event-loop thread: high concurrency per thread, with parallelism coming from having several event loops.
+- `ThreadPoolExecutor` (behind `Executors.newFixedThreadPool`) is how Java 8 servers bound concurrency: web servers such as Tomcat and Jetty hand each request to a worker from a fixed-size pool.
+- `java.nio.channels.Selector` lets one thread multiplex thousands of sockets. Netty, which underlies many Java network servers, builds on it: each channel lives on a single event-loop thread, and parallelism comes from having several event loops.
 - `CompletableFuture.supplyAsync(...).thenCombine(...)` expresses concurrent calls to several downstream services and merges their results without blocking the caller.
 - Swing and JavaFX require all UI updates on one thread (the event dispatch thread and the JavaFX Application Thread), a deliberate single-threaded concurrency model.
 
 ## In an LLD interview
 
-- **Food delivery / cab booking**: fetching ETA, surge price and driver list for a booking are independent I/O calls. Issuing them concurrently in a `BookingService` cuts latency to the slowest call. Saying "this is I/O-bound, so I would use virtual threads or `CompletableFuture`, not a bigger CPU pool" shows judgement.
+- **Food delivery / cab booking**: fetching ETA, surge price and driver list for a booking are independent I/O calls. Issuing them concurrently in a `BookingService` cuts latency to the slowest call. Saying "this is I/O-bound, so I would issue the calls concurrently with `CompletableFuture` on an I/O executor, not add CPU cores" shows judgement.
 - **Notification service**: sending email, SMS and push for one event is concurrent fan-out; the `NotificationDispatcher` should not wait for SMS before starting email.
 - **Logger or report generator**: compressing or aggregating large log files is CPU-bound, so a pool sized to the core count (or a parallel stream) is the right shape.
 
-**What to say:** "I'll first classify each operation as I/O-bound or CPU-bound. The booking flow is mostly waiting on other services, so I'll make those calls concurrently, probably with virtual threads, and I don't need more cores for that. The nightly settlement job is CPU-bound, so I'll split it into independent chunks and run them in parallel on a pool sized to the core count. Either way, anything shared between tasks has to be thread-safe, because concurrency alone can cause races."
+**What to say:** "I'll first classify each operation as I/O-bound or CPU-bound. The booking flow is mostly waiting on other services, so I'll make those calls concurrently with `CompletableFuture` on a dedicated I/O pool, and I don't need more cores for that. The nightly settlement job is CPU-bound, so I'll split it into independent chunks and run them in parallel on a pool sized to the core count. Either way, anything shared between tasks has to be thread-safe, because concurrency alone can cause races."
 
 **Red flags interviewers notice:**
 
 - Using "concurrent" and "parallel" interchangeably, or claiming single-threaded code cannot race.
 - Proposing a thread per request with platform threads for 100,000 connections without discussing memory.
 - Reaching for `parallelStream()` around blocking HTTP calls.
-- Claiming virtual threads make CPU-heavy code faster.
+- Claiming that more threads than cores make CPU-heavy code faster.
 
 ## Common mistakes
 
 - **Saying concurrency means simultaneous execution.** It means lifetimes overlap; simultaneity is optional. Fix: define it as structure and parallelism as execution.
 - **Assuming one core or one thread rules out races.** Preemption or an interleaved callback can suspend a task halfway through an update. Fix: protect shared state whenever tasks overlap.
-- **Side effects inside a parallel stream**, such as `list.add(x)` on an `ArrayList`. That is a data race. Fix: use `collect(...)` or `toList()` and keep the lambda pure.
-- **Parallelising I/O-bound work with a CPU-sized pool.** Eight platform threads waiting on a slow API still finish only eight calls at a time. Fix: more concurrency (virtual threads or async calls), with a limit to protect the downstream.
+- **Side effects inside a parallel stream**, such as `list.add(x)` on an `ArrayList`. That is a data race. Fix: use `collect(Collectors.toList())` and keep the lambda pure.
+- **Parallelising I/O-bound work with a CPU-sized pool.** Eight platform threads waiting on a slow API still finish only eight calls at a time. Fix: more concurrency (a larger I/O pool or async calls), with a limit to protect the downstream.
 - **Expecting linear speed-up.** Serial sections, shared locks, memory bandwidth and merge steps all cap gains. Fix: measure, and apply Amdahl's law before promising numbers.
 - **Blocking in the common pool.** A `join()` on a slow future inside a parallel stream ties up a shared worker. Fix: run blocking work on a dedicated executor.
 
@@ -236,7 +244,7 @@ Yes. A single-threaded event loop such as Node.js, or a GUI dispatch thread, int
 In a loose sense yes: data parallelism, like SIMD instructions or a parallel sum, executes one logical operation on many cores at once. There are not multiple independent tasks, just one computation split up.
 
 **Q: A service is slow because it calls three downstream APIs one after another. Do you need more cores?**
-Usually not. The work is I/O-bound, so issuing the three calls concurrently, for example with `CompletableFuture` or virtual threads, cuts latency to roughly the slowest call. More cores help CPU-bound work, not waiting.
+Usually not. The work is I/O-bound, so issuing the three calls concurrently, for example with `CompletableFuture.supplyAsync` on an I/O executor, cuts latency to roughly the slowest call. More cores help CPU-bound work, not waiting.
 
 **Q: What limits the speed-up from parallelism?**
 Amdahl's law: the serial portion caps the maximum gain at 1 divided by the serial fraction. Contention on shared locks, false sharing of cache lines, memory bandwidth and the cost of splitting and merging also reduce real speed-ups.
@@ -244,8 +252,8 @@ Amdahl's law: the serial portion caps the maximum gain at 1 divided by the seria
 **Q: Why are races possible even with just one CPU core?**
 Because the OS preempts threads between instructions. If thread A reads a counter, is preempted, and thread B increments it, A's later write overwrites B's update. Interleaving is enough; parallelism is not required.
 
-**Q: Do virtual threads give you parallelism?**
-No more than platform threads do. They are scheduled onto a small set of carrier threads, normally one per core, so CPU-bound work is still limited by the core count. Their benefit is cheap concurrency for tasks that spend most of their time blocked.
+**Q: Does creating more threads than cores give you more parallelism?**
+No. At most one thread per core executes at any instant, so CPU-bound work is limited by the core count however many threads exist. Extra threads help only when they spend time blocked, because then other threads can use the idle cores; for pure computation they add context switches and memory.
 
 **Q: When would you avoid a parallel stream?**
 On small collections, when the operation blocks on I/O, when elements must be processed in order with side effects, or inside a server where the shared common pool is already busy with other requests.
@@ -253,12 +261,12 @@ On small collections, when the operation blocks on I/O, when elements must be pr
 **Q: Follow-up: your parallel stream gives a different total each run when summing doubles. Is that a race?**
 Not necessarily. Floating-point addition is not associative, so combining chunks in a different grouping can change the last few digits. If the lambda touches no shared mutable state, it is a rounding effect; use `BigDecimal` or a compensated sum if exact results matter.
 
-**Q: Follow-up: you moved a blocking service to virtual threads and throughput did not improve. What would you check?**
-Whether the real bottleneck is a fixed downstream limit, such as a 10-connection database pool, which throttles any number of threads. Also whether the work is actually CPU-bound, and whether native calls or long `synchronized` sections on older JDKs pin carrier threads.
+**Q: Follow-up: you grew a blocking service's I/O pool from 8 to 200 threads and throughput did not improve. What would you check?**
+Whether the real bottleneck is a fixed downstream limit, such as a 10-connection database pool, which throttles any number of threads. Also whether the work is actually CPU-bound, whether a shared `synchronized` section serialises the calls, and whether the extra threads' memory and context switching are now costing more than they save.
 
 ## Practice
 
-A cab booking app must show the cheapest quote from three providers. Each provider call takes about 200 ms of network waiting. Write a `QuoteAggregator` that calls all three concurrently on virtual threads and returns the cheapest quote. Prove in the output that the calls really overlapped, without printing any timings, so the output stays deterministic.
+A cab booking app must show the cheapest quote from three providers. Each provider call takes about 200 ms of network waiting. Write a `QuoteAggregator` that calls all three concurrently on a thread pool and returns the cheapest quote. Prove in the output that the calls really overlapped, without printing any timings, so the output stays deterministic.
 
 **Hint:** Make each simulated provider call wait on a `CountDownLatch(3)` with a timeout; it can only be released if all three calls are in flight at once.
 
@@ -271,7 +279,14 @@ Each provider task counts down a shared latch and then waits for it. If the call
 import java.util.*;
 import java.util.concurrent.*;
 
-record Quote(String provider, int fareInRupees) {}
+final class Quote {
+    private final String provider;
+    private final int fareInRupees;
+    Quote(String provider, int fareInRupees) { this.provider = provider; this.fareInRupees = fareInRupees; }
+    String provider() { return provider; }
+    int fareInRupees() { return fareInRupees; }
+    @Override public String toString() { return provider + " Rs " + fareInRupees; }
+}
 
 class QuoteAggregator {
     private final CountDownLatch inFlight = new CountDownLatch(3);
@@ -285,15 +300,18 @@ class QuoteAggregator {
     }
 
     Quote cheapest() throws Exception {
-        List<Callable<Quote>> calls = List.of(
+        List<Callable<Quote>> calls = Arrays.<Callable<Quote>>asList(
             () -> callProvider("CityCabs", 240),
             () -> callProvider("ZoomRide", 215),
             () -> callProvider("MetroTaxi", 260));
-        try (ExecutorService vt = Executors.newVirtualThreadPerTaskExecutor()) {
+        ExecutorService io = Executors.newFixedThreadPool(3);   // one thread per in-flight call
+        try {
             List<Quote> quotes = new ArrayList<>();
-            for (Future<Quote> f : vt.invokeAll(calls, 5, TimeUnit.SECONDS)) quotes.add(f.get());
+            for (Future<Quote> f : io.invokeAll(calls, 5, TimeUnit.SECONDS)) quotes.add(f.get());
             System.out.println("quotes: " + quotes);
-            return quotes.stream().min(Comparator.comparingInt(Quote::fareInRupees)).orElseThrow();
+            return quotes.stream().min(Comparator.comparingInt(Quote::fareInRupees)).get();
+        } finally {
+            io.shutdown();
         }
     }
 
@@ -311,8 +329,8 @@ public class Main {
 ```
 
 ```output
-quotes: [Quote[provider=CityCabs, fareInRupees=240], Quote[provider=ZoomRide, fareInRupees=215], Quote[provider=MetroTaxi, fareInRupees=260]]
-cheapest: Quote[provider=ZoomRide, fareInRupees=215]
+quotes: [CityCabs Rs 240, ZoomRide Rs 215, MetroTaxi Rs 260]
+cheapest: ZoomRide Rs 215
 all 3 calls in flight at once: true
 ```
 
@@ -324,11 +342,11 @@ all 3 calls in flight at once: true
 |---|---|
 | Concurrency | Structure: overlapping tasks, may interleave on one core |
 | Parallelism | Execution: simultaneous work on multiple cores |
-| I/O-bound | Gains from concurrency (async calls, virtual threads) |
+| I/O-bound | Gains from concurrency (async calls, larger I/O pools, NIO) |
 | CPU-bound | Gains from parallelism, up to the core count |
 | Amdahl's law | Max speed-up is 1 / serial fraction |
 | Parallel streams | Common ForkJoinPool; no blocking, no shared side effects |
-| Virtual threads | Java 21+, cheap waiting, no extra CPU throughput |
+| Thread count | Beyond the core count helps only tasks that block |
 | Races | Possible with interleaving alone, no second core needed |
 
 ## Quiz
@@ -338,7 +356,7 @@ all 3 calls in flight at once: true
   {"q": "A Node.js server handling many requests on one thread is an example of:", "options": ["Parallelism without concurrency", "Concurrency without parallelism", "Neither", "Both concurrency and parallelism"], "answer": 1, "why": "Tasks overlap in time by taking turns on a single thread, but nothing runs simultaneously."},
   {"q": "Which workload benefits most from adding CPU cores?", "options": ["Calling five slow REST APIs", "Waiting for user input", "Reading rows from a remote database", "Hashing a large file in independent chunks"], "answer": 3, "why": "Hashing independent chunks is CPU-bound and splittable, so parallel execution shortens it."},
   {"q": "If 20% of a job must run serially, the best possible speed-up with unlimited cores is:", "options": ["5x", "20x", "Unlimited", "2x"], "answer": 0, "why": "By Amdahl's law the maximum speed-up is 1 divided by the serial fraction, which is 1 / 0.2 = 5."},
-  {"q": "A team moves an image-resizing service (pure CPU work) from a fixed pool of 8 platform threads to virtual threads on an 8-core box. What happens to throughput?", "options": ["It rises roughly 10x", "It stays about the same", "It drops to zero", "It doubles because carriers are shared"], "answer": 1, "why": "Virtual threads run on carriers sized to the core count, so CPU-bound throughput is still bounded by 8 cores."},
+  {"q": "A team moves an image-resizing service (pure CPU work) from a fixed pool of 8 threads to a pool of 200 threads on an 8-core box. What happens to throughput?", "options": ["It rises roughly 25x", "It stays about the same, or drops slightly", "It drops to zero", "It doubles because threads share cores"], "answer": 1, "why": "Only 8 threads can execute at once, so CPU-bound throughput is still bounded by 8 cores; the extra threads add context switching."},
   {"q": "Two threads on a single-core machine both run count++ on a shared int. Which is true?", "options": ["Updates can be lost because a thread can be preempted mid-update", "No race is possible with one core", "The JVM serialises ++ automatically on one core", "Only volatile fields can lose updates"], "answer": 0, "why": "count++ is read-modify-write, and preemption between the read and the write lets another thread's update be overwritten."}
 ]
 ```

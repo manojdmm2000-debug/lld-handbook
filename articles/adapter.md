@@ -119,10 +119,25 @@ The checkout method knows about grams, paise, the flat address format and the `|
 ### After: one adapter per provider
 
 ```java
+import java.util.Arrays;
 import java.util.List;
 
-record Address(String line, String city, String pin) {}
-record Shipment(double costRupees, String trackingId) {}
+// Small immutable value classes (a newer JDK would write these as records).
+final class Address {
+    private final String line, city, pin;
+    Address(String line, String city, String pin) { this.line = line; this.city = city; this.pin = pin; }
+    String line() { return line; }
+    String city() { return city; }
+    String pin() { return pin; }
+}
+
+final class Shipment {
+    private final double costRupees;
+    private final String trackingId;
+    Shipment(double costRupees, String trackingId) { this.costRupees = costRupees; this.trackingId = trackingId; }
+    double costRupees() { return costRupees; }
+    String trackingId() { return trackingId; }
+}
 
 // Target: the interface OUR code wants.
 interface ShippingProvider {
@@ -182,7 +197,7 @@ class CheckoutService {
 public class Main {
     public static void main(String[] args) {
         Address a = new Address("12 Park St", "Kolkata", "700016");
-        List<ShippingProvider> providers = List.of(
+        List<ShippingProvider> providers = Arrays.asList(
             new SwiftShipAdapter(new SwiftShipSdk()),
             new BlueParcelAdapter(new BlueParcelClient()));
         for (ShippingProvider p : providers) {
@@ -199,7 +214,7 @@ Shipping Rs 231.0, tracking BP880016
 
 What changed:
 
-- `CheckoutService` depends on `ShippingProvider`, an interface written in the application's own vocabulary (kilograms, rupees, an `Address` record, a `Shipment` result).
+- `CheckoutService` depends on `ShippingProvider`, an interface written in the application's own vocabulary (kilograms, rupees, an immutable `Address`, a `Shipment` result).
 - Each adapter contains all translation for one provider: unit conversion, address flattening, response parsing.
 - Adding a provider is one new adapter; checkout is untouched. This is the [Open/Closed Principle (OCP)](#open-closed-principle-ocp) in practice, and the target interface also follows the Dependency Inversion Principle (DIP): the application owns the abstraction, the vendor code plugs into it.
 - Tests can pass a fake `ShippingProvider` without touching any SDK.
@@ -260,7 +275,7 @@ Trade-offs: an adapter is an extra layer to read and to keep in sync when either
 - **`java.io.InputStreamReader`** adapts a byte-oriented `InputStream` to the character-oriented `Reader` interface, decoding with a charset; `OutputStreamWriter` does the reverse.
 - **`java.util.Arrays.asList(array)`** presents an array through the `List` interface, backed by the original array (fixed size; `add` throws `UnsupportedOperationException`).
 - **`Collections.enumeration(collection)`** and **`Collections.list(enumeration)`** convert between modern collections and the legacy `Enumeration` interface.
-- **Spring MVC's `HandlerAdapter`** lets `DispatcherServlet` invoke different kinds of handlers (annotated controller methods, `HttpRequestHandler`, and others) through one interface.
+- **`java.util.concurrent.Executors.callable(Runnable, result)`** adapts a `Runnable` to the `Callable` interface, so code that only knows how to submit `Callable` tasks can run plain runnables too.
 - **SLF4J bindings and bridges** adapt the SLF4J API to a concrete backend (Logback, Log4j 2, java.util.logging), and bridge modules such as `jul-to-slf4j` adapt the other way.
 
 ## In an LLD interview
@@ -331,7 +346,17 @@ A parking lot's exit gate must accept card payments through a legacy terminal (a
 import java.util.*;
 
 // ----- Our domain: target interface, result and exception -----
-record Receipt(String orderId, long amountPaise, String reference) {}
+final class Receipt {
+    private final String orderId;
+    private final long amountPaise;
+    private final String reference;
+    Receipt(String orderId, long amountPaise, String reference) {
+        this.orderId = orderId; this.amountPaise = amountPaise; this.reference = reference;
+    }
+    String orderId() { return orderId; }
+    long amountPaise() { return amountPaise; }
+    String reference() { return reference; }
+}
 
 class PaymentDeclinedException extends RuntimeException {
     final boolean retryable;
@@ -368,11 +393,14 @@ class CardTerminalAdapter implements PaymentGateway {
 
     public Receipt charge(String orderId, long amountPaise) {
         int code = terminal.debit(amountPaise / 100.0, orderId);
-        return switch (code) {
-            case 0 -> new Receipt(orderId, amountPaise, terminal.lastAuthCode());
-            case 51 -> throw new PaymentDeclinedException("insufficient funds", false);
-            default -> throw new PaymentDeclinedException("terminal error " + code, true);
-        };
+        switch (code) {
+            case 0:
+                return new Receipt(orderId, amountPaise, terminal.lastAuthCode());
+            case 51:
+                throw new PaymentDeclinedException("insufficient funds", false);
+            default:
+                throw new PaymentDeclinedException("terminal error " + code, true);
+        }
     }
 }
 

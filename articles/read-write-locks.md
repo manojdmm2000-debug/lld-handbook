@@ -57,7 +57,7 @@ import java.util.*;
 import java.util.concurrent.*;
 
 class SynchronizedMenu {
-    private final Map<String, Integer> prices = new HashMap<>(Map.of("biryani", 250));
+    private final Map<String, Integer> prices = new HashMap<>(Collections.singletonMap("biryani", 250));
     synchronized Integer readSlowly(String dish, CountDownLatch inside, CountDownLatch letGo)
             throws InterruptedException {
         inside.countDown();                         // "I am inside a read"
@@ -72,10 +72,12 @@ public class Main {
         CountDownLatch allInside = new CountDownLatch(3), letGo = new CountDownLatch(1);
         List<Thread> readers = new ArrayList<>();
         for (int i = 0; i < 3; i++) {
-            readers.add(Thread.ofPlatform().start(() -> {
+            Thread worker = new Thread(() -> {
                 try { menu.readSlowly("biryani", allInside, letGo); }
                 catch (InterruptedException e) { Thread.currentThread().interrupt(); }
-            }));
+            });
+            worker.start();
+            readers.add(worker);
         }
         boolean together = allInside.await(300, TimeUnit.MILLISECONDS);
         System.out.println("3 readers inside at the same time: " + together);
@@ -357,17 +359,19 @@ class RateCache {
 public class Main {
     public static void main(String[] args) throws Exception {
         RateCache cache = new RateCache();
-        List<String> cities = List.of("Goa", "Jaipur", "Mumbai", "Shimla");
+        List<String> cities = Arrays.asList("Goa", "Jaipur", "Mumbai", "Shimla");
         CyclicBarrier together = new CyclicBarrier(8);
         Set<String> viewsSeen = ConcurrentHashMap.newKeySet();
         List<Thread> threads = new ArrayList<>();
         for (int t = 0; t < 8; t++) {
-            threads.add(Thread.ofPlatform().start(() -> {
+            Thread worker = new Thread(() -> {
                 try { together.await(2, TimeUnit.SECONDS); } catch (Exception e) { return; }
                 StringBuilder view = new StringBuilder();
                 for (String city : cities) view.append(city).append('=').append(cache.getOrLoad(city)).append(' ');
                 viewsSeen.add(view.toString().trim());
-            }));
+            });
+            worker.start();
+            threads.add(worker);
         }
         for (Thread t : threads) t.join(5_000);
 

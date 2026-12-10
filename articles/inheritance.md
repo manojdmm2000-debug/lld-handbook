@@ -29,7 +29,7 @@ Java allows a class to extend exactly one class (single inheritance), but implem
 | Override | Subclass provides its own version of an inherited instance method with the same signature |
 | `super` | Reference to the parent's version of a method or constructor |
 | `@Override` | Annotation that makes the compiler check you really are overriding |
-| Sealed class | Java 17 feature: the parent lists which classes may extend it with `permits` |
+| Closed hierarchy | A parent with only package-private constructors and `final` subclasses in the same package, so outside code cannot add subclasses |
 
 ### The is-a test
 
@@ -57,11 +57,11 @@ Inheritance is the tightest coupling Java offers. The subclass depends on the pa
 
 That's why many guides say "favour composition over inheritance" and why this site has a full article on [Inheritance vs Composition (when to use what)](#inheritance-vs-composition-when-to-use-what). Inheritance is still the right tool for a genuine type hierarchy with a shared skeleton, especially when you own both sides.
 
-### Sealed hierarchies
+### Closing a hierarchy in Java 8
 
-Since Java 17, `sealed abstract class Piece permits Rook, Bishop, Knight` lets the parent name its subclasses. Each permitted subclass must be `final`, `sealed` or `non-sealed`. This turns an open hierarchy into a closed set the compiler knows about, which enables exhaustive `switch` over types (Java 21 pattern matching) and stops strangers from adding subclasses that break your assumptions.
+Java 8 has no keyword that lists the permitted subclasses, but you can get most of the effect. Give the abstract parent only package-private constructors: every subclass constructor must call a parent constructor, so a class in another package cannot extend it. Then make each subclass `final`. The set of subclasses is now exactly what lives in that package, which stops strangers from adding subclasses that break your assumptions. The compiler still cannot use this to prove that an `instanceof` chain covers every case, so put type-specific behaviour in overridden methods rather than type checks. If the variants carry no per-type state, an [enum](#enums) with constant-specific methods is an even tighter closed set. (Newer Java versions add `sealed` classes with `permits`, which state the list explicitly and let the compiler check type switches.)
 
-> **Interview tip:** If you draw a hierarchy in an interview, say whether it is open or closed. "Vehicle types are a closed set for this parking lot, so I'd make `Vehicle` sealed" shows you understand that unrestricted extension is a cost, not a free feature.
+> **Interview tip:** If you draw a hierarchy in an interview, say whether it is open or closed. "Vehicle types are a closed set for this parking lot, so `Vehicle` gets a package-private constructor and each subclass is final" shows you understand that unrestricted extension is a cost, not a free feature.
 
 ## How it works in code
 
@@ -169,7 +169,7 @@ class UrgentPushNotification extends Notification {
 
 public class Main {
     public static void main(String[] args) {
-        List<Notification> all = List.of(
+        List<Notification> all = Arrays.asList(
             new EmailNotification("a@x.com"),
             new SmsNotification("+9100"),
             new UrgentPushNotification("device-7"));
@@ -245,15 +245,15 @@ Trade-off: inheritance gives concise reuse and a clean type hierarchy, but every
 
 - **`java.util.AbstractList`** is designed for inheritance: implement `get(int)` and `size()` and you inherit iteration, `contains`, `indexOf`, `equals` and more.
 - **`java.io.InputStream`** is an abstract class whose subclasses (`FileInputStream`, `ByteArrayInputStream`) must implement `read()`; the bulk `read(byte[], int, int)` has a default built on it.
-- **Jakarta Servlet `HttpServlet`** dispatches `service()` to `doGet`, `doPost` and so on, which subclasses override; a textbook template method through inheritance.
+- **`java.util.AbstractMap`** is another skeleton built for inheritance: implement `entrySet()` and you inherit `get`, `containsKey`, `size`, `equals`, `hashCode` and `toString`; override `put` as well to make the map modifiable.
 - **`java.util.Stack extends Vector`** and **`java.util.Properties extends Hashtable`** are standard examples of inheritance used for reuse that exposed unwanted methods; the `Stack` Javadoc recommends `Deque` implementations instead.
-- **Java's sealed classes (JDK 17)** let libraries declare closed hierarchies; for example, a result type can be `sealed` with only `Success` and `Failure` permitted.
+- **`java.time.ZoneId`** is a closed hierarchy in Java 8: its constructor is package-private, and its only subclasses, `ZoneOffset` and `ZoneRegion`, are `final` classes in the same package, so application code cannot invent new kinds of zone.
 
 ## In an LLD interview
 
 Inheritance appears in most problems, and interviewers check whether you use it only where is-a holds:
 
-- **Parking lot:** `Vehicle` with `Car`, `Bike`, `Truck` and `ParkingSpot` with `CompactSpot`, `LargeSpot`. Good candidates for a shallow, often sealed hierarchy. Pricing, by contrast, varies independently and is better as a strategy object.
+- **Parking lot:** `Vehicle` with `Car`, `Bike`, `Truck` and `ParkingSpot` with `CompactSpot`, `LargeSpot`. Good candidates for a shallow, often closed hierarchy. Pricing, by contrast, varies independently and is better as a strategy object.
 - **Chess:** abstract `Piece` with `King`, `Queen`, `Rook` and so on, each overriding move validation, while the base class handles shared checks such as "cannot capture your own colour".
 - **Logger / notification service:** an abstract `Appender` or `Notification` with a final `send` or `append` method and overridable delivery hooks, as shown above.
 
@@ -274,7 +274,7 @@ Inheritance appears in most problems, and interviewers check whether you use it 
 - **Forgetting `@Override`.** A typo or wrong parameter type silently creates an overload. Fix: always annotate; the compiler then checks it.
 - **Overrides that weaken the contract.** A subclass that throws `UnsupportedOperationException` for an inherited method fails the is-a test. Fix: rethink the hierarchy or split the parent's interface.
 - **Protected fields everywhere.** Subclasses reach into state the parent relies on. Fix: keep fields private and expose protected methods.
-- **Leaving classes open by accident.** A non-final public class invites subclasses you never designed for. Fix: make it `final` or `sealed` unless you intend extension.
+- **Leaving classes open by accident.** A non-final public class invites subclasses you never designed for. Fix: make it `final`, or give it package-private constructors, unless you intend extension.
 
 ## Interview questions
 
@@ -288,7 +288,7 @@ Overriding replaces an inherited instance method with the same signature in a su
 Subclasses depend on the parent's internal behaviour, so a seemingly safe change in the parent breaks them. The classic case is a `HashSet` subclass that counts in both `add` and `addAll`, where the inherited `addAll` calls `add` and every element is counted twice. Composition avoids this because the wrapper depends only on the public contract.
 
 **Q: How do you prevent a class or method from being overridden?**
-Mark the class `final` to forbid subclassing, or a method `final` to forbid overriding. Since Java 17, `sealed` classes let you allow a known list of subclasses and forbid all others.
+Mark the class `final` to forbid subclassing, or a method `final` to forbid overriding. To allow only a known set of subclasses in Java 8, give the parent package-private constructors and keep the `final` subclasses in the same package.
 
 **Q: Are constructors inherited?**
 No. A subclass must declare its own constructors, and each must call a superclass constructor as its first action, either explicitly with `super(...)` or implicitly with `super()`. If the parent has no no-argument constructor, the subclass must call one explicitly.
@@ -307,21 +307,21 @@ No, that creates channel times variant classes, and every new variant multiplies
 
 ## Practice
 
-Model chess pieces for an LLD round. Create a sealed abstract `Piece` (with `Rook`, `Bishop` and `Knight` permitted) holding a colour. A final `canMove(fromCol, fromRow, toCol, toRow)` method must reject moves off the 8x8 board and zero-length moves for every piece, then delegate to an abstract `isLegalShape(dx, dy)` that each piece implements. Ignore blocking pieces. Print a few legal and illegal moves.
+Model chess pieces for an LLD round. Create an abstract `Piece` holding a colour that only `Rook`, `Bishop` and `Knight` can extend. A final `canMove(fromCol, fromRow, toCol, toRow)` method must reject moves off the 8x8 board and zero-length moves for every piece, then delegate to an abstract `isLegalShape(dx, dy)` that each piece implements. Ignore blocking pieces. Print a few legal and illegal moves.
 
 **Hint:** Compute `dx` and `dy` as absolute differences in the base class, so subclasses only answer a pure geometry question.
 
 <details>
 <summary>Show solution</summary>
 
-The base class owns the rules every piece shares and cannot be bypassed because `canMove` is final. Each subclass is tiny and only expresses its movement shape. The hierarchy is sealed, so nobody can add a piece the rest of the engine does not know about.
+The base class owns the rules every piece shares and cannot be bypassed because `canMove` is final. Each subclass is tiny and only expresses its movement shape. The constructor is package-private and every subclass is `final`, so code outside the package cannot add a piece the rest of the engine does not know about.
 
 ```java
 import java.util.*;
 
-sealed abstract class Piece permits Rook, Bishop, Knight {
+abstract class Piece {
     private final String colour;
-    Piece(String colour) { this.colour = colour; }
+    Piece(String colour) { this.colour = colour; }   // package-private: no subclasses from other packages
 
     final boolean canMove(int fromCol, int fromRow, int toCol, int toRow) {
         if (!onBoard(fromCol, fromRow) || !onBoard(toCol, toRow)) return false;
@@ -355,7 +355,7 @@ final class Knight extends Piece {
 
 public class Main {
     public static void main(String[] args) {
-        List<Piece> pieces = List.of(new Rook("white"), new Bishop("black"), new Knight("white"));
+        List<Piece> pieces = Arrays.asList(new Rook("white"), new Bishop("black"), new Knight("white"));
         int[][] moves = { {0, 0, 0, 5}, {2, 0, 5, 3}, {1, 0, 2, 2}, {3, 3, 3, 3}, {7, 7, 8, 7} };
         for (Piece p : pieces) {
             StringBuilder line = new StringBuilder(p + ":");
@@ -387,7 +387,7 @@ Columns are the five moves in order: a straight line, a diagonal, an L-shape, a 
 | Override | Same signature, chosen at runtime, use `@Override` |
 | Not overridden | static methods and fields are hidden; private methods are not inherited |
 | Constructors | Not inherited; run top-down, `super(...)` first |
-| Lock down | `final` method or class, or `sealed` with `permits` |
+| Lock down | `final` method or class, or package-private constructors |
 | Main risk | Fragile base class, tight coupling |
 | Default stance | Prefer composition unless is-a is genuine |
 
@@ -399,6 +399,6 @@ Columns are the five moves in order: a straight line, a diagonal, an L-shape, a 
   {"q": "What happens if a constructor calls a method that a subclass overrides?", "options": ["The subclass version runs before the subclass's fields are initialised", "The parent version always runs", "It does not compile", "The JVM throws an error"], "answer": 0, "why": "Dynamic dispatch applies in constructors too, so the override sees default field values."},
   {"q": "Why is java.util.Stack extending Vector considered a design mistake?", "options": ["Vector is too slow", "Stack must be generic", "Vector is final", "Stack inherits methods like insertElementAt that let callers break stack order"], "answer": 3, "why": "Inheriting exposes every parent method, so the subclass cannot enforce last-in-first-out."},
   {"q": "Parent has `static String tag()` returning \"P\"; Child declares its own `static String tag()` returning \"C\". What does `Parent p = new Child(); p.tag()` return?", "options": ["\"C\"", "\"P\"", "It does not compile", "It throws at runtime"], "answer": 1, "why": "Static methods are hidden, not overridden, so the declared type Parent decides which method runs."},
-  {"q": "A subclass of a sealed class must be declared as which of these?", "options": ["abstract only", "public", "final, sealed or non-sealed", "static"], "answer": 2, "why": "Java requires every permitted subclass to state how it continues the hierarchy: closed (final), restricted (sealed) or open (non-sealed)."}
+  {"q": "In Java 8, how can an abstract Piece class stop classes in other packages from extending it?", "options": ["Declare the class static", "Give it only package-private constructors", "Make all its methods public", "Annotate it with @Override"], "answer": 1, "why": "Every subclass constructor must call a parent constructor; if none is visible outside the package, no outside class can extend it."}
 ]
 ```

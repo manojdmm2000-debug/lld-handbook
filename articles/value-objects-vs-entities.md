@@ -22,8 +22,8 @@ This distinction comes from Eric Evans' *Domain-Driven Design* (2003), and it is
 | Mutability | Usually mutable over a lifecycle | Immutable; "change" means replace |
 | Lifespan | Tracked, persisted, referenced by ID | Lives inside an entity or is computed |
 | Examples | Customer, Order, StockBatch, Booking | Money, Address, Quantity, DateRange, Email |
-| Java shape | Class with an `id` and behaviour | `record` or final class with value `equals` |
-| JPA mapping | `@Entity` with `@Id` | `@Embeddable` (or an `AttributeConverter`) |
+| Java shape | Class with an `id` and behaviour | Final class with final fields and value `equals`/`hashCode` |
+| Persistence | Its own table row with a primary key | Columns inside the owner's row (or a single column) |
 
 ### Asking the right question
 
@@ -53,7 +53,7 @@ Entities should compare by ID only, and that ID should be stable for the object'
 
 Entities are where behaviour and lifecycle live in a [rich domain model](#anemic-vs-rich-domain-model), and they usually *contain* value objects: a `Booking` holds a `DateRange`, a `Money` price and a `GuestId`. When something about the booking changes, the entity replaces the whole value (`this.dates = newRange`) rather than editing it. Value objects can contain other value objects, but should not hold references to entities; they refer to entities by ID value types such as `CustomerId`. Groups of entities and values with one root form an aggregate, covered in [Domain Models](#domain-models).
 
-> **Interview tip:** When you list classes in an LLD round, tag each one: "Booking, Show and User are entities with IDs; Money, SeatId, DateRange and Email are value objects, implemented as records." Interviewers frequently follow up with "how would you implement equals here?", and you will have already answered it.
+> **Interview tip:** When you list classes in an LLD round, tag each one: "Booking, Show and User are entities with IDs; Money, SeatId, DateRange and Email are value objects, implemented as immutable final classes with value-based equals." Interviewers frequently follow up with "how would you implement equals here?", and you will have already answered it.
 
 ## How it works in code
 
@@ -72,7 +72,9 @@ class StockBatch {
     String sku; int quantity; String bin;
     StockBatch(String sku, int quantity, String bin) { this.sku = sku; this.quantity = quantity; this.bin = bin; }
     @Override public boolean equals(Object o) {
-        return o instanceof StockBatch b && b.sku.equals(sku) && b.quantity == quantity && b.bin.equals(bin);
+        if (!(o instanceof StockBatch)) return false;
+        StockBatch b = (StockBatch) o;
+        return b.sku.equals(sku) && b.quantity == quantity && b.bin.equals(bin);
     }
     @Override public int hashCode() { return Objects.hash(sku, quantity, bin); }
 }
@@ -109,19 +111,44 @@ Two real pallets collapse into one, a mutated batch gets lost inside the set, an
 ```java
 import java.util.*;
 
-record Quantity(int amount, String unit) {
-    Quantity {
+final class Quantity {                         // value object
+    private final int amount;
+    private final String unit;
+
+    Quantity(int amount, String unit) {
         if (amount < 0) throw new IllegalArgumentException("quantity cannot be negative");
-        Objects.requireNonNull(unit);
+        this.amount = amount;
+        this.unit = Objects.requireNonNull(unit);
     }
+    int amount() { return amount; }
+    String unit() { return unit; }
+
     Quantity minus(Quantity other) {
         if (!unit.equals(other.unit)) throw new IllegalArgumentException("unit mismatch");
         return new Quantity(amount - other.amount, unit);
     }
+
+    @Override public boolean equals(Object o) {
+        if (!(o instanceof Quantity)) return false;
+        Quantity q = (Quantity) o;
+        return q.amount == amount && q.unit.equals(unit);
+    }
+    @Override public int hashCode() { return Objects.hash(amount, unit); }
 }
 
-record BinLocation(String aisle, String shelf) {
-    public String toString() { return aisle + "-" + shelf; }
+final class BinLocation {                      // value object
+    private final String aisle;
+    private final String shelf;
+
+    BinLocation(String aisle, String shelf) { this.aisle = aisle; this.shelf = shelf; }
+
+    @Override public boolean equals(Object o) {
+        if (!(o instanceof BinLocation)) return false;
+        BinLocation b = (BinLocation) o;
+        return b.aisle.equals(aisle) && b.shelf.equals(shelf);
+    }
+    @Override public int hashCode() { return Objects.hash(aisle, shelf); }
+    @Override public String toString() { return aisle + "-" + shelf; }
 }
 
 final class StockBatch {
@@ -137,7 +164,9 @@ final class StockBatch {
     void pick(Quantity q) { quantity = quantity.minus(q); }
     void moveTo(BinLocation newBin) { bin = newBin; }
 
-    @Override public boolean equals(Object o) { return o instanceof StockBatch b && b.batchId.equals(batchId); }
+    @Override public boolean equals(Object o) {
+        return o instanceof StockBatch && ((StockBatch) o).batchId.equals(batchId);
+    }
     @Override public int hashCode() { return batchId.hashCode(); }
     @Override public String toString() { return batchId + " " + sku + " " + quantity.amount() + " " + quantity.unit() + " @" + bin; }
 }
@@ -176,7 +205,7 @@ Same bin? true
 Rejected: unit mismatch
 ```
 
-`StockBatch` is an entity: its `batchId` defines it, so two identical-looking pallets stay distinct, and picking or moving it doesn't change its hash code. `Quantity` and `BinLocation` are value objects as records: equal when their values match, immutable, and validating themselves. A quantity change replaces the value object rather than editing it, and mixing bags with kilograms is caught by the value type itself, not by every caller.
+`StockBatch` is an entity: its `batchId` defines it, so two identical-looking pallets stay distinct, and picking or moving it doesn't change its hash code. `Quantity` and `BinLocation` are value objects written as immutable final classes: their hand-written `equals` and `hashCode` compare values, their fields are final, and they validate themselves. (Later Java versions can generate exactly this with a `record`; in Java 8 you write it out.) A quantity change replaces the value object rather than editing it, and mixing bags with kilograms is caught by the value type itself, not by every caller.
 
 ## Diagram
 
@@ -195,20 +224,24 @@ classDiagram
     }
     class Quantity {
         <<ValueObject>>
-        +int amount
-        +String unit
+        -int amount
+        -String unit
+        +amount() int
+        +unit() String
         +minus(other) Quantity
+        +equals(o) boolean
     }
     class BinLocation {
         <<ValueObject>>
-        +String aisle
-        +String shelf
+        -String aisle
+        -String shelf
+        +equals(o) boolean
     }
     StockBatch *-- Quantity : has
     StockBatch *-- BinLocation : stored at
 ```
 
-The `StockBatch` entity carries identity (`batchId`) and lifecycle, while the `Quantity` and `BinLocation` records it holds are immutable descriptions that get swapped out by `pick` and `moveTo`.
+The `StockBatch` entity carries identity (`batchId`) and lifecycle, while the `Quantity` and `BinLocation` values it holds are immutable descriptions that get swapped out by `pick` and `moveTo`.
 
 ## When to use it and when not to
 
@@ -219,15 +252,14 @@ The `StockBatch` entity carries identity (`batchId`) and lifecycle, while the `Q
 | Other objects refer to it by ID | It is always owned by, or embedded in, something else |
 | It has a lifecycle (created, updated, closed) | It is a measurement, amount, range or description |
 
-Trade-off: value objects add small types and some mapping work (JPA embeddables or converters, JSON serialisers). That cost is repaid quickly in validation and clarity, but wrapping truly incidental strings (a free-text comment) adds noise without catching bugs. Entities add identity management: who generates IDs, when, and how uniqueness is guaranteed across servers.
+Trade-off: value objects add small types and some mapping work (turning them into columns and back in the repository, JSON serialisers). That cost is repaid quickly in validation and clarity, but wrapping truly incidental strings (a free-text comment) adds noise without catching bugs. Entities add identity management: who generates IDs, when, and how uniqueness is guaranteed across servers.
 
 ## Real-world usage
 
-- **JPA / Jakarta Persistence**: `@Entity` classes with `@Id` model entities, while `@Embeddable` types (embedded with `@Embedded`) model value objects stored in the owner's table.
+- **Plain JDBC repositories**: an entity maps to a table row with a primary key and is loaded and saved by that key, while its value objects are stored as columns in the same row and rebuilt from the `ResultSet` on load.
 - **`java.time.LocalDate`, `java.math.BigDecimal`, `java.util.UUID`**: JDK value types with value-based `equals`, typically used as fields inside entities.
-- **Java records**: the idiomatic way to write value objects since Java 16, giving immutable fields and value equality automatically.
-- **Hibernate** supports records as embeddable value types in its 6.x line, so records can be persisted as embedded values.
-- **Spring Data repositories** are defined per aggregate root entity (`interface OrderRepository extends CrudRepository<Order, OrderId>`), reflecting that entities, not value objects, are loaded and saved by ID.
+- **`java.util.Currency`**: `Currency.getInstance("INR")` always returns the same instance for a currency code, a value object the JDK keeps canonical.
+- **ORMs such as Hibernate** distinguish entity types, which have an identifier and their own table, from embeddable types, which have no identifier and are stored in the owning entity's table.
 
 ## In an LLD interview
 
@@ -237,7 +269,7 @@ Classifying types this way is one of the fastest ways to look senior in an LLD r
 - **Splitwise:** `Expense`, `Group` and `User` are entities with IDs; `Money`, `Share` and `Email` are values. Editing an expense keeps its ID but replaces its `Money`.
 - **Parking lot:** `Ticket` and `ParkingSpot` are entities; `LicensePlate`, `Duration` and `Fee` are values. A `LicensePlate` value with normalisation (upper-case, no spaces) prevents "KA01AB1234" and "ka 01 ab 1234" being treated as different cars.
 
-**What to say:** "I split types into entities and value objects. Entities have a stable ID generated at creation, compare by that ID only, and carry the lifecycle and behaviour. Value objects such as Money, Email and DateRange are immutable records that validate themselves and compare by value, so they're safe to share and to use as map keys. Entities change by replacing their value objects, never by editing them in place."
+**What to say:** "I split types into entities and value objects. Entities have a stable ID generated at creation, compare by that ID only, and carry the lifecycle and behaviour. Value objects such as Money, Email and DateRange are immutable final classes that validate themselves and compare by value, so they're safe to share and to use as map keys. Entities change by replacing their value objects, never by editing them in place."
 
 **Red flags interviewers notice:**
 
@@ -249,7 +281,7 @@ Classifying types this way is one of the fastest ways to look senior in an LLD r
 ## Common mistakes
 
 - **Field-by-field `equals` on entities.** Equality then changes whenever state changes. Fix: compare by the immutable ID only.
-- **Mutable value objects.** If `Quantity` has a setter, shared instances leak changes across entities. Fix: make them records or final classes with final fields.
+- **Mutable value objects.** If `Quantity` has a setter, shared instances leak changes across entities. Fix: make them final classes with final fields and no setters.
 - **Primitive obsession.** `int quantity` and `String unit` passed separately let callers mix units. Fix: wrap them in a value type that validates.
 - **Comparing with `==`.** Two equal value objects are usually different instances. Fix: use `equals`, as explained in [Objects](#objects).
 - **Giving value objects database IDs.** An `Address` table shared by many customers turns a description into an accidental entity with update anomalies. Fix: embed the values in the owner.
@@ -270,8 +302,8 @@ Compare only the identity field, and make that field final and assigned at creat
 **Q: Can you give an example where the same concept is an entity in one system and a value in another?**
 A seat in a cinema booking system is an entity: seat F12 for a show is booked, released and tracked. In a seat-map renderer, a seat is just a row and number, a value. The domain's needs decide.
 
-**Q: How are value objects persisted with JPA?**
-Typically as `@Embeddable` types inside an `@Entity`, so their columns live in the owner's table, or with an `AttributeConverter` for single-column values such as an `Email`. They get no primary key of their own.
+**Q: How are value objects persisted?**
+As columns in the owning entity's row: an `expense` row might hold `amount_paise` and `payer_email`, and the repository rebuilds `Money` and `Email` from those columns when it reads the row. A single-value object like `Email` becomes one column. They get no primary key of their own; ORMs call this an embedded or embeddable type.
 
 **Q: What is primitive obsession and how do value objects fix it?**
 Using raw types like `String` and `int` for domain concepts such as emails, amounts and quantities. Value objects give those concepts a type with built-in validation and behaviour, which removes duplicated checks and prevents argument mix-ups.
@@ -287,32 +319,46 @@ Generally no. A value object should be a self-contained description; holding a l
 
 ## Practice
 
-In a Splitwise-style app, design an `Expense` entity and the value objects it needs. `Expense` has an `ExpenseId` (a record wrapping a string), a description, a `Money` amount and a payer `Email`. `Email` must normalise to lower case and reject values without `@`; `Money` must reject negative amounts. Show that two expenses with identical data are still two expenses, that editing an expense's amount keeps it findable in a `HashSet`, and that `Asha@Mail.com` and `asha@mail.com` are the same payer.
+In a Splitwise-style app, design an `Expense` entity and the value objects it needs. `Expense` has an `ExpenseId` (a small value class wrapping a string), a description, a `Money` amount and a payer `Email`. `Email` must normalise to lower case and reject values without `@`; `Money` must reject negative amounts. Show that two expenses with identical data are still two expenses, that editing an expense's amount keeps it findable in a `HashSet`, and that `Asha@Mail.com` and `asha@mail.com` are the same payer.
 
-**Hint:** Value objects are records with compact constructors; the entity's `equals` and `hashCode` use only the `ExpenseId`.
+**Hint:** Value objects are final classes that validate in their constructors and implement `equals` and `hashCode` over their values; the entity's `equals` and `hashCode` use only the `ExpenseId`.
 
 <details>
 <summary>Show solution</summary>
 
-`ExpenseId`, `Money` and `Email` are value objects with self-validation and value equality; `Email` normalises in its compact constructor so equality works on the normalised form. `Expense` is the entity: its identity never changes, and changing the amount replaces the `Money` value.
+`ExpenseId`, `Money` and `Email` are value objects with self-validation and value equality; `Email` normalises in its constructor so equality works on the normalised form. `Expense` is the entity: its identity never changes, and changing the amount replaces the `Money` value.
 
 ```java
 import java.util.*;
 
-record ExpenseId(String value) {}
+final class ExpenseId {
+    private final String value;
+    ExpenseId(String value) { this.value = Objects.requireNonNull(value); }
+    String value() { return value; }
+    @Override public boolean equals(Object o) { return o instanceof ExpenseId && ((ExpenseId) o).value.equals(value); }
+    @Override public int hashCode() { return value.hashCode(); }
+}
 
-record Money(long paise) {
-    Money {
+final class Money {
+    private final long paise;
+    Money(long paise) {
         if (paise < 0) throw new IllegalArgumentException("amount cannot be negative");
+        this.paise = paise;
     }
+    @Override public boolean equals(Object o) { return o instanceof Money && ((Money) o).paise == paise; }
+    @Override public int hashCode() { return Long.hashCode(paise); }
     @Override public String toString() { return "Rs " + paise / 100 + "." + String.format("%02d", paise % 100); }
 }
 
-record Email(String value) {
-    Email {
+final class Email {
+    private final String value;
+    Email(String value) {
         if (value == null || !value.contains("@")) throw new IllegalArgumentException("invalid email: " + value);
-        value = value.trim().toLowerCase();
+        this.value = value.trim().toLowerCase();
     }
+    String value() { return value; }
+    @Override public boolean equals(Object o) { return o instanceof Email && ((Email) o).value.equals(value); }
+    @Override public int hashCode() { return value.hashCode(); }
 }
 
 final class Expense {
@@ -328,7 +374,7 @@ final class Expense {
     void correctAmount(Money newAmount) { amount = newAmount; }
     Email paidBy() { return paidBy; }
 
-    @Override public boolean equals(Object o) { return o instanceof Expense e && e.id.equals(id); }
+    @Override public boolean equals(Object o) { return o instanceof Expense && ((Expense) o).id.equals(id); }
     @Override public int hashCode() { return id.hashCode(); }
     @Override public String toString() { return id.value() + " " + description + " " + amount + " by " + paidBy.value(); }
 }
@@ -338,7 +384,7 @@ public class Main {
         Expense dinner1 = new Expense(new ExpenseId("E1"), "Dinner", new Email("Asha@Mail.com"), new Money(120000));
         Expense dinner2 = new Expense(new ExpenseId("E2"), "Dinner", new Email("asha@mail.com"), new Money(120000));
 
-        Set<Expense> ledger = new HashSet<>(List.of(dinner1, dinner2));
+        Set<Expense> ledger = new HashSet<>(Arrays.asList(dinner1, dinner2));
         System.out.println("Expenses tracked: " + ledger.size());
         System.out.println("Same payer? " + dinner1.paidBy().equals(dinner2.paidBy()));
 
@@ -346,7 +392,7 @@ public class Main {
         System.out.println("Still findable after edit? " + ledger.contains(dinner1));
         System.out.println(dinner1);
 
-        for (String bad : List.of("not-an-email", "-")) {
+        for (String bad : Arrays.asList("not-an-email", "-")) {
             try {
                 if (bad.equals("-")) new Money(-5); else new Email(bad);
             } catch (IllegalArgumentException e) {
@@ -375,9 +421,9 @@ Rejected: amount cannot be negative
 | Entity | Identity plus lifecycle; equals by ID only |
 | Value object | Attributes only; equals by value |
 | Mutability | Entities change; values are replaced |
-| Java | Values as records, entities as classes with a final ID |
+| Java | Values as final classes with value equals; entities as classes with a final ID |
 | IDs | Prefer surrogate IDs assigned at creation |
-| JPA | `@Entity` vs `@Embeddable` |
+| Persistence | Entity = own row and key; value = columns in the owner's row |
 | Smell | Primitive obsession |
 | Deciding test | Same data: same thing or two things? |
 
@@ -387,7 +433,7 @@ Rejected: amount cannot be negative
 [
   {"q": "Which is most naturally a value object in an e-commerce system?", "options": ["Customer", "Order", "Money amount with currency", "Shipment being tracked"], "answer": 2, "why": "A money amount is fully defined by its values and is interchangeable with an equal amount."},
   {"q": "An entity's equals compares all fields, and the entity sits in a HashSet. Its quantity changes. What is the likely result?", "options": ["contains() may now return false for it", "The set re-sorts itself", "Nothing changes", "A ConcurrentModificationException"], "answer": 0, "why": "Its hash code changed, so the set looks in the wrong bucket."},
-  {"q": "Why should a value object usually not have its own database primary key?", "options": ["Databases forbid it", "It makes queries slower", "Records cannot be saved", "It turns a description into an accidental entity shared by many owners"], "answer": 3, "why": "Shared rows create update anomalies; embedding the values in the owner keeps them independent."},
+  {"q": "Why should a value object usually not have its own database primary key?", "options": ["Databases forbid it", "It makes queries slower", "Final classes cannot be saved", "It turns a description into an accidental entity shared by many owners"], "answer": 3, "why": "Shared rows create update anomalies; embedding the values in the owner keeps them independent."},
   {"q": "Entity IDs are assigned by the database on save, and equals compares IDs. What happens with two new, unsaved entities?", "options": ["They are always unequal", "They may compare as equal (both null) or throw, depending on equals", "The database assigns IDs immediately", "Java generates temporary IDs"], "answer": 1, "why": "Before saving, both IDs are null, so ID-based equality breaks unless IDs are assigned at creation."},
   {"q": "A Booking value object needs to know its customer. What should it hold?", "options": ["A live Customer entity reference", "A copy of every Customer field", "A CustomerId value", "Nothing; look it up by name"], "answer": 2, "why": "Value objects refer to entities by ID values, which keeps them self-contained and immutable."}
 ]

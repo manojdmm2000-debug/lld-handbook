@@ -19,11 +19,11 @@ A cab booking platform keeps a fare table: base fare, per-kilometre rate and a s
 
 - all fields `private final`,
 - no setters or other mutating methods,
-- the class cannot be subclassed to add mutability (make it `final`, or use a `record`),
+- the class cannot be subclassed to add mutability (make it `final`; newer Java versions also offer records, which are implicitly final),
 - mutable components (arrays, lists, dates) are defensively copied on the way in and never handed out directly,
 - `this` does not escape during construction.
 
-**Shallow** immutability fixes only the references; **deep** immutability means everything reachable is immutable too. A `record` with a `List` component is only shallowly immutable unless its compact constructor copies the list with `List.copyOf`.
+**Shallow** immutability fixes only the references; **deep** immutability means everything reachable is immutable too. A final class with a `List` field is only shallowly immutable unless its constructor copies the list, for example `Collections.unmodifiableList(new ArrayList<>(dishes))`.
 
 ### Why that makes it thread-safe
 
@@ -51,7 +51,7 @@ Readers never block and never see a mixed state; writers pay for a copy. This is
 
 Brian Goetz's term **effectively immutable** describes an object that is technically mutable but never modified after it is published, such as a `HashMap` filled once at startup. It is safe to share *only* if it was **safely published**: through a `final` field, a `volatile` field, a static initializer, or a thread-safe handoff like a `BlockingQueue` or `ConcurrentHashMap`. Truly immutable objects with final fields are the only kind that tolerate unsafe publication.
 
-> **Watch out:** Records cannot be modified through reflection: `Field.set` on a record's final field throws `IllegalAccessException` even after `setAccessible(true)`. Ordinary final fields of normal classes can still be changed through deep reflection in some cases, so "final" is a contract that serialization frameworks and reflection tricks can bend for non-record classes.
+> **Watch out:** In Java 8, `final` is a contract rather than an absolute barrier: after `setAccessible(true)`, `Field.set` can overwrite a non-static final instance field, which is how some serialization libraries restore objects. Never mutate a published immutable object this way; the final-field visibility guarantee covers only values set during construction, and the JIT may already have folded the old value into compiled code.
 
 ### Neighbouring ideas
 
@@ -73,11 +73,18 @@ class MutableFareTable {
 }
 
 public class Main {
+    // Java 8 helper: create and start a platform thread.
+    static Thread startThread(Runnable task) {
+        Thread t = new Thread(task);
+        t.start();
+        return t;
+    }
+
     public static void main(String[] args) throws Exception {
         MutableFareTable table = new MutableFareTable();
         CountDownLatch halfUpdated = new CountDownLatch(1), readDone = new CountDownLatch(1);
 
-        Thread pricingTeam = Thread.ofPlatform().start(() -> {
+        Thread pricingTeam = startThread(() -> {
             try {
                 table.setPerKm(12);                       // moving to version 2: (12, 20)
                 halfUpdated.countDown();
@@ -102,7 +109,7 @@ valid tables: (11, 10) and (12, 20). Mixed read is a fare that never existed.
 
 Note that both fields are `volatile`: visibility is not the problem. The problem is that two writes form one logical change, and a reader can land between them.
 
-The fix uses a `record` (all fields final, no setters) whose constructor refuses inconsistent values, and an `AtomicReference` that a writer swaps 100,000 times while four readers check the invariant 800,000 times in total.
+The fix uses an immutable final class (all fields final, no setters) whose constructor refuses inconsistent values, and an `AtomicReference` that a writer swaps 100,000 times while four readers check the invariant 800,000 times in total.
 
 ```java
 import java.util.*;
@@ -110,11 +117,20 @@ import java.util.concurrent.atomic.*;
 
 // Immutable snapshot: all fields final, set once in the constructor, no setters.
 // Invariant: surgeMultiplierPct is always version * 10, perKm is always version + 10.
-record FareTable(int version, int baseFare, int perKm, int surgeMultiplierPct) {
-    FareTable {
+final class FareTable {
+    private final int version, baseFare, perKm, surgeMultiplierPct;
+
+    FareTable(int version, int baseFare, int perKm, int surgeMultiplierPct) {
         if (perKm != version + 10 || surgeMultiplierPct != version * 10)
             throw new IllegalArgumentException("inconsistent table");
+        this.version = version; this.baseFare = baseFare;
+        this.perKm = perKm; this.surgeMultiplierPct = surgeMultiplierPct;
     }
+    int version() { return version; }
+    int baseFare() { return baseFare; }
+    int perKm() { return perKm; }
+    int surgeMultiplierPct() { return surgeMultiplierPct; }
+
     static FareTable ofVersion(int v) { return new FareTable(v, 50, v + 10, v * 10); }
     FareTable next() { return ofVersion(version + 1); }   // "modify" = build a new one
     boolean consistent() { return perKm == version + 10 && surgeMultiplierPct == version * 10; }
@@ -181,12 +197,17 @@ int price = t.baseFare() + km * t.perKm();
 Defensive copying matters when a component is a collection:
 
 ```java
-record Menu(List<String> dishes) {
-    Menu { dishes = List.copyOf(dishes); }   // unmodifiable copy; caller's list can change freely
+final class Menu {
+    private final List<String> dishes;
+    Menu(List<String> dishes) {
+        // copy first (caller's list can change freely), then wrap so nobody can modify ours
+        this.dishes = Collections.unmodifiableList(new ArrayList<>(dishes));
+    }
+    List<String> dishes() { return dishes; }   // safe to hand out: a read-only view of a private copy
 }
 ```
 
-Without the copy, the record's field is final but the list it points to is still mutable by whoever passed it in.
+Without the copy, the field is final but the list it points to is still mutable by whoever passed it in. Without the wrapper, anyone calling `dishes()` could modify the internal copy.
 
 ## Diagram
 
@@ -223,10 +244,10 @@ Trade-offs:
 
 - `String`, boxed primitives, `BigDecimal`, `BigInteger` and the `java.time` types (`LocalDate`, `Instant`, `Duration`) are immutable and documented as thread-safe.
 - `java.time.format.DateTimeFormatter` is immutable and replaces the classic bug of sharing a mutable `SimpleDateFormat` between threads.
-- `List.of`, `Set.of`, `Map.of` and `List.copyOf` (Java 9 and 10+) produce unmodifiable collections, the usual tool for defensive copies in records.
+- `Collections.unmodifiableList`, `unmodifiableMap` and `unmodifiableSet` wrapped around a private copy (`new ArrayList<>(source)`) are the Java 8 tools for defensive copies; the wrapper alone is only a read-only view of a collection someone else may still change.
 - `java.util.concurrent.CopyOnWriteArrayList` and `CopyOnWriteArraySet` publish a fresh internal array on each write so iteration never needs a lock.
 - Guava's `ImmutableList` and `ImmutableMap` are widely used for shared, read-only collections.
-- Event-driven systems such as Kafka-based services commonly model events as immutable records, so a message cannot change after it is produced.
+- Event-driven systems such as Kafka-based services commonly model events as immutable value objects, so a message cannot change after it is produced.
 
 ## In an LLD interview
 
@@ -234,7 +255,7 @@ Trade-offs:
 - **Rate limiter or API gateway**: per-client limit rules (`RateLimitConfig`) are reloaded from config; swapping an immutable rule set avoids locking on every request.
 - **Parking lot, hotel, splitwise**: value objects such as `Money`, `ParkingTicket` or `DateRange` should be immutable so they can be passed between threads and used as map keys safely.
 
-**What to say:** "Reads of the fare table vastly outnumber writes, so I'll make `FareTable` an immutable record and hold the current version in an `AtomicReference`. Each quote grabs one snapshot and uses it throughout, so it never mixes old and new values, and reads need no locks. An update builds a new table and swaps it with `updateAndGet`, so two admins updating at once can't lose a change. If the table were huge and updated constantly, I'd reconsider and use a concurrent map or a read-write lock."
+**What to say:** "Reads of the fare table vastly outnumber writes, so I'll make `FareTable` an immutable final class and hold the current version in an `AtomicReference`. Each quote grabs one snapshot and uses it throughout, so it never mixes old and new values, and reads need no locks. An update builds a new table and swaps it with `updateAndGet`, so two admins updating at once can't lose a change. If the table were huge and updated constantly, I'd reconsider and use a concurrent map or a read-write lock."
 
 **Red flags interviewers notice:**
 
@@ -245,7 +266,7 @@ Trade-offs:
 
 ## Common mistakes
 
-- **Marking fields `final` but storing a mutable `List` or array.** Callers can still modify it. Fix: `List.copyOf` in the constructor.
+- **Marking fields `final` but storing a mutable `List` or array.** Callers can still modify it. Fix: copy in the constructor and wrap the copy with `Collections.unmodifiableList`.
 - **Exposing internal arrays through getters.** Fix: return a copy or an unmodifiable view.
 - **Letting `this` escape in the constructor** by starting a thread or registering a listener, which voids the final-field guarantee. Fix: a static factory that registers after construction.
 - **Storing the snapshot in a plain non-volatile field** that is reassigned, so readers may never see the new version. Fix: `volatile` or `AtomicReference`.
@@ -273,7 +294,7 @@ Allocation and copying on every change, plus GC pressure, and CAS retries that r
 One that is mutable in principle but never modified after publication, such as a `HashMap` filled once at startup. It is thread-safe only if safely published, for example via a `final` or `volatile` field or a concurrent collection.
 
 **Q: Which immutable classes from the JDK can you name?**
-`String`, the boxed primitives like `Integer`, `BigDecimal`, `BigInteger`, the `java.time` types such as `LocalDate` and `Instant`, and collections from `List.of` and `Map.of`.
+`String`, the boxed primitives like `Integer`, `BigDecimal`, `BigInteger`, the `java.time` types such as `LocalDate` and `Instant`, and the immutable collections returned by `Collections.emptyList()` and `Collections.singletonList(...)`.
 
 **Q: Follow-up: your config snapshot is immutable but some threads keep using the old config for minutes. Why?**
 The reference holding the snapshot is probably a plain field without `volatile`, so the JIT may hoist the read out of a loop or the thread may never see the new value. Or a long-running task captured the snapshot once at startup by design. Make the reference volatile or atomic, and re-read it at a sensible boundary such as each request.
@@ -285,7 +306,7 @@ Use `AtomicReference.updateAndGet(old -> old.with(key, value))`. If the other ad
 
 A food delivery app routes each city to a warehouse. Design an immutable `RouteTable` with a method `withRoute(city, warehouse)` that returns a new table, and a `RoutingService` holding the current table. Run four admin threads that each add 250 distinct cities concurrently while two reader threads look up routes. Print the final number of routes, whether any update was lost, and whether readers ever saw a table whose stored count disagreed with its map size.
 
-**Hint:** Let the record's compact constructor copy the map and validate `count == routes.size()`, and use `updateAndGet` for writers.
+**Hint:** Let the constructor copy the map and validate `count == routes.size()`, and use `updateAndGet` for writers.
 
 <details>
 <summary>Show solution</summary>
@@ -296,12 +317,20 @@ Each `withRoute` builds a fresh unmodifiable map, so no published table ever cha
 import java.util.*;
 import java.util.concurrent.atomic.*;
 
-record RouteTable(Map<String, String> routes, int count) {
-    RouteTable {
-        routes = Map.copyOf(routes);                      // deep enough: keys and values are Strings
-        if (count != routes.size()) throw new IllegalArgumentException("count mismatch");
+final class RouteTable {
+    private final Map<String, String> routes;
+    private final int count;
+
+    RouteTable(Map<String, String> routes, int count) {
+        // copy, then wrap: deep enough because keys and values are immutable Strings
+        this.routes = Collections.unmodifiableMap(new HashMap<>(routes));
+        if (count != this.routes.size()) throw new IllegalArgumentException("count mismatch");
+        this.count = count;
     }
-    static RouteTable empty() { return new RouteTable(Map.of(), 0); }
+    Map<String, String> routes() { return routes; }
+    int count() { return count; }
+
+    static RouteTable empty() { return new RouteTable(Collections.<String, String>emptyMap(), 0); }
     RouteTable withRoute(String city, String warehouse) {
         Map<String, String> next = new HashMap<>(routes);
         next.put(city, warehouse);
@@ -316,6 +345,13 @@ class RoutingService {
 }
 
 public class Main {
+    // Java 8 helper: create and start a platform thread.
+    static Thread startThread(Runnable task) {
+        Thread t = new Thread(task);
+        t.start();
+        return t;
+    }
+
     public static void main(String[] args) throws InterruptedException {
         RoutingService service = new RoutingService();
         AtomicBoolean writersDone = new AtomicBoolean();
@@ -324,13 +360,13 @@ public class Main {
         List<Thread> admins = new ArrayList<>();
         for (int a = 0; a < 4; a++) {
             int admin = a;
-            admins.add(Thread.ofPlatform().start(() -> {
+            admins.add(startThread(() -> {
                 for (int i = 0; i < 250; i++) service.addRoute("city-" + admin + "-" + i, "wh-" + admin);
             }));
         }
         List<Thread> readers = new ArrayList<>();
         for (int r = 0; r < 2; r++) {
-            readers.add(Thread.ofPlatform().start(() -> {
+            readers.add(startThread(() -> {
                 while (!writersDone.get()) {
                     RouteTable t = service.snapshot();     // one snapshot per check
                     if (t.count() != t.routes().size()) badReads.incrementAndGet();
@@ -364,7 +400,7 @@ city-3-249 -> wh-3
 | Point | Remember |
 |---|---|
 | Immutable | State fixed after constructor |
-| Recipe | private final fields, no setters, final class or record, defensive copies |
+| Recipe | private final fields, no setters, final class, defensive copies |
 | Thread safety | No writes, so no races on the object |
 | Final fields | Visible to all threads after proper construction (JLS 17.5) |
 | The reference | Still needs volatile or AtomicReference |
@@ -376,7 +412,7 @@ city-3-249 -> wh-3
 
 ```quiz
 [
-  {"q": "A record holds a `List<String>` passed by the caller without copying. Is it safely immutable?", "options": ["Yes, record fields are final", "Yes, if the record is never subclassed", "No, the caller can still modify the list", "No, records cannot hold lists"], "answer": 2, "why": "A final field fixes the reference, not the list contents, so a defensive copy is needed."},
+  {"q": "A final class stores a `List<String>` passed by the caller in a final field without copying. Is it safely immutable?", "options": ["Yes, its fields are final", "Yes, because the class cannot be subclassed", "No, the caller can still modify the list", "No, final classes cannot hold lists"], "answer": 2, "why": "A final field fixes the reference, not the list contents, so a defensive copy is needed."},
   {"q": "What should hold the current immutable config snapshot that a writer replaces?", "options": ["A volatile field or AtomicReference", "A plain static field", "A ThreadLocal", "A local variable"], "answer": 0, "why": "The reference itself is shared mutable state and needs visibility and atomic swapping."},
   {"q": "Which JDK class is immutable and safe to share across threads?", "options": ["SimpleDateFormat", "StringBuilder", "ArrayList", "LocalDate"], "answer": 3, "why": "java.time types like LocalDate are immutable value classes."},
   {"q": "Two writers both do `ref.set(ref.get().withRoute(...))` at the same time. What can happen?", "options": ["Nothing bad, AtomicReference makes the pair atomic", "One writer's route is lost", "A ConcurrentModificationException", "Both routes are merged automatically"], "answer": 1, "why": "get then set is a check-then-act; the second set overwrites a table that lacks the first writer's route."},

@@ -104,6 +104,7 @@ There is no actual connection between a doctor and a patient here, only matching
 
 ```java
 import java.util.*;
+import java.util.stream.*;
 
 class Doctor {
     private final String name;
@@ -112,7 +113,7 @@ class Doctor {
     String name() { return name; }
     void addAppointment(Appointment a) { appointments.add(a); }
     List<Patient> patients() {
-        return appointments.stream().map(Appointment::patient).distinct().toList();
+        return appointments.stream().map(Appointment::patient).distinct().collect(Collectors.toList());
     }
 }
 
@@ -123,12 +124,22 @@ class Patient {
     String name() { return name; }
     void addAppointment(Appointment a) { appointments.add(a); }
     List<Doctor> doctors() {
-        return appointments.stream().map(Appointment::doctor).distinct().toList();
+        return appointments.stream().map(Appointment::doctor).distinct().collect(Collectors.toList());
     }
 }
 
 // Association class: carries data about the link itself (the time slot).
-record Appointment(Doctor doctor, Patient patient, String slot) {}
+final class Appointment {
+    private final Doctor doctor;
+    private final Patient patient;
+    private final String slot;
+    Appointment(Doctor doctor, Patient patient, String slot) {
+        this.doctor = doctor; this.patient = patient; this.slot = slot;
+    }
+    Doctor doctor() { return doctor; }
+    Patient patient() { return patient; }
+    String slot() { return slot; }
+}
 
 class Clinic {
     // One place keeps both directions consistent.
@@ -154,11 +165,11 @@ public class Main {
         clinic.book(rao, asha, "16:00"); // follow-up visit
 
         System.out.println(rao.name() + " sees: "
-            + rao.patients().stream().map(Patient::name).toList());
+            + rao.patients().stream().map(Patient::name).collect(Collectors.toList()));
         System.out.println(asha.name() + " sees: "
-            + asha.doctors().stream().map(Doctor::name).toList());
+            + asha.doctors().stream().map(Doctor::name).collect(Collectors.toList()));
         System.out.println(vikram.name() + " sees: "
-            + vikram.doctors().stream().map(Doctor::name).toList());
+            + vikram.doctors().stream().map(Doctor::name).collect(Collectors.toList()));
     }
 }
 ```
@@ -178,7 +189,7 @@ Key choices in this version:
 
 > **Watch out:** `addAppointment` is package-private here, which in a single file means any class can still call it. In a real codebase, put `Doctor`, `Patient`, `Appointment` and `Clinic` in one package and keep the mutators package-private, so the only public way to link them is `Clinic.book`.
 
-In real systems, JPA expresses the same idea with `@ManyToOne`, `@OneToMany` and `@ManyToMany`, and the `mappedBy` attribute marks the inverse side, leaving the other side as the owner that controls the foreign key. The same consistency concern applies: JPA does not update the other side of a bidirectional link in memory for you.
+In a relational database the same idea becomes a foreign key (many-to-one) or a join table (many-to-many); an association class such as `Appointment` is simply a join table with extra columns like `slot`. Whatever loads these rows into objects, whether a hand-written JDBC repository or an ORM, the same consistency concern applies: it is your code's job to update both sides of a bidirectional link in memory.
 
 ## Diagram
 
@@ -197,9 +208,12 @@ classDiagram
         +doctors() List
     }
     class Appointment {
-        +doctor Doctor
-        +patient Patient
-        +slot String
+        -doctor Doctor
+        -patient Patient
+        -slot String
+        +doctor() Doctor
+        +patient() Patient
+        +slot() String
     }
     class Clinic {
         +book(d, p, slot) Appointment
@@ -229,9 +243,8 @@ Trade-offs to mention:
 
 ## Real-world usage
 
-- **JPA / Jakarta Persistence:** `@ManyToOne`, `@OneToMany(mappedBy = ...)`, `@ManyToMany` and `@JoinTable` map associations to foreign keys and join tables; an association class like `Appointment` usually becomes its own `@Entity`.
+- **Relational schemas behind JDBC code:** a many-to-one association is a foreign key column and a many-to-many association is a join table; an association class like `Appointment` becomes a join table with its own columns and usually its own primary key.
 - **Hibernate's guidance on bidirectional links:** its user guide recommends helper methods such as `addPhone`/`removePhone` that update both sides, the same idea as `Clinic.book`.
-- **Spring Data JDBC `AggregateReference`:** a typed wrapper for referencing another aggregate by ID instead of by object, encouraging ID-based associations across aggregate boundaries.
 - **Jackson `@JsonManagedReference` and `@JsonBackReference`:** annotations that let a bidirectional association be serialised without infinite recursion.
 - **`java.util.logging.Logger.getParent()`:** each logger holds an association to a parent logger with an independent lifecycle, a reflexive association in the JDK.
 
@@ -283,7 +296,7 @@ Within one module or aggregate, an object reference is fine and convenient. Acro
 A `1` end is usually a required constructor parameter stored in a final field, `0..1` is a nullable field or an `Optional` getter, and `*` is a collection. Getting this right in the constructor signature enforces the multiplicity instead of just documenting it.
 
 **Q: Follow-up: you print a `Doctor` and get a `StackOverflowError`. What happened?**
-Bidirectional associations create cycles: `Doctor` refers to appointments that refer back to the doctor. If `toString`, `equals` or `hashCode` follow references on both sides (records do this automatically for their components), they recurse forever. Base them on identity or IDs, or exclude one direction.
+Bidirectional associations create cycles: `Doctor` refers to appointments that refer back to the doctor. If `toString`, `equals` or `hashCode` follow references on both sides (as IDE-generated versions that include every field do), they recurse forever. Base them on identity or IDs, or exclude one direction.
 
 **Q: Follow-up: an appointment is cancelled. What must happen to the association?**
 The link must be removed from both ends in one operation, for example `Clinic.cancel(appointment)` removing it from the doctor's and the patient's lists. Better still, keep the appointment with a `CANCELLED` status if history matters, since the association class is a domain record, not just a pointer.
@@ -301,6 +314,7 @@ Model course enrollment for a university. A `Student` can enrol in many `Course`
 
 ```java
 import java.util.*;
+import java.util.stream.*;
 
 class Enrollment {
     final Student student; final Course course; final String semester;
@@ -314,14 +328,14 @@ class Student {
     final String name;
     final List<Enrollment> enrollments = new ArrayList<>();
     Student(String name) { this.name = name; }
-    List<String> courses() { return enrollments.stream().map(e -> e.course.code).toList(); }
+    List<String> courses() { return enrollments.stream().map(e -> e.course.code).collect(Collectors.toList()); }
 }
 
 class Course {
     final String code; final int capacity;
     final List<Enrollment> enrollments = new ArrayList<>();
     Course(String code, int capacity) { this.code = code; this.capacity = capacity; }
-    List<String> students() { return enrollments.stream().map(e -> e.student.name).toList(); }
+    List<String> students() { return enrollments.stream().map(e -> e.student.name).collect(Collectors.toList()); }
 }
 
 class Registrar {
@@ -398,6 +412,6 @@ Ira's courses: [CS201, CS305], Joel's courses: []
   {"q": "Where should the time slot of a doctor-patient visit live?", "options": ["In Doctor", "In Patient", "In a static map", "In an Appointment association class"], "answer": 3, "why": "Data that describes the link itself belongs in an association class that references both ends."},
   {"q": "What is the main risk of a bidirectional association?", "options": ["The two sides can get out of sync", "It cannot be drawn in UML", "Java forbids circular references", "It forces composition"], "answer": 0, "why": "Both ends hold references, so forgetting to update one side leaves the model inconsistent."},
   {"q": "An association end has multiplicity 0..1. What is the most natural Java representation?", "options": ["A List that is always empty", "A required final constructor parameter", "A nullable field or an Optional-returning getter", "A static field"], "answer": 2, "why": "Zero or one means the reference may be absent, which is a nullable field or an Optional."},
-  {"q": "Two records reference each other in a cycle and you call toString(). What happens?", "options": ["It prints both objects once", "The compiler rejects the cycle", "It prints null", "It recurses until a StackOverflowError"], "answer": 3, "why": "Record toString includes every component, so mutual references recurse without end."}
+  {"q": "Two objects reference each other in a cycle, and each toString() prints all of its fields. You call toString(). What happens?", "options": ["It prints both objects once", "The compiler rejects the cycle", "It prints null", "It recurses until a StackOverflowError"], "answer": 3, "why": "Each toString calls the other's, so the mutual references recurse without end."}
 ]
 ```

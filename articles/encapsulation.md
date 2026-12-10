@@ -44,7 +44,7 @@ Most encapsulation failures come through one of three doors:
 - **Outgoing references.** Returning a live internal collection, array or mutable object lets the caller edit state without going through any method. Return an unmodifiable copy or view, or immutable elements.
 - **Incoming references.** Storing a caller's `List` or `Date` directly in a field means the caller still holds a handle to your state and can change it later. Copy mutable arguments on the way in, as well as on the way out.
 
-> **Watch out:** `Collections.unmodifiableList(list)` is a read-only *view*: callers cannot change it, but they will see later changes the owner makes. `List.copyOf(list)` (Java 10+) is an independent unmodifiable *snapshot*. Pick the view for live read access, the copy when the caller may hold the result while the object keeps changing. Note that `List.copyOf` also rejects `null` elements.
+> **Watch out:** `Collections.unmodifiableList(list)` is a read-only *view*: callers cannot change it, but they will see later changes the owner makes. `Collections.unmodifiableList(new ArrayList<>(list))` is an independent unmodifiable *snapshot*, because the view wraps a fresh copy nobody else holds. Pick the plain view for live read access, the wrapped copy when the caller may hold the result while the object keeps changing.
 
 ### Encapsulation versus abstraction
 
@@ -113,8 +113,21 @@ The fields are `private`, yet the cart has no control: quantity rules are bypass
 ```java
 import java.util.*;
 
-record CartLine(String sku, int qty, long unitPrice, boolean discounted) {
+final class CartLine {
+    private final String sku;
+    private final int qty;
+    private final long unitPrice;
+    private final boolean discounted;
+
+    CartLine(String sku, int qty, long unitPrice, boolean discounted) {
+        this.sku = sku; this.qty = qty; this.unitPrice = unitPrice; this.discounted = discounted;
+    }
+    int qty() { return qty; }
     long subtotal() { return qty * unitPrice; }
+
+    @Override public String toString() {
+        return "CartLine[sku=" + sku + ", qty=" + qty + ", unitPrice=" + unitPrice + ", discounted=" + discounted + "]";
+    }
 }
 
 class Cart {
@@ -137,7 +150,7 @@ class Cart {
         return lines.values().stream().mapToLong(CartLine::subtotal).sum();
     }
 
-    public List<CartLine> lines() { return List.copyOf(lines.values()); }
+    public List<CartLine> lines() { return Collections.unmodifiableList(new ArrayList<>(lines.values())); }
 }
 
 public class Main {
@@ -179,7 +192,7 @@ Lines: [CartLine[sku=TSHIRT, qty=3, unitPrice=499, discounted=true], CartLine[sk
 Total: 1747
 ```
 
-The total is no longer stored, so it can never go stale. Lines are immutable records, so nobody can edit a quantity behind the cart's back. `lines()` returns `List.copyOf(...)`, an unmodifiable snapshot. And because callers only see `add`, `remove`, `total` and `lines`, the switch from a list to a `LinkedHashMap` keyed by SKU was invisible to them. Notice that the "max 5" rule is written exactly once; a batch importer, a REST endpoint and a promo widget all hit the same check.
+The total is no longer stored, so it can never go stale. Lines are immutable `CartLine` objects (final fields, no setters), so nobody can edit a quantity behind the cart's back. `lines()` returns an unmodifiable view over a fresh copy, a read-only snapshot. And because callers only see `add`, `remove`, `total` and `lines`, the switch from a list to a `LinkedHashMap` keyed by SKU was invisible to them. Notice that the "max 5" rule is written exactly once; a batch importer, a REST endpoint and a promo widget all hit the same check.
 
 ## Diagram
 
@@ -196,7 +209,7 @@ sequenceDiagram
     C->>M: sum CartLine.subtotal()
     C-->>UI: 1248
     UI->>C: lines()
-    C-->>UI: List.copyOf snapshot
+    C-->>UI: unmodifiable snapshot
 ```
 
 Every request goes through the `Cart`, which consults its private map, enforces the limit before anything changes, and only ever hands out an unmodifiable snapshot.
@@ -205,7 +218,7 @@ Every request goes through the `Cart`, which consults its private map, enforces 
 
 | Encapsulate strongly when | Lighter touch is fine when |
 |---|---|
-| The object has invariants (limits, states, totals) | It is a plain data carrier such as a DTO or record |
+| The object has invariants (limits, states, totals) | It is a plain data carrier such as a DTO |
 | Many callers mutate it | It is a local helper used in one method |
 | The representation is likely to change | It is a configuration bag read once at startup |
 | It is a core domain object (cart, order, account) | It is generated code mirroring an external schema |
@@ -216,10 +229,10 @@ Trade-off: strong encapsulation means writing intention-revealing methods instea
 ## Real-world usage
 
 - **`java.util.ArrayList`** hides its backing array and grows it inside `add`; callers can never observe a list whose `size()` disagrees with its contents.
-- **`java.util.Collections.unmodifiableList`** and **`List.copyOf`** exist precisely so classes can expose collections without exposing mutation; the JDK distinguishes the live view from the snapshot.
+- **`java.util.Collections.unmodifiableList`**, `unmodifiableMap` and `unmodifiableSet` exist precisely so classes can expose collections without exposing mutation; wrapping a fresh copy turns the live view into a snapshot.
 - **`java.util.concurrent.atomic.AtomicInteger`** encapsulates its value and the low-level compare-and-set logic behind methods like `incrementAndGet`, so callers never touch the raw field.
 - **`java.lang.StringBuilder`** keeps its internal buffer private and resizes it transparently, which is why `toString()` returns a new `String` rather than sharing the buffer.
-- **JPA / Hibernate** can use field access (when `@Id` is on a field), which lets entities avoid public setters entirely and expose only domain methods; this is a common way to keep entities encapsulated.
+- **`java.util.Date` versus `java.time.LocalDate`:** `Date` has setters, so a class that stores a caller's `Date` must copy it to stay safe; Java 8's immutable `LocalDate` removes that whole class of leak, which is one reason it replaced `Date` in new code.
 
 ## In an LLD interview
 
@@ -241,7 +254,7 @@ Encapsulation is graded in almost every problem, usually silently:
 ## Common mistakes
 
 - **Equating encapsulation with private fields.** Private fields plus public setters for all of them is still fully exposed state. Fix: expose operations, not setters.
-- **Returning mutable internals.** `return items;` hands out the keys. Fix: return `List.copyOf(items)` or `Collections.unmodifiableList(items)`.
+- **Returning mutable internals.** `return items;` hands out the keys. Fix: return `Collections.unmodifiableList(new ArrayList<>(items))` or `Collections.unmodifiableList(items)`.
 - **Storing values that can be derived.** A stored `total` must be kept in sync by every mutator. Fix: compute it, and cache only if profiling proves it necessary.
 - **Accepting mutable inputs without copying.** If a constructor stores the caller's `List` directly, the caller can still change it later. Fix: copy on the way in too.
 - **Validation in the controller instead of the object.** Checking "max 5 units" in a REST handler means the batch importer skips it. Fix: put the rule in the class that owns the data.
@@ -257,7 +270,7 @@ Data hiding, usually via `private`, is one technique. Encapsulation is the broad
 Getters for values callers truly need are fine. Setters for every field usually are not, because they move the decision-making out of the object. Prefer operations named after intent, such as `applyCoupon` or `cancel`, which can enforce rules.
 
 **Q: How do you return a collection without breaking encapsulation?**
-Return an unmodifiable copy (`List.copyOf`) or view (`Collections.unmodifiableList`), or expose specific query methods like `contains(sku)`. A copy is safer if the caller might hold it while the object keeps changing, and the elements themselves should be immutable.
+Return an unmodifiable copy (`Collections.unmodifiableList(new ArrayList<>(items))`) or view (`Collections.unmodifiableList(items)`), or expose specific query methods like `contains(sku)`. A copy is safer if the caller might hold it while the object keeps changing, and the elements themselves should be immutable.
 
 **Q: What is "tell, don't ask"?**
 A guideline to tell an object to do something rather than querying its state and deciding for it. It keeps rules inside the object that owns the data and reduces duplication across callers.
@@ -272,7 +285,7 @@ Abstraction decides what a type shows the world, a simplified model. Encapsulati
 Overdone, it can lead to classes with dozens of narrow methods that callers can't compose, or to copying large collections on every read. The fix is to encapsulate invariants that matter, not every trivial field, and to offer query methods for large data.
 
 **Q: Follow-up: you return `Collections.unmodifiableList(lines)` but callers report that the list they saved earlier "changed by itself". Why?**
-An unmodifiable list is a view over the live internal list, so later changes by the owner show through. If callers keep the result around, return `List.copyOf(lines)` instead, which is an independent snapshot. Choose based on whether live visibility is a feature or a surprise.
+An unmodifiable list is a view over the live internal list, so later changes by the owner show through. If callers keep the result around, return `Collections.unmodifiableList(new ArrayList<>(lines))` instead, which is an independent snapshot. Choose based on whether live visibility is a feature or a surprise.
 
 **Q: Follow-up: the cart is now shared by two threads (web and mobile session). What changes?**
 Because all mutation already goes through `add` and `remove`, you can make those methods and `total` `synchronized`, or guard them with one private lock, and the class becomes thread-safe. Returning copies matters even more now, since a caller iterating a live view could hit a `ConcurrentModificationException`. Without encapsulation there would be no single place to lock.
@@ -290,6 +303,7 @@ The seat map is private and only three intention-named methods can change it, so
 
 ```java
 import java.util.*;
+import java.util.stream.Collectors;
 
 enum SeatStatus { FREE, HELD, BOOKED }
 
@@ -323,7 +337,8 @@ class Show {
     public List<String> availableSeats() {
         return status.entrySet().stream()
                 .filter(e -> e.getValue() == SeatStatus.FREE)
-                .map(Map.Entry::getKey).toList();
+                .map(Map.Entry::getKey)
+                .collect(Collectors.collectingAndThen(Collectors.toList(), Collections::unmodifiableList));
     }
 
     private void require(String seat, SeatStatus expected) {
@@ -348,7 +363,7 @@ public class Main {
     }
 
     public static void main(String[] args) {
-        Show show = new Show(List.of("A1", "A2", "A3", "A4"));
+        Show show = new Show(Arrays.asList("A1", "A2", "A3", "A4"));
         attempt("asha holds A1", () -> show.hold("asha", "A1"));
         attempt("ravi holds A1", () -> show.hold("ravi", "A1"));
         attempt("ravi confirms A1", () -> show.confirm("ravi", "A1"));
@@ -372,7 +387,7 @@ edit available list: rejected (null)
 Available: [A2, A3, A4]
 ```
 
-The `null` in the last rejection is the message of the `UnsupportedOperationException` thrown by the unmodifiable list returned from `toList()`.
+The `null` in the last rejection is the message of the `UnsupportedOperationException` thrown by the unmodifiable list that `availableSeats()` returns.
 
 </details>
 
@@ -394,7 +409,7 @@ The `null` in the last rejection is the message of the `UnsupportedOperationExce
 ```quiz
 [
   {"q": "A class has only private fields but a public setter for each. How encapsulated is it?", "options": ["Fully encapsulated", "Barely encapsulated: callers can still set any state", "Immutable", "Thread-safe"], "answer": 1, "why": "Setters let any caller write any value, so the class cannot protect its invariants."},
-  {"q": "What is the safest way for a Cart to expose its lines to a caller that keeps them for later?", "options": ["Return the internal ArrayList", "Make the list field public", "Return List.copyOf(lines)", "Return the list wrapped in an Optional"], "answer": 2, "why": "An unmodifiable copy prevents changes to the cart and does not change under the caller later."},
+  {"q": "What is the safest way for a Cart to expose its lines to a caller that keeps them for later?", "options": ["Return the internal ArrayList", "Make the list field public", "Return Collections.unmodifiableList(new ArrayList<>(lines))", "Return the list wrapped in an Optional"], "answer": 2, "why": "An unmodifiable copy prevents changes to the cart and does not change under the caller later."},
   {"q": "Why compute total() instead of storing a total field?", "options": ["It cannot drift out of sync with the lines", "It is required by the Java compiler", "It always uses less CPU", "It makes the class serializable"], "answer": 0, "why": "Derived state stored separately must be kept in sync by every mutator; computing it removes that burden."},
   {"q": "A constructor stores the caller's ArrayList directly in a private final field. What is the problem?", "options": ["final fields cannot hold lists", "Nothing, final makes it safe", "It will not compile", "The caller can still modify the list and bypass the object's rules"], "answer": 3, "why": "final only fixes the reference; the caller still holds the same mutable list, so the object must copy it on the way in."},
   {"q": "An Order returns Collections.unmodifiableList(lines) where each line is a mutable object with setQty. What can a caller still do?", "options": ["Add new lines", "Change the quantity of an existing line", "Remove lines", "Nothing at all"], "answer": 1, "why": "The wrapper blocks structural changes to the list, but the elements themselves are still mutable."}

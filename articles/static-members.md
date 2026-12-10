@@ -202,7 +202,7 @@ Members marked `$` (rendered underlined) belong to the `Ticket` class itself, wh
 |---|---|
 | Constants (`static final` immutable values) | Mutable business state (current user, cart) |
 | Pure functions with no state (`Math`, `Collections`) | Services with dependencies (repositories, gateways) |
-| Static factory methods (`List.of`, `Integer.valueOf`) | Anything you need to fake in tests |
+| Static factory methods (`Collections.emptyList`, `Integer.valueOf`) | Anything you need to fake in tests |
 | Nested helper types that don't need the outer instance | Caches without size limits or eviction |
 | `main`, loggers and test fixtures | IDs that must be unique across many servers |
 
@@ -211,7 +211,7 @@ Trade-off: static access is convenient (no object to pass around) but hard-codes
 ## Real-world usage
 
 - **`java.lang.Math`, `java.util.Collections`, `java.util.Objects`**: utility classes with only static methods and a private constructor.
-- **`Integer.valueOf`, `List.of`, `Optional.of`**: static factory methods; `Integer.valueOf` also serves cached instances from a static cache for small values.
+- **`Integer.valueOf`, `Collections.emptyList`, `Optional.of`**: static factory methods; `Integer.valueOf` also serves cached instances from a static cache for small values.
 - **SLF4J loggers**: the idiom `private static final Logger log = LoggerFactory.getLogger(OrderService.class);` gives one logger per class, shared by every instance.
 - **`java.util.HashMap`** declares its entry type `Node` as a static nested class, and `Map.Entry` is a nested interface (implicitly static), so entries don't carry a hidden reference to the map.
 - **`System.out`** is a `public static final PrintStream` field, which is why it can be used anywhere but is awkward to replace in tests without `System.setOut`.
@@ -249,7 +249,7 @@ Static members show up in small but telling places:
 Not directly, because there is no `this`. It can access instance fields of an object passed to it as a parameter, or one it creates.
 
 **Q: Why is `main` traditionally static?**
-The JVM needs to call it before any object of the class exists, so a static method lets the launcher invoke it on the class directly. Since Java 25 (JEP 512) the launcher also accepts instance `main` methods by creating an object first, but `public static void main(String[] args)` remains the standard form.
+The JVM needs to call it before any object of the class exists, so a static method lets the launcher invoke it on the class directly. Much newer JDK releases also let the launcher accept instance `main` methods by creating an object first, but in Java 8 (the version used on this site) `public static void main(String[] args)` is the only form the launcher accepts.
 
 **Q: Are static fields thread-safe?**
 No. They are shared by all threads, so mutable statics need the same care as any shared state: atomics, locks or immutability. Static initialisation itself is thread-safe, which is why static final constants are safe to publish.

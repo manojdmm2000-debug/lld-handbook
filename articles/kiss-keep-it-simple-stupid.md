@@ -71,9 +71,26 @@ public class Main {
     }
 }
 
-record Ticket(String seat, boolean matinee, boolean student) {}
+final class Ticket {
+    private final String seat;
+    private final boolean matinee, student;
+    Ticket(String seat, boolean matinee, boolean student) { this.seat = seat; this.matinee = matinee; this.student = student; }
+    String seat() { return seat; }
+    boolean matinee() { return matinee; }
+    boolean student() { return student; }
+}
 
-record Rule(int priority, Predicate<Ticket> when, DoubleUnaryOperator apply) {}
+final class Rule {
+    private final int priority;
+    private final Predicate<Ticket> when;
+    private final DoubleUnaryOperator apply;
+    Rule(int priority, Predicate<Ticket> when, DoubleUnaryOperator apply) {
+        this.priority = priority; this.when = when; this.apply = apply;
+    }
+    int priority() { return priority; }
+    Predicate<Ticket> when() { return when; }
+    DoubleUnaryOperator apply() { return apply; }
+}
 
 class PricingEngine {
     private final List<Rule> rules = new ArrayList<>();
@@ -113,7 +130,14 @@ public class Main {
 
 enum Seat { REGULAR, RECLINER }
 
-record Ticket(Seat seat, boolean matinee, boolean student) {}
+final class Ticket {
+    private final Seat seat;
+    private final boolean matinee, student;
+    Ticket(Seat seat, boolean matinee, boolean student) { this.seat = seat; this.matinee = matinee; this.student = student; }
+    Seat seat() { return seat; }
+    boolean matinee() { return matinee; }
+    boolean student() { return student; }
+}
 
 class TicketPricer {
     private static final double RECLINER_SURCHARGE = 150;
@@ -165,9 +189,12 @@ classDiagram
         +price()
     }
     class Ticket {
-        +seat
-        +matinee
-        +student
+        -seat
+        -matinee
+        -student
+        +seat()
+        +matinee()
+        +student()
     }
     class Seat {
         <<enumeration>>
@@ -178,7 +205,7 @@ classDiagram
     Ticket --> Seat
 ```
 
-The simple design is one pricer with named constants reading a plain `Ticket` record; there is no registry, priority or rule object to trace.
+The simple design is one pricer with named constants reading a plain immutable `Ticket` class; there is no registry, priority or rule object to trace.
 
 ## When to use it and when not to
 
@@ -193,12 +220,11 @@ The trade-off: a simple design may need to be reworked when requirements grow. T
 
 ## Real-world usage
 
-- **`List.of`, `Set.of` and `Map.of`** (Java 9) replace several lines of construction and wrapping with one call for small immutable collections.
-- **`Files.readString` and `Files.writeString`** (Java 11) read or write a whole text file in one call instead of manual reader and stream handling.
-- **Records** (final in Java 16) declare a plain data carrier in one line, with the compiler generating the constructor, accessors, `equals`, `hashCode` and `toString`.
-- **The source-file launcher** (JEP 330, Java 11) runs `java Main.java` without a separate compile step, which is how every program on this site is run.
-- **`java.net.http.HttpClient`** (Java 11) offers a far simpler request and response API than the older `HttpURLConnection`.
-- **Compact source files and instance `main` methods** (JEP 512, final in Java 25) let a beginner write a program without a class declaration or `public static void main(String[] args)`.
+- **Lambdas and `java.util.function`** (Java 8) replace a five-line anonymous inner class with one expression for single-method callbacks such as a `Comparator` or `Runnable`.
+- **`Comparator.comparing(...).thenComparing(...)`** (Java 8) states a sort order in one readable line instead of a hand-written `compare` method full of branches.
+- **`Map.getOrDefault`, `computeIfAbsent` and `merge`** (Java 8) replace check-then-put boilerplate for counters and grouping with a single call.
+- **`Files.readAllLines` and `Files.write`** (`java.nio.file`, Java 7) read or write a whole small text file in one call instead of manual reader and stream handling.
+- **try-with-resources** (Java 7) closes files and connections automatically, replacing nested `finally` blocks that were easy to get wrong.
 
 ## In an LLD interview
 
@@ -265,13 +291,14 @@ A hospital appointment service must send one reminder per appointment. Use SMS i
 One small class with guard clauses covers every rule, keeps the priority (phone before email) visible, and returns `Optional.empty()` when no reminder applies. A chain or registry would only be worth it if channels were added often or configured at runtime, which the requirements do not say.
 
 ```java
+import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 
 public class Main {
     public static void main(String[] args) {
         ReminderPlanner planner = new ReminderPlanner();
-        List<Appointment> today = List.of(
+        List<Appointment> today = Arrays.asList(
                 new Appointment("A-1", "Asha", "98450 11111", "asha@mail.test", 180),
                 new Appointment("A-2", "Ben", null, "ben@mail.test", 240),
                 new Appointment("A-3", "Chen", "98450 33333", null, 45),
@@ -282,7 +309,19 @@ public class Main {
     }
 }
 
-record Appointment(String id, String patient, String phone, String email, int minutesUntilStart) {}
+final class Appointment {
+    private final String id, patient, phone, email;
+    private final int minutesUntilStart;
+    Appointment(String id, String patient, String phone, String email, int minutesUntilStart) {
+        this.id = id; this.patient = patient; this.phone = phone; this.email = email;
+        this.minutesUntilStart = minutesUntilStart;
+    }
+    String id() { return id; }
+    String patient() { return patient; }
+    String phone() { return phone; }
+    String email() { return email; }
+    int minutesUntilStart() { return minutesUntilStart; }
+}
 
 class ReminderPlanner {
     private static final int MIN_NOTICE_MINUTES = 60;

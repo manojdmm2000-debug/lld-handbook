@@ -238,7 +238,7 @@ In `TransferService.transfer`, both directions sort to `alice` first, so the sec
 ## Real-world usage
 
 - `java.lang.management.ThreadMXBean.findDeadlockedThreads()` detects cycles among monitors and ownable synchronizers such as `ReentrantLock`; health checks and monitoring agents can call it.
-- `jstack` and `jcmd <pid> Thread.print` print "Found one Java-level deadlock" with the exact threads and locks; `jcmd <pid> Thread.dump_to_file` also includes virtual threads.
+- `jstack` and `jcmd <pid> Thread.print` print "Found one Java-level deadlock" with the exact threads and locks, and JConsole (bundled with the JDK) has a "Detect Deadlock" button on its Threads tab.
 - `ReentrantLock.tryLock(long, TimeUnit)` and `lockInterruptibly()` are the JDK escape hatches that `synchronized` lacks.
 - PostgreSQL and MySQL InnoDB detect transaction deadlocks and abort one transaction with an error, so ORMs and services wrap such operations in retry logic.
 - `ForkJoinPool` avoids the classic pool self-deadlock by letting a worker that calls `join()` run other queued tasks while it waits (work stealing).
@@ -311,6 +311,7 @@ Sorting the keys gives every thread the same global lock order, so no circular w
 import java.util.*;
 import java.util.concurrent.atomic.*;
 import java.util.concurrent.locks.*;
+import java.util.stream.Collectors;
 
 class InventoryService {
     private final Map<String, ReentrantLock> locks = new HashMap<>();
@@ -321,14 +322,14 @@ class InventoryService {
     }
 
     boolean reserveAll(List<String> skus) {
-        List<String> ordered = skus.stream().sorted().distinct().toList();   // global order
+        List<String> ordered = skus.stream().sorted().distinct().collect(Collectors.toList());   // global order
         ordered.forEach(sku -> locks.get(sku).lock());
         try {
             for (String sku : ordered) if (stock.get(sku) < 1) return false;
             for (String sku : ordered) stock.merge(sku, -1, Integer::sum);
             return true;
         } finally {
-            ordered.reversed().forEach(sku -> locks.get(sku).unlock());
+            for (int i = ordered.size() - 1; i >= 0; i--) locks.get(ordered.get(i)).unlock();   // reverse order
         }
     }
 
@@ -343,15 +344,25 @@ class InventoryService {
 }
 
 public class Main {
+    // Java 8 helper: create and start a daemon thread (does not keep the JVM alive).
+    static Thread startDaemon(Runnable task) {
+        Thread t = new Thread(task);
+        t.setDaemon(true);
+        t.start();
+        return t;
+    }
+
     public static void main(String[] args) throws InterruptedException {
-        InventoryService inventory = new InventoryService(Map.of("pen", 10_000, "ink", 10_000, "pad", 10_000));
-        List<List<String>> carts = List.of(
-            List.of("pen", "ink", "pad"), List.of("pad", "ink", "pen"), List.of("ink", "pen", "pad"),
-            List.of("pad", "pen", "ink"), List.of("ink", "pad", "pen"), List.of("pen", "pad", "ink"));
+        Map<String, Integer> initial = new HashMap<>();
+        initial.put("pen", 10_000); initial.put("ink", 10_000); initial.put("pad", 10_000);
+        InventoryService inventory = new InventoryService(initial);
+        List<List<String>> carts = Arrays.asList(
+            Arrays.asList("pen", "ink", "pad"), Arrays.asList("pad", "ink", "pen"), Arrays.asList("ink", "pen", "pad"),
+            Arrays.asList("pad", "pen", "ink"), Arrays.asList("ink", "pad", "pen"), Arrays.asList("pen", "pad", "ink"));
         AtomicInteger reserved = new AtomicInteger();
         List<Thread> shoppers = new ArrayList<>();
         for (List<String> cart : carts) {
-            shoppers.add(Thread.ofPlatform().daemon(true).start(() -> {
+            shoppers.add(startDaemon(() -> {
                 for (int i = 0; i < 1_000; i++) if (inventory.reserveAll(cart)) reserved.incrementAndGet();
             }));
         }

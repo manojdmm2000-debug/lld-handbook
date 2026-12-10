@@ -43,9 +43,9 @@ The concrete techniques for keeping a module closed to edits are covered in [Ope
 
 ### Which dimension should be open?
 
-Every design makes one kind of change cheap and another expensive. An interface like `DiscountRule` makes **adding new types** cheap (write another rule) but **adding new operations** expensive (a new method touches every rule). A closed set of types with `switch` over them, such as a `sealed` interface (Java 17) with `record` implementations and pattern-matching `switch` (Java 21), makes the opposite trade: new operations are cheap and the compiler flags every `switch` when a new type is added. [Visitor](#visitor) is the older way to get the same trade-off. Pick based on which list grows: if marketing invents rules weekly, open the types; if the rule set is fixed but reports about rules keep multiplying, close the types.
+Every design makes one kind of change cheap and another expensive. An interface like `DiscountRule` makes **adding new types** cheap (write another rule) but **adding new operations** expensive (a new method touches every rule). A closed set of types makes the opposite trade: new operations are cheap, and adding a type is rare and visible. In Java 8 the tools for that are an `enum` (a fixed set of constants you `switch` over, or give abstract methods) and [Visitor](#visitor), where adding a type adds a `visit` method that every existing visitor must implement, so the compiler lists the places to update. (Newer Java versions add `sealed` interfaces and pattern-matching `switch` for the same purpose; this handbook's code stays on Java 8.) Pick based on which list grows: if marketing invents rules weekly, open the types; if the rule set is fixed but reports about rules keep multiplying, close the types.
 
-> **Key insight:** Closing something on purpose is part of designing for extensibility. A `sealed` hierarchy or a `final` class tells future readers "variation is not expected here", which is as valuable as an interface saying "variation is expected here".
+> **Key insight:** Closing something on purpose is part of designing for extensibility. An `enum` or a `final` class tells future readers "variation is not expected here", which is as valuable as an interface saying "variation is expected here".
 
 ### Balancing against YAGNI
 
@@ -62,9 +62,21 @@ Every extension point costs something: an interface to maintain, indirection for
 ### Before: rules hard-wired into the core
 
 ```java
+import java.util.Arrays;
 import java.util.List;
 
-record Line(String sku, String category, int qty, double unitPrice) {}
+final class Line {
+    private final String sku, category;
+    private final int qty;
+    private final double unitPrice;
+    Line(String sku, String category, int qty, double unitPrice) {
+        this.sku = sku; this.category = category; this.qty = qty; this.unitPrice = unitPrice;
+    }
+    String sku() { return sku; }
+    String category() { return category; }
+    int qty() { return qty; }
+    double unitPrice() { return unitPrice; }
+}
 
 class Cart {
     // Pricing rules are hard-wired into the core class.
@@ -83,7 +95,7 @@ class Cart {
 
 public class Main {
     public static void main(String[] args) {
-        List<Line> lines = List.of(new Line("NOVEL-1", "books", 3, 300), new Line("MUG-2", "home", 1, 400));
+        List<Line> lines = Arrays.asList(new Line("NOVEL-1", "books", 3, 300), new Line("MUG-2", "home", 1, 400));
         System.out.printf("total = %.2f%n", new Cart().total(lines, "SAVE10", true));
     }
 }
@@ -99,17 +111,44 @@ The cart knows every coupon code and promotion. Partner teams must edit it, and 
 
 ```java
 import java.util.*;
+import java.util.stream.Collectors;
 
-record Line(String sku, String category, int qty, double unitPrice) {
+final class Line {
+    private final String sku, category;
+    private final int qty;
+    private final double unitPrice;
+    Line(String sku, String category, int qty, double unitPrice) {
+        this.sku = sku; this.category = category; this.qty = qty; this.unitPrice = unitPrice;
+    }
+    String sku() { return sku; }
+    String category() { return category; }
+    int qty() { return qty; }
+    double unitPrice() { return unitPrice; }
     double amount() { return qty * unitPrice; }
 }
 
 // Stable, read-only view handed to extensions (they cannot mutate the cart)
-record CartView(List<Line> lines, String coupon, boolean member) {
+final class CartView {
+    private final List<Line> lines;
+    private final String coupon;
+    private final boolean member;
+    CartView(List<Line> lines, String coupon, boolean member) {
+        this.lines = Collections.unmodifiableList(new ArrayList<>(lines));
+        this.coupon = coupon; this.member = member;
+    }
+    List<Line> lines() { return lines; }
+    String coupon() { return coupon; }
+    boolean member() { return member; }
     double subtotal() { return lines.stream().mapToDouble(Line::amount).sum(); }
 }
 
-record Discount(String label, double amount) {}
+final class Discount {
+    private final String label;
+    private final double amount;
+    Discount(String label, double amount) { this.label = label; this.amount = amount; }
+    String label() { return label; }
+    double amount() { return amount; }
+}
 
 // Extension point. order() was added in v2 as a default method, so v1 rules still compile.
 interface DiscountRule {
@@ -146,7 +185,7 @@ class BuyThreePayTwo implements DiscountRule {
 final class PricingEngine {
     private final List<DiscountRule> rules;
     PricingEngine(List<DiscountRule> rules) {
-        this.rules = rules.stream().sorted(Comparator.comparingInt(DiscountRule::order)).toList();
+        this.rules = rules.stream().sorted(Comparator.comparingInt(DiscountRule::order)).collect(Collectors.toList());
     }
     double total(CartView cart) {
         double total = cart.subtotal();
@@ -163,16 +202,16 @@ final class PricingEngine {
 
 public class Main {
     public static void main(String[] args) {
-        CartView cart = new CartView(List.of(new Line("NOVEL-1", "books", 3, 300),
+        CartView cart = new CartView(Arrays.asList(new Line("NOVEL-1", "books", 3, 300),
                 new Line("MUG-2", "home", 1, 400)), "SAVE10", true);
 
-        PricingEngine engine = new PricingEngine(List.of(
+        PricingEngine engine = new PricingEngine(Arrays.asList(
                 new MemberRule(), new BuyThreePayTwo("books"), new CouponRule("SAVE10", 0.10)));
         System.out.printf("total = %.2f%n", engine.total(cart));
 
         // New requirement: a festival rule, added without touching PricingEngine or Cart
         DiscountRule festival = c -> c.subtotal() > 1000 ? Optional.of(new Discount("festival", 100)) : Optional.empty();
-        PricingEngine festive = new PricingEngine(List.of(new MemberRule(), festival));
+        PricingEngine festive = new PricingEngine(Arrays.asList(new MemberRule(), festival));
         System.out.printf("festive total = %.2f%n", festive.total(cart));
     }
 }
@@ -192,7 +231,7 @@ What makes this extensible:
 
 - **`PricingEngine` is the stable core.** It sums, applies rules in order, and floors at zero. It never changes for a new promotion.
 - **`DiscountRule` is the extension point.** Each rule returns an optional `Discount`, so rules are independent and stackable.
-- **`CartView` is a read-only contract.** Rules see a record of immutable data and cannot mutate the cart.
+- **`CartView` is a read-only contract.** Rules see an immutable final class (private final fields, an unmodifiable copy of the lines, no setters) and cannot mutate the cart.
 - **The contract evolved safely.** `order()` was added later as a `default` method, so rules written before it existed still compile and get a sensible default (100). Only rules that care, like `CouponRule`, override it.
 - **New behaviour is new code.** The festival rule is a lambda added in the composition root; neither the engine nor the existing rules changed.
 
@@ -257,9 +296,9 @@ Trade-off: an extension point is a promise. Once others implement your interface
 ## Real-world usage
 
 - **Default methods in the JDK itself:** Java 8 added `Collection.stream()`, `Iterable.forEach()`, and `Map.getOrDefault()` as `default` methods, so millions of existing implementations kept compiling. This is the same move as `DiscountRule.order()`.
-- **Jakarta Servlet `Filter`:** a web application adds authentication, compression, or logging around every request by registering filters; the container's request handling is not edited.
-- **Spring's `BeanPostProcessor`:** an extension point that lets code inspect or wrap every bean after creation. Spring's own annotation-driven features, such as `@Autowired` processing, are implemented as post-processors.
-- **JUnit 5 extension model:** third parties implement interfaces such as `BeforeEachCallback` or `ParameterResolver` and register with `@ExtendWith`; this is how the Mockito and Spring integrations plug in.
+- **`java.util.ServiceLoader` and JDBC drivers:** since JDBC 4.0, a driver JAR lists its `java.sql.Driver` implementation in `META-INF/services/java.sql.Driver`, and `DriverManager` discovers it through `ServiceLoader`. Adding a database means adding a JAR, not editing `DriverManager`.
+- **`java.util.logging` handlers and formatters:** a `Logger` sends each `LogRecord` to whatever `Handler` objects are attached (console, file, socket, or a custom one), and each handler delegates layout to a `Formatter`. New destinations and formats are new classes; `Logger` is never edited.
+- **JUnit 5 extension model:** third parties implement interfaces such as `BeforeEachCallback` or `ParameterResolver` and register with `@ExtendWith`; this is how libraries such as Mockito plug into the test lifecycle.
 
 ## In an LLD interview
 
@@ -304,7 +343,7 @@ They pull in opposite directions, so you balance them. Build the extension point
 It depends on the domain, but it must be decided explicitly. For optional reactions like analytics, catch, log, and continue. For rules that affect correctness, such as pricing or an OTP message, fail the operation clearly rather than silently ignoring the rule.
 
 **Q: When would you deliberately make a hierarchy closed?**
-When the set of variants is part of the domain and should be handled exhaustively, such as payment results `Approved`, `Declined`, and `Pending`. A `sealed` interface with records lets `switch` check that every case is handled, and adding a variant becomes a compile error everywhere it matters. That makes new operations easy while keeping new types rare and visible.
+When the set of variants is part of the domain and should be handled exhaustively, such as payment results `Approved`, `Declined`, and `Pending`. In Java 8 I model that as an `enum`, or as a small hierarchy with a Visitor so that adding a variant forces every visitor to change and the compiler lists them. That makes new operations easy while keeping new types rare and visible. Newer Java adds `sealed` interfaces with exhaustive `switch` for the same goal.
 
 **Q: Follow-up: two discount rules both claim to be "best price wins". How does your engine handle conflicts?**
 Stacking in `order()` sequence is only one policy. If rules can be exclusive, the contract needs to say so, for example by adding a `default boolean exclusive()` and having the engine pick the largest exclusive discount instead of summing. The key is that conflict resolution lives in the core, not inside individual rules that cannot see each other.
@@ -325,10 +364,19 @@ A cab-booking app sends notifications through email, SMS, and a push channel own
 
 ```java
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 
 // Read-only data handed to every channel
-record Message(String userId, String text, boolean urgent) {}
+final class Message {
+    private final String userId, text;
+    private final boolean urgent;
+    Message(String userId, String text, boolean urgent) { this.userId = userId; this.text = text; this.urgent = urgent; }
+    String userId() { return userId; }
+    String text() { return text; }
+    boolean urgent() { return urgent; }
+}
 
 // Extension point. required() was added in v2 as a default, so v1 channels still compile.
 interface Channel {
@@ -338,14 +386,22 @@ interface Channel {
     default boolean required() { return false; }
 }
 
-record DeliveryReport(List<String> sent, List<String> failed) {
+final class DeliveryReport {
+    private final List<String> sent, failed;
+    DeliveryReport(List<String> sent, List<String> failed) {
+        this.sent = Collections.unmodifiableList(new ArrayList<>(sent));
+        this.failed = Collections.unmodifiableList(new ArrayList<>(failed));
+    }
+    List<String> sent() { return sent; }
+    List<String> failed() { return failed; }
     boolean ok() { return failed.isEmpty(); }
+    @Override public String toString() { return "DeliveryReport[sent=" + sent + ", failed=" + failed + "]"; }
 }
 
 // Stable core: selection, failure policy, reporting. Never edited for a new channel.
 final class NotificationService {
     private final List<Channel> channels;
-    NotificationService(List<Channel> channels) { this.channels = List.copyOf(channels); }
+    NotificationService(List<Channel> channels) { this.channels = Collections.unmodifiableList(new ArrayList<>(channels)); }
 
     DeliveryReport notify(Message m) {
         List<String> sent = new ArrayList<>(), failed = new ArrayList<>();
@@ -359,7 +415,7 @@ final class NotificationService {
                 failed.add(c.name() + " (" + e.getMessage() + ")");   // optional: isolate and continue
             }
         }
-        return new DeliveryReport(List.copyOf(sent), List.copyOf(failed));
+        return new DeliveryReport(sent, failed);   // the report copies both lists
     }
 }
 
@@ -390,7 +446,7 @@ class PartnerPushChannel implements Channel {
 
 public class Main {
     public static void main(String[] args) {
-        NotificationService service = new NotificationService(List.of(
+        NotificationService service = new NotificationService(Arrays.asList(
                 new EmailChannel(), new SmsChannel(), new PartnerPushChannel(false)));
 
         System.out.println("ride booked:");
@@ -403,7 +459,7 @@ public class Main {
             public void send(Message m) { throw new IllegalStateException("SMTP down"); }
         };
         try {
-            new NotificationService(List.of(brokenEmail)).notify(new Message("u7", "OTP 4821", true));
+            new NotificationService(Collections.<Channel>singletonList(brokenEmail)).notify(new Message("u7", "OTP 4821", true));
         } catch (IllegalStateException e) {
             System.out.println("otp: " + e.getMessage());
         }
@@ -433,7 +489,7 @@ otp: email is required: SMTP down
 | Contract | Small interface, immutable input, value returned |
 | Evolution | Default methods, additive changes only |
 | Mechanisms | Strategy, hooks, events, decorators, registries, config |
-| Open which side | Interfaces open types; sealed + switch opens operations |
+| Open which side | Interfaces open types; enum/Visitor opens operations |
 | Balance | Rule of three; respect YAGNI |
 | Safety | Explicit ordering and failure policy in the core |
 
@@ -443,8 +499,8 @@ otp: email is required: SMTP down
 [
   {"q": "What is the first step in designing for extensibility?", "options": ["Make every class implement an interface", "Use a DI framework", "Identify which parts of the system are likely to vary", "Convert all methods to static"], "answer": 2, "why": "Extension points should be placed where change is actually expected."},
   {"q": "How can you add a method to a published Java interface without breaking existing implementers?", "options": ["Add it as a default method", "Add it as an abstract method", "Rename the interface", "Make the interface a class"], "answer": 0, "why": "Default methods give old implementations a working behaviour automatically, as Java 8 did with Collection.stream()."},
-  {"q": "Why pass extensions a read-only CartView instead of the Cart itself?", "options": ["Records are faster than classes", "So extensions cannot mutate or corrupt core state", "Because interfaces cannot take classes as parameters", "To avoid using Optional"], "answer": 1, "why": "Immutable inputs keep the core's invariants under the core's control."},
-  {"q": "Payment results are always Approved, Declined, or Pending, but new reports over them are added monthly. Which design fits best?", "options": ["An open PaymentResult interface with a new method per report", "A plugin registry discovered by ServiceLoader", "A String status field checked with equals", "A sealed interface with records, handled by exhaustive switch"], "answer": 3, "why": "When types are fixed and operations grow, a closed hierarchy makes new operations cheap and compiler-checked."},
+  {"q": "Why pass extensions a read-only CartView instead of the Cart itself?", "options": ["Final classes are faster than interfaces", "So extensions cannot mutate or corrupt core state", "Because interfaces cannot take classes as parameters", "To avoid using Optional"], "answer": 1, "why": "Immutable inputs keep the core's invariants under the core's control."},
+  {"q": "Payment results are always Approved, Declined, or Pending, but new reports over them are added monthly. Which design fits best?", "options": ["An open PaymentResult interface with a new method per report", "A plugin registry discovered by ServiceLoader", "A String status field checked with equals", "An enum (or a Visitor over a fixed hierarchy), so each new report is a new operation"], "answer": 3, "why": "When types are fixed and operations grow, a closed hierarchy makes new operations cheap and compiler-checked."},
   {"q": "In the notification practice, the partner push channel fails. What should a well-designed core do?", "options": ["Abort the whole notification because any failure is fatal", "Record the failure and continue, because the channel is best effort", "Retry forever until it succeeds", "Remove the channel from the list permanently"], "answer": 1, "why": "The core applies the contract's failure policy: optional channels are isolated, required ones abort."}
 ]
 ```

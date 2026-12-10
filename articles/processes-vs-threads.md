@@ -49,11 +49,11 @@ Threads in one JVM share the heap, static fields, loaded classes, open file desc
 
 ### In Java specifically
 
-One JVM is one OS process. `ProcessBuilder` (and the older `Runtime.exec`) starts child processes, and `ProcessHandle` (Java 9+) inspects processes: PID, parent, children, `onExit()`. A child's standard output and error are pipes the parent must drain, or the child can block once the OS pipe buffer fills.
+One JVM is one OS process. `ProcessBuilder` (and the older `Runtime.exec`) starts child processes, and the returned `Process` object gives the parent the child's three standard streams plus `waitFor()`, `waitFor(timeout, unit)`, `exitValue()`, `isAlive()` and `destroyForcibly()`. Java 8 has no portable API for reading PIDs (a `ProcessHandle` class arrived in Java 9), so in Java 8 code you identify processes by what they print or by the shell's own `$$` and `$PPID`. A child's standard output and error are pipes the parent must drain, or the child can block once the OS pipe buffer fills.
 
 ### Real-world shapes
 
-Chrome isolates sites in separate renderer processes. PostgreSQL forks one backend process per client connection, which is why connection poolers like PgBouncer exist. Nginx runs a few worker processes, each handling many connections with an event loop. A Spring Boot service is one process with a pool of request threads. Microservices take process isolation to the network level, with the same trade: isolation and independent deployment, paid for with serialisation and latency. On the threads side, the choice between platform and virtual threads is covered in [Concurrency vs Parallelism](#concurrency-vs-parallelism).
+Chrome isolates sites in separate renderer processes. PostgreSQL forks one backend process per client connection, which is why connection poolers like PgBouncer exist. Nginx runs a few worker processes, each handling many connections with an event loop. A typical Java web service running in a servlet container such as Tomcat or Jetty is one process with a pool of request threads. Microservices take process isolation to the network level, with the same trade: isolation and independent deployment, paid for with serialisation and latency. On the threads side, the choice between platform and virtual threads is covered in [Concurrency vs Parallelism](#concurrency-vs-parallelism).
 
 ## How it works in code
 
@@ -90,7 +90,7 @@ playback: streaming song 1
 recommender: native library crashed
 ```
 
-Next, the two models side by side. Four threads add to one list and increment one static counter; they all see the same objects. Then a child shell process is started. It cannot see the JVM's `PlayCounter.plays`; the parent must pass the value explicitly, here through an environment variable, and read the child's output through a pipe. (This example assumes a Unix-like system with `sh`.)
+Next, the two models side by side. Four threads add to one list and increment one static counter; they all see the same objects. Then a child shell process is started. It cannot see the JVM's `PlayCounter.plays`; the parent must pass the value explicitly, here through an environment variable, and read the child's output through a pipe. The child also compares its own PID (`$$`) with its parent's (`$PPID`, which is the JVM), showing that they are two different processes. (This example assumes a Unix-like system with `sh`.)
 
 ```java
 import java.io.*;
@@ -105,7 +105,7 @@ public class Main {
         // 1) Threads share the heap: all of them see and change the same object.
         List<String> playlist = Collections.synchronizedList(new ArrayList<>());
         List<Thread> threads = new ArrayList<>();
-        for (String song : List.of("intro", "chorus", "bridge", "outro")) {
+        for (String song : Arrays.asList("intro", "chorus", "bridge", "outro")) {
             threads.add(new Thread(() -> {
                 playlist.add(song);
                 synchronized (PlayCounter.class) { PlayCounter.plays++; }
@@ -119,9 +119,8 @@ public class Main {
         // 2) A child process gets its OWN memory. It cannot read PlayCounter.plays;
         //    we must pass data explicitly (environment, args, pipes, files, sockets).
         ProcessBuilder pb = new ProcessBuilder("sh", "-c",
-                "echo child sees PLAYS=$PLAYS; echo child pid differs: $([ $$ != $PARENT_PID ] && echo yes)");
-        pb.environment().put("PLAYS", String.valueOf(PlayCounter.plays));
-        pb.environment().put("PARENT_PID", String.valueOf(ProcessHandle.current().pid()));
+                "echo child sees PLAYS=$PLAYS; echo child pid differs: $([ $$ != $PPID ] && echo yes)");
+        pb.environment().put("PLAYS", String.valueOf(PlayCounter.plays));   // $PPID is the JVM's pid
         pb.redirectErrorStream(true);
         Process child = pb.start();
         try (BufferedReader out = new BufferedReader(new InputStreamReader(child.getInputStream()))) {
@@ -163,7 +162,7 @@ flowchart TB
     subgraph Child["Process 2: sh child"]
         Env[Own copy: PLAYS env var]
     end
-    PB -->|environment PLAYS and PARENT_PID| Env
+    PB -->|environment variable PLAYS| Env
     Env -->|stdout pipe and exit code| PB
 ```
 
@@ -186,7 +185,7 @@ Trade-offs:
 
 ## Real-world usage
 
-- `java.lang.ProcessBuilder` starts child processes with control over arguments, environment, working directory and stream redirection; `ProcessHandle` reports PIDs and lets you react to exit with `onExit()`.
+- `java.lang.ProcessBuilder` starts child processes with control over arguments, environment, working directory and stream redirection; the returned `Process` exposes the child's streams, `waitFor` with a timeout, `exitValue` and `destroyForcibly`.
 - `java.lang.Thread.UncaughtExceptionHandler` lets a service log and alert when a thread dies, since one thread's failure does not stop the process.
 - PostgreSQL uses a process per connection, which is why poolers such as PgBouncer are common in front of it.
 - Chrome's site isolation runs sites in separate renderer processes so a compromised or crashed page cannot reach another site's memory.
@@ -213,7 +212,7 @@ Trade-offs:
 - **Assuming a static field is shared across JVM processes.** Each process, and each class loader, has its own copy. Fix: share through a database, cache server or IPC.
 - **Not reading a child process's output streams.** If the pipe buffer fills, the child blocks forever. Fix: read or redirect stdout and stderr (`redirectOutput`, `inheritIO`).
 - **Treating "multi-process" as automatically safe.** Processes sharing a file or database still need coordination. Fix: file locks, transactions, or a single owner.
-- **Creating one platform thread per connection** for tens of thousands of connections. Each reserves stack memory. Fix: a pool, non-blocking I/O, or virtual threads.
+- **Creating one platform thread per connection** for tens of thousands of connections. Each reserves stack memory. Fix: a bounded pool or non-blocking I/O (on Java 21+, virtual threads are another option).
 - **Letting worker threads die silently.** Fix: set an `UncaughtExceptionHandler` or use executors and check futures.
 
 ## Interview questions
@@ -231,7 +230,7 @@ Through IPC: pipes, sockets (local or network), shared memory segments, memory-m
 For fault isolation, independent restarts and deployments, different runtimes, and security or resource limits. A memory leak or crash in one does not bring down the others.
 
 **Q: How do Java virtual threads fit in?**
-They are JVM-managed threads multiplexed over a few platform threads. They share the process heap like any thread, so thread-safety rules are unchanged, but they make one-thread-per-task cheap even for very large numbers of blocking tasks.
+They arrived in Java 21, so a Java 8 service does not have them, but interviewers often ask. They are JVM-managed threads multiplexed over a few platform threads. They share the process heap like any thread, so thread-safety rules are unchanged, but they make one-thread-per-task cheap even for very large numbers of blocking tasks.
 
 **Q: If one thread throws an uncaught exception, does the process die?**
 In Java, no: that thread terminates and its uncaught exception handler runs, while other threads continue. The JVM exits only when all non-daemon threads have finished, or on `System.exit`, `Runtime.halt` or a fatal error. A native crash kills the whole process.
@@ -259,8 +258,19 @@ The supervisor and the worker are separate processes, so each worker crash is ju
 ```java
 import java.io.*;
 import java.util.concurrent.*;
+import java.util.stream.*;
 
-record AttemptResult(int attempt, int exitCode, String output) {}
+final class AttemptResult {
+    private final int attempt;
+    private final int exitCode;
+    private final String output;
+    AttemptResult(int attempt, int exitCode, String output) {
+        this.attempt = attempt; this.exitCode = exitCode; this.output = output;
+    }
+    int attempt() { return attempt; }
+    int exitCode() { return exitCode; }
+    String output() { return output; }
+}
 
 class WorkerSupervisor {
     private final String script;
@@ -273,7 +283,7 @@ class WorkerSupervisor {
         Process worker = pb.start();
         String output;
         try (BufferedReader out = new BufferedReader(new InputStreamReader(worker.getInputStream()))) {
-            output = String.join(" | ", out.lines().toList());           // drain before waiting
+            output = out.lines().collect(Collectors.joining(" | "));           // drain before waiting
         }
         if (!worker.waitFor(5, TimeUnit.SECONDS)) { worker.destroyForcibly(); return new AttemptResult(attempt, -1, "timeout"); }
         return new AttemptResult(attempt, worker.exitValue(), output);
@@ -323,7 +333,7 @@ supervisor still running: true
 | Java | One JVM is one process; ProcessBuilder starts children |
 | Failure | Uncaught exception ends one thread; exit, halt or native crash ends all |
 | Child streams | Drain output before waitFor, or the child can block |
-| Virtual threads | Cheap threads, same sharing rules |
+| Virtual threads (Java 21+) | Cheap threads, same sharing rules; not in Java 8 |
 
 ## Quiz
 

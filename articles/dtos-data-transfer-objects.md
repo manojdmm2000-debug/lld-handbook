@@ -22,7 +22,7 @@ A DTO decouples *how data travels* from *how the [domain model](#domain-models) 
 | Shape | Designed for business logic | Designed for the consumer (screen, API client, topic) |
 | Stability | Changes as the domain evolves | Versioned; changes carefully |
 | Contains secrets? | Possibly (hashes, internal flags) | Only what the consumer may see |
-| Java form | Class with invariants | `record`, often with validation annotations |
+| Java form | Class with invariants | Small immutable final class with getters and format checks in the constructor |
 
 > **Key insight:** A DTO is a promise to someone outside your code. The domain model is free to change every sprint precisely because the DTO absorbs those changes at the edge. If your domain class is also your JSON contract, you have made every refactor a potential breaking change for clients.
 
@@ -52,7 +52,7 @@ Where mapping lives matters: it belongs at the boundary (controller, message ada
 
 ### Validation
 
-Request DTOs are where syntactic validation happens: non-blank, valid email format, max length. In Spring, `@Valid` on a `@RequestBody` with Jakarta Bean Validation annotations (`@NotBlank`, `@Email`, `@Size`) does this and returns a 400 automatically. Business rules, such as "email must be unique" or "this customer may not order", still belong in the domain or service layer because they apply to every entry point, including batch jobs and message consumers.
+Request DTOs are where syntactic validation happens: non-blank, valid email format, max length. In plain Java the DTO's constructor checks these and throws `IllegalArgumentException`, which the boundary code turns into a 400 response; annotation-based validation libraries automate the same checks. Business rules, such as "email must be unique" or "this customer may not order", still belong in the domain or service layer because they apply to every entry point, including batch jobs and message consumers.
 
 ### Evolving a DTO contract
 
@@ -92,7 +92,10 @@ public class Main {
     public static void main(String[] args) {
         Customer c = new Customer(42, "Asha", "asha@example.com", "9876543210", "$2a$10$Xyz");
         System.out.println(toJson(c));
-        bind(c, Map.of("name", "Asha K", "role", "ADMIN"));   // client escalates itself
+        Map<String, String> body = new HashMap<>();
+        body.put("name", "Asha K");
+        body.put("role", "ADMIN");                     // client escalates itself
+        bind(c, body);
         System.out.println("role after update: " + c.role);
     }
 }
@@ -121,7 +124,7 @@ class Customer {                                   // domain object
         this.id = id; this.name = name; this.email = email; this.passwordHash = passwordHash; this.role = "USER";
     }
     void rename(String newName) {
-        if (newName == null || newName.isBlank()) throw new IllegalArgumentException("name required");
+        if (newName == null || newName.trim().isEmpty()) throw new IllegalArgumentException("name required");
         this.name = newName;
     }
     long id() { return id; }
@@ -130,14 +133,26 @@ class Customer {                                   // domain object
     String role() { return role; }
 }
 
-record UpdateCustomerRequest(String name) {        // only what a client may change
-    UpdateCustomerRequest {
-        if (name == null || name.isBlank()) throw new IllegalArgumentException("name must not be blank");
+final class UpdateCustomerRequest {               // only what a client may change
+    private final String name;
+
+    UpdateCustomerRequest(String name) {
+        if (name == null || name.trim().isEmpty()) throw new IllegalArgumentException("name must not be blank");
         if (name.length() > 50) throw new IllegalArgumentException("name too long");
+        this.name = name;
     }
+    String name() { return name; }
 }
 
-record CustomerResponse(long id, String name, String maskedEmail) {
+final class CustomerResponse {
+    private final long id;
+    private final String name;
+    private final String maskedEmail;
+
+    private CustomerResponse(long id, String name, String maskedEmail) {
+        this.id = id; this.name = name; this.maskedEmail = maskedEmail;
+    }
+
     static CustomerResponse from(Customer c) {
         String e = c.email();
         String masked = e.charAt(0) + "***" + e.substring(e.indexOf('@'));
@@ -182,7 +197,7 @@ role is still USER
 400 Bad Request: name must not be blank
 ```
 
-The response DTO exposes exactly three fields, with the email masked, so a new internal field can't leak by accident. The request DTO only has `name`, so there is no way to send `role`. Basic validation happens in the request's compact constructor (in Spring you would use Bean Validation annotations instead), and the domain's `rename` still enforces its own rule. If the domain renames `email` internally, only `CustomerResponse.from` changes; the JSON contract stays the same.
+The response DTO exposes exactly three fields, with the email masked, so a new internal field can't leak by accident. The request DTO only has `name`, so there is no way to send `role`. Basic validation happens in the request DTO's constructor, so an invalid request object can't even be created, and the domain's `rename` still enforces its own rule. Both DTOs are immutable final classes: private final fields, no setters. If the domain renames `email` internally, only `CustomerResponse.from` changes; the JSON contract stays the same.
 
 ## Diagram
 
@@ -194,7 +209,7 @@ sequenceDiagram
     participant Dom as Customer
     participant Res as CustomerResponse
     Client->>Req: JSON body name only
-    Note over Req: compact constructor validates
+    Note over Req: constructor validates
     Client->>Ctl: update(42, request)
     Ctl->>Dom: rename(req.name())
     Ctl->>Res: CustomerResponse.from(customer)
@@ -209,7 +224,7 @@ The two DTOs exist only at the `CustomerController` boundary: the request carrie
 | Use DTOs when | Skip or simplify when |
 |---|---|
 | Exposing a public or mobile API with a stable contract | A small internal tool where the API and model are owned together and change together |
-| The domain has sensitive or internal fields | The "domain object" is already a plain record with nothing to hide |
+| The domain has sensitive or internal fields | The "domain object" is already a plain data class with nothing to hide |
 | The consumer needs a different shape (flattened, aggregated) | You would be copying 1:1 with no difference at all, and expect none |
 | Publishing events to other services | Inside a single module, between your own layers, with no boundary |
 
@@ -217,10 +232,10 @@ Trade-off: DTOs mean extra types and mapping code that must be kept in sync. Too
 
 ## Real-world usage
 
-- **Spring MVC**: `@RequestBody` with `@Valid` binds JSON to a request DTO and runs Jakarta Bean Validation (`@NotBlank`, `@Email`, `@Size`) before your controller code runs.
-- **Jackson** supports Java records for both serialisation and deserialisation (since version 2.12), which made records the default DTO shape in many Spring Boot projects.
+- **Java RMI and `java.io.Serializable`**: objects passed to a remote method are copied by value, so coarse-grained serialisable DTOs that carry everything a screen needs in one call were the original remote-facade pattern.
+- **Jackson** can deserialise into immutable DTOs through a constructor annotated with `@JsonCreator`, so request classes don't need setters or a no-argument constructor.
 - **MapStruct** generates type-safe mapping code at compile time from interfaces annotated with `@Mapper`.
-- **Spring Data JPA projections** can return DTOs (including records) directly from repository queries, so a list screen can fetch only the columns it shows.
+- **JDBC summary queries**: a repository method that runs `SELECT id, status, total FROM orders` and maps each `ResultSet` row straight into an `OrderSummary` DTO lets a list screen fetch only the columns it shows.
 - **Protocol Buffers / gRPC** generate immutable message classes with builders, which are DTOs for service-to-service calls with explicit field numbers for safe evolution.
 
 ## In an LLD interview
@@ -231,18 +246,18 @@ DTOs show up whenever a design has an API or events:
 - **BookMyShow:** a `SeatMapResponse` that flattens a `Show` and its seats into rows of codes and statuses for the UI, and a `BookingRequest` that only accepts seat IDs, never prices, so clients can't choose their own price.
 - **Notification service:** a `NotificationRequest` DTO (template ID, recipient ID, parameters) accepted from other services, decoupled from internal `Template` and `Channel` objects.
 
-**What to say:** "At the API boundary I use separate request and response records. Request DTOs carry only fields the client may set and do format validation; business rules stay in the domain. Response DTOs are an allow-list of what the client may see, shaped for the screen. Mapping lives at the boundary, and DTO fields are treated as a versioned contract."
+**What to say:** "At the API boundary I use separate request and response DTOs, small immutable classes. Request DTOs carry only fields the client may set and do format validation; business rules stay in the domain. Response DTOs are an allow-list of what the client may see, shaped for the screen. Mapping lives at the boundary, and DTO fields are treated as a versioned contract."
 
 **Red flags interviewers notice:**
 
-- Returning JPA entities or domain objects directly from controllers.
+- Returning persistence entities or domain objects directly from controllers.
 - Request DTOs that accept prices, totals, roles or IDs the server should decide.
 - Business logic inside DTOs.
 - Four layers of near-identical DTOs for a simple CRUD feature.
 
 ## Common mistakes
 
-- **Serialising entities directly.** Leaks fields, couples the API to the domain, and with JPA can trigger lazy-loading exceptions or huge object graphs. Fix: map to a response DTO.
+- **Serialising entities directly.** Leaks fields, couples the API to the domain, and with an ORM can trigger lazy-loading exceptions or huge object graphs. Fix: map to a response DTO.
 - **One DTO for request and response.** Lets clients send fields like `id` or `role`. Fix: separate request and response types.
 - **Business logic in DTOs.** Fix: keep DTOs dumb; pricing or eligibility rules belong in the domain.
 - **Mapping inside domain objects.** `Customer.toResponse()` makes the domain depend on API concerns. Fix: put mapping at the boundary.
@@ -252,11 +267,11 @@ DTOs show up whenever a design has an API or events:
 
 ## Interview questions
 
-**Q: Why not return JPA entities directly from a REST controller?**
+**Q: Why not return persistence entities directly from an HTTP handler?**
 It exposes internal and sensitive fields, ties the public contract to the persistence model, and can trigger lazy-loading errors or serialise large object graphs. A response DTO controls exactly what goes out.
 
 **Q: What is the difference between a DTO and a value object?**
-A value object is a domain concept with behaviour and invariants, like `Money`. A DTO is a boundary concept with no behaviour, shaped for transport. Both are often immutable records, but they serve different layers. See [Value Objects vs Entities](#value-objects-vs-entities).
+A value object is a domain concept with behaviour and invariants, like `Money`. A DTO is a boundary concept with no behaviour, shaped for transport. Both are often small immutable classes, but they serve different layers. See [Value Objects vs Entities](#value-objects-vs-entities).
 
 **Q: Where should validation happen when using DTOs?**
 Format and required-field checks on the request DTO at the boundary, for fast, clear 400 responses. Business rules in the domain or service layer, because they apply regardless of which entry point is used.
@@ -270,8 +285,8 @@ With hand-written mapper methods for small projects, or a compile-time generator
 **Q: Are DTOs always necessary?**
 No. They pay off at real boundaries: public APIs, other teams, events. For a small internal service where model and API evolve together, an extra layer may just duplicate code.
 
-**Q: Why are records a good fit for DTOs?**
-They are concise, shallowly [immutable](#immutability), have value-based `equals` and `toString` for logging and tests, and mainstream JSON libraries support them. A compact constructor gives a natural place for simple validation or normalisation.
+**Q: Why make DTOs small immutable final classes?**
+Final fields and no setters mean a DTO can't be changed after it has been validated, so it is safe to pass between threads and layers ([Immutability](#immutability)). The constructor is a natural place for format checks or normalisation, and a hand-written `toString` makes them easy to log and assert in tests. (Records in later Java versions generate the same shape in one line.)
 
 **Q: Follow-up: a mobile app still reads `phone`, but the domain renamed it to `mobileNumber`. How do you ship the rename without breaking the app?**
 Keep the DTO field `phone` and change only the mapper to read `mobileNumber`. If the API itself must change, add `mobileNumber` alongside `phone`, mark `phone` deprecated, and remove it after clients have migrated or in a new API version.
@@ -281,7 +296,7 @@ No. Prices are server-side facts, and accepting them lets a client choose what i
 
 ## Practice
 
-A food delivery app needs an order-tracking endpoint. Write a `PlaceOrderRequest` record (restaurant ID and a map of item ID to quantity, rejecting empty orders and quantities outside 1 to 10) and an `OrderTrackingResponse` record assembled from three domain objects: `Order` (ID, status, total in paise), `Restaurant` (name, internal commission rate) and `Rider` (name, phone). The response must show the rider's first name and a masked phone, the total formatted in rupees, and must not expose the commission rate. Put the mapping in an `OrderMapper` class.
+A food delivery app needs an order-tracking endpoint. Write a `PlaceOrderRequest` DTO (restaurant ID and a map of item ID to quantity, rejecting empty orders and quantities outside 1 to 10) and an `OrderTrackingResponse` DTO assembled from three domain objects: `Order` (ID, status, total in paise), `Restaurant` (name, internal commission rate) and `Rider` (name, phone). The response must show the rider's first name and a masked phone, the total formatted in rupees, and must not expose the commission rate. Put the mapping in an `OrderMapper` class.
 
 **Hint:** The response is an allow-list: list exactly the fields the app shows, then write one static method that builds it from the three domain objects.
 
@@ -293,40 +308,73 @@ The request DTO accepts only inputs the customer controls and validates their fo
 ```java
 import java.util.*;
 
-record Restaurant(String id, String name, double commissionRate) {}
-record Rider(String fullName, String phone) {}
-record Order(String id, String status, long totalPaise) {}
-
-record PlaceOrderRequest(String restaurantId, Map<String, Integer> items) {
-    PlaceOrderRequest {
-        if (items == null || items.isEmpty()) throw new IllegalArgumentException("order has no items");
-        for (var e : items.entrySet()) {
-            if (e.getValue() < 1 || e.getValue() > 10) throw new IllegalArgumentException("bad quantity for " + e.getKey());
-        }
-        items = Map.copyOf(items);
-    }
+// domain objects (kept minimal here)
+class Restaurant {
+    final String id, name; final double commissionRate;
+    Restaurant(String id, String name, double commissionRate) { this.id = id; this.name = name; this.commissionRate = commissionRate; }
+}
+class Rider {
+    final String fullName, phone;
+    Rider(String fullName, String phone) { this.fullName = fullName; this.phone = phone; }
+}
+class Order {
+    final String id, status; final long totalPaise;
+    Order(String id, String status, long totalPaise) { this.id = id; this.status = status; this.totalPaise = totalPaise; }
 }
 
-record OrderTrackingResponse(String orderId, String status, String restaurant, String rider,
-                             String riderPhone, String total) {}
+final class PlaceOrderRequest {
+    private final String restaurantId;
+    private final Map<String, Integer> items;
+
+    PlaceOrderRequest(String restaurantId, Map<String, Integer> items) {
+        if (items == null || items.isEmpty()) throw new IllegalArgumentException("order has no items");
+        for (Map.Entry<String, Integer> e : items.entrySet()) {
+            if (e.getValue() < 1 || e.getValue() > 10) throw new IllegalArgumentException("bad quantity for " + e.getKey());
+        }
+        this.restaurantId = restaurantId;
+        this.items = Collections.unmodifiableMap(new HashMap<>(items));
+    }
+    String restaurantId() { return restaurantId; }
+    Map<String, Integer> items() { return items; }
+}
+
+final class OrderTrackingResponse {
+    private final String orderId, status, restaurant, rider, riderPhone, total;
+
+    OrderTrackingResponse(String orderId, String status, String restaurant, String rider,
+                          String riderPhone, String total) {
+        this.orderId = orderId; this.status = status; this.restaurant = restaurant;
+        this.rider = rider; this.riderPhone = riderPhone; this.total = total;
+    }
+
+    @Override public String toString() {
+        return "OrderTrackingResponse[orderId=" + orderId + ", status=" + status + ", restaurant=" + restaurant
+            + ", rider=" + rider + ", riderPhone=" + riderPhone + ", total=" + total + "]";
+    }
+}
 
 final class OrderMapper {
     private OrderMapper() {}
     static OrderTrackingResponse toTracking(Order o, Restaurant r, Rider rider) {
-        String firstName = rider.fullName().split(" ")[0];
-        String phone = rider.phone();
+        String firstName = rider.fullName.split(" ")[0];
+        String phone = rider.phone;
         String masked = "******" + phone.substring(phone.length() - 4);
-        String total = String.format("Rs %d.%02d", o.totalPaise() / 100, o.totalPaise() % 100);
-        return new OrderTrackingResponse(o.id(), o.status(), r.name(), firstName, masked, total);
+        String total = String.format("Rs %d.%02d", o.totalPaise / 100, o.totalPaise % 100);
+        return new OrderTrackingResponse(o.id, o.status, r.name, firstName, masked, total);
     }
 }
 
 public class Main {
     public static void main(String[] args) {
-        PlaceOrderRequest ok = new PlaceOrderRequest("R-7", Map.of("dosa", 2, "coffee", 1));
+        Map<String, Integer> items = new HashMap<>();
+        items.put("dosa", 2);
+        items.put("coffee", 1);
+        PlaceOrderRequest ok = new PlaceOrderRequest("R-7", items);
         System.out.println("Accepted request for " + ok.restaurantId() + " with " + ok.items().size() + " item types");
 
-        for (Map<String, Integer> bad : List.of(Map.<String, Integer>of(), Map.of("dosa", 25))) {
+        List<Map<String, Integer>> badOrders = Arrays.asList(
+                Collections.<String, Integer>emptyMap(), Collections.singletonMap("dosa", 25));
+        for (Map<String, Integer> bad : badOrders) {
             try {
                 new PlaceOrderRequest("R-7", bad);
             } catch (IllegalArgumentException e) {
@@ -362,16 +410,16 @@ OrderTrackingResponse[orderId=ORD-88, status=OUT_FOR_DELIVERY, restaurant=Dosa H
 | Shapes | Summary, detail, assembled views, events |
 | Mapping | At the boundary; manual or MapStruct |
 | Evolution | Add fields freely; rename or remove only with deprecation or versions |
-| Java form | Usually a `record` |
+| Java form | Usually a small immutable final class |
 
 ## Quiz
 
 ```quiz
 [
-  {"q": "What is the main reason to use a separate request DTO for updates?", "options": ["It is faster to serialise", "Only allowed fields can be sent, preventing mass assignment", "Records require it", "It removes the need for a database"], "answer": 1, "why": "Fields not declared on the request DTO simply cannot be set by the client."},
+  {"q": "What is the main reason to use a separate request DTO for updates?", "options": ["It is faster to serialise", "Only allowed fields can be sent, preventing mass assignment", "Java 8 requires it", "It removes the need for a database"], "answer": 1, "why": "Fields not declared on the request DTO simply cannot be set by the client."},
   {"q": "Where should the mapping from Customer to CustomerResponse live?", "options": ["Inside the Customer domain class", "In the database layer", "At the boundary, such as the controller or a mapper", "In a static field on the DTO"], "answer": 2, "why": "Keeping mapping at the boundary stops the domain depending on API shapes."},
   {"q": "Which belongs in a DTO?", "options": ["Fields shaped for the consumer and nothing else", "A method that calculates the order discount", "A password hash", "A JPA lazy-loaded collection"], "answer": 0, "why": "DTOs carry only what the consumer needs, without behaviour or secrets."},
-  {"q": "Why is a response DTO safer than putting @JsonIgnore on sensitive domain fields?", "options": ["@JsonIgnore does not work on records", "It serialises faster", "@JsonIgnore is deprecated", "A DTO is an allow-list, so new internal fields are never exposed by default"], "answer": 3, "why": "With ignore annotations every new sensitive field leaks until someone remembers to annotate it."},
-  {"q": "A PlaceOrderRequest includes a totalAmount field that the server trusts. What is the problem?", "options": ["Records cannot hold numbers", "Clients can choose their own price; totals must be computed on the server", "It breaks JSON parsing", "Nothing, it saves computation"], "answer": 1, "why": "Derived, security-relevant values like prices must be computed from server-side data, not accepted from clients."}
+  {"q": "Why is a response DTO safer than putting @JsonIgnore on sensitive domain fields?", "options": ["@JsonIgnore does not work on final classes", "It serialises faster", "@JsonIgnore is deprecated", "A DTO is an allow-list, so new internal fields are never exposed by default"], "answer": 3, "why": "With ignore annotations every new sensitive field leaks until someone remembers to annotate it."},
+  {"q": "A PlaceOrderRequest includes a totalAmount field that the server trusts. What is the problem?", "options": ["Final classes cannot hold numbers", "Clients can choose their own price; totals must be computed on the server", "It breaks JSON parsing", "Nothing, it saves computation"], "answer": 1, "why": "Derived, security-relevant values like prices must be computed from server-side data, not accepted from clients."}
 ]
 ```

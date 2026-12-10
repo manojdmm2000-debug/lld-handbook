@@ -50,18 +50,28 @@ A good exception answers "what failed, for which entity, and why" without the re
 
 ### Exceptions versus return values
 
-Exceptions are not the only way to report failure (whether to make them checked is its own decision, covered in [Checked vs Unchecked Exceptions](#checked-vs-unchecked-exceptions)). For an expected "nothing found", `Optional<Room>` is clearer than throwing. For outcomes that the immediate caller must always branch on, a result type makes failure visible in the signature. In modern Java (21 and later) a sealed interface with records works well, and a `switch` over it is checked for exhaustiveness by the compiler:
+Exceptions are not the only way to report failure (whether to make them checked is its own decision, covered in [Checked vs Unchecked Exceptions](#checked-vs-unchecked-exceptions)). For an expected "nothing found", `Optional<Room>` is clearer than throwing. For outcomes that the immediate caller must always branch on, a result type makes failure visible in the signature. Java 8 cannot seal a hierarchy, but an abstract class with a private constructor can only be extended by its own nested classes, which closes it just as well. Add a `fold` method that takes one function per outcome, and the compiler forces every caller to say what happens in each case (newer Java versions express the same idea with sealed interfaces, records and an exhaustive `switch`):
 
 ```java
-sealed interface BookingResult permits Booked, SoldOut {}
-record Booked(String bookingId) implements BookingResult {}
-record SoldOut(String roomType, List<String> alternatives) implements BookingResult {}
+abstract class BookingResult {
+    private BookingResult() {}                       // only the nested classes below can extend it
+    abstract <R> R fold(Function<Booked, R> onBooked, Function<SoldOut, R> onSoldOut);
+
+    static final class Booked extends BookingResult {
+        final String bookingId;
+        Booked(String bookingId) { this.bookingId = bookingId; }
+        <R> R fold(Function<Booked, R> onBooked, Function<SoldOut, R> onSoldOut) { return onBooked.apply(this); }
+    }
+    static final class SoldOut extends BookingResult {
+        final String roomType; final List<String> alternatives;
+        SoldOut(String roomType, List<String> alternatives) { this.roomType = roomType; this.alternatives = alternatives; }
+        <R> R fold(Function<Booked, R> onBooked, Function<SoldOut, R> onSoldOut) { return onSoldOut.apply(this); }
+    }
+}
 
 String render(BookingResult r) {
-    return switch (r) {
-        case Booked b  -> "201 " + b.bookingId();
-        case SoldOut s -> "409 try " + s.alternatives();
-    };
+    return r.fold(b -> "201 " + b.bookingId,
+                  s -> "409 try " + s.alternatives);   // forgetting a case does not compile
 }
 ```
 
@@ -72,8 +82,8 @@ A practical rule: use result types or `Optional` for outcomes the direct caller 
 When a method fails halfway, what state does it leave behind? C++ developers name the levels: the **basic guarantee** (no leaks, invariants hold), the **strong guarantee** (all-or-nothing: state is as if the call never happened), and **no-throw**. Java developers rarely use the names, but interviewers like the idea. Release resources with try-with-resources so every path closes them; if both the body and `close()` throw, Java attaches the close failure to the main exception as a *suppressed* exception (`getSuppressed()`), so neither is lost. For the strong guarantee, validate and compute before mutating, or undo the mutation in the catch.
 
 ```java
-try (var conn = dataSource.getConnection();
-     var stmt = conn.prepareStatement(SQL)) {
+try (Connection conn = dataSource.getConnection();
+     PreparedStatement stmt = conn.prepareStatement(SQL)) {
     return mapRows(stmt.executeQuery());
 } // closed in reverse order, even if mapRows throws
 ```
@@ -92,7 +102,8 @@ Creating an exception captures a stack trace, which is the expensive part; throw
 import java.util.*;
 
 class RoomInventory {
-    private final Map<String, Integer> free = new HashMap<>(Map.of("DELUXE", 0, "STANDARD", 3));
+    private final Map<String, Integer> free = new HashMap<>();
+    { free.put("DELUXE", 0); free.put("STANDARD", 3); }
     int freeRooms(String type) {
         Integer n = free.get(type);
         if (n == null) throw new IllegalStateException("db: no row for " + type);
@@ -117,7 +128,7 @@ class BookingService {
 public class Main {
     public static void main(String[] args) {
         BookingService service = new BookingService();
-        for (String type : List.of("STANDARD", "DELUXE", "PENTHOUSE")) {
+        for (String type : Arrays.asList("STANDARD", "DELUXE", "PENTHOUSE")) {
             String id = service.book("asha", type);
             System.out.println(type + " -> " + (id == null ? "booking failed (why?)" : id));
         }
@@ -161,7 +172,8 @@ class InventoryDbException extends RuntimeException {
 }
 
 class RoomInventory {
-    private final Map<String, Integer> free = new HashMap<>(Map.of("DELUXE", 0, "STANDARD", 3));
+    private final Map<String, Integer> free = new HashMap<>();
+    { free.put("DELUXE", 0); free.put("STANDARD", 3); }
     int freeRooms(String type) {
         Integer n = free.get(type);
         if (n == null) throw new InventoryDbException("no row for room type " + type);
@@ -204,7 +216,7 @@ class BookingController {
 public class Main {
     public static void main(String[] args) {
         BookingController controller = new BookingController();
-        for (String type : List.of("STANDARD", "DELUXE", "PENTHOUSE")) {
+        for (String type : Arrays.asList("STANDARD", "DELUXE", "PENTHOUSE")) {
             System.out.println(type + " -> " + controller.handle("asha", type));
         }
         try {
@@ -272,7 +284,7 @@ The inventory throws an infrastructure exception, the service translates it into
 | Use exceptions when | Prefer something else when |
 |---|---|
 | The method cannot fulfil its contract (cannot book, cannot load) | The "failure" is a normal, frequent outcome, such as a lookup that often finds nothing; return `Optional` |
-| The caller that can react is several layers away | The direct caller always branches on the outcome; a sealed result type is clearer |
+| The caller that can react is several layers away | The direct caller always branches on the outcome; a closed result type with `fold` is clearer |
 | You need the stack trace and cause chain for debugging | You are in a hot loop where creating thousands of exceptions per second (each capturing a stack trace) would hurt |
 | A bug or broken invariant must stop the operation now | Validating a form where you want all errors at once; return a list of violations |
 
@@ -280,8 +292,8 @@ Trade-offs: a rich hierarchy is expressive but grows out of control, so keep it 
 
 ## Real-world usage
 
-- **Spring MVC**: a class annotated with `@RestControllerAdvice` containing `@ExceptionHandler` methods is the standard "one handling boundary". Since Spring Framework 6, handlers can return `ProblemDetail`, which renders the RFC 9457 `application/problem+json` format (the successor of RFC 7807).
-- **Spring data access**: `PersistenceExceptionTranslator` and `SQLExceptionTranslator` translate `SQLException` and JPA exceptions into the unchecked `DataAccessException` hierarchy (`DuplicateKeyException`, `DataIntegrityViolationException`), a textbook example of translation at a layer boundary.
+- **JDBC (`java.sql`)**: since JDBC 4.0, drivers throw typed subclasses of `SQLException` such as `SQLIntegrityConstraintViolationException`, `SQLTransientConnectionException` and `SQLTimeoutException`, so a repository can translate "duplicate key" into a business exception and "connection lost" into a retryable system exception by type instead of parsing messages.
+- **`java.util.concurrent`**: `Future.get()` wraps a task's failure in `ExecutionException`, and `CompletableFuture.join()` uses `CompletionException`, both keeping the original as the cause: a textbook example of translation at a boundary (here, the thread boundary).
 - **Jakarta REST (JAX-RS)**: an `ExceptionMapper<E>` registered as a provider converts a given exception type into a `Response`, the same idea as the controller above.
 - **JDK**: try-with-resources with suppressed exceptions (`Throwable.addSuppressed`, `getSuppressed`), `UncheckedIOException` as a standard wrapper for `IOException`, and `Thread.setDefaultUncaughtExceptionHandler` as the last-resort handler.
 - **gRPC Java**: services report failures as `StatusRuntimeException` carrying a `Status` code (`NOT_FOUND`, `UNAVAILABLE`), showing how stable error codes cross process boundaries.
@@ -292,7 +304,7 @@ Trade-offs: a rich hierarchy is expressive but grows out of control, so keep it 
 - **ATM or wallet (Splitwise payments)**: `InsufficientFundsException` versus `BankNetworkException`; the second must leave the balance untouched (strong guarantee) and may be retried, the first must not.
 - **Vending machine or parking lot**: invalid state transitions (`dispense()` before payment) throw `IllegalStateException`, a programming error, while "slot empty" or "lot full" are business outcomes that return a message to the user.
 
-**What to say:** "I'll keep a small exception hierarchy per module, split by how the caller reacts: business-rule exceptions that carry a code and the data needed for a helpful message, and a system exception that wraps infrastructure failures with the cause attached. Repositories and clients translate their low-level errors at the boundary so the service never sees `SQLException`. Exactly one place, the controller advice or the facade, maps exceptions to responses and logs system failures once. Programming errors fail fast and are not caught as business errors."
+**What to say:** "I'll keep a small exception hierarchy per module, split by how the caller reacts: business-rule exceptions that carry a code and the data needed for a helpful message, and a system exception that wraps infrastructure failures with the cause attached. Repositories and clients translate their low-level errors at the boundary so the service never sees `SQLException`. Exactly one place, the controller or the facade, maps exceptions to responses and logs system failures once. Programming errors fail fast and are not caught as business errors."
 
 Red flags interviewers notice:
 
@@ -325,8 +337,8 @@ Start with one base exception per bounded area, such as `BookingException`, then
 **Q: What is wrong with returning error codes or null instead of throwing?**
 Callers can silently ignore them, and the reason for the failure is lost. Nulls also spread and cause a `NullPointerException` far from the real problem. For expected "absent" results `Optional` is fine; for real failures, exceptions or explicit result types are clearer.
 
-**Q: When would you choose a sealed result type over an exception?**
-When the outcome is expected and the direct caller must always handle it, such as "booked" versus "sold out with alternatives". The compiler then checks that every case is handled in a `switch`. Exceptions remain better for failures that travel several layers or that nobody nearby can fix.
+**Q: When would you choose a closed result type over an exception?**
+When the outcome is expected and the direct caller must always handle it, such as "booked" versus "sold out with alternatives". With a private-constructor base class and a `fold` method taking one function per case, the compiler checks that every case is handled. Exceptions remain better for failures that travel several layers or that nobody nearby can fix.
 
 **Q: What happens if both the try block and close() throw in try-with-resources?**
 The exception from the try block propagates, and the one from `close()` is attached to it as a suppressed exception, available through `getSuppressed()`. With a hand-written `finally` that calls `close()`, the close failure would instead replace the original, which is why try-with-resources is preferred.
@@ -372,7 +384,8 @@ class DispenserJamException extends RuntimeException {
 }
 
 class Accounts {
-    final Map<String, Integer> balances = new HashMap<>(Map.of("A1", 500, "A2", 100, "A3", 900));
+    final Map<String, Integer> balances = new HashMap<>();
+    { balances.put("A1", 500); balances.put("A2", 100); balances.put("A3", 900); }
     void debit(String id, int amt) {
         if (id.equals("A3")) throw new CoreBankingDownException();
         int bal = balances.get(id);
@@ -457,7 +470,7 @@ A1 balance = 300
 | Handling boundary | One place maps exceptions to responses (`@RestControllerAdvice`, `ExceptionMapper`) |
 | Logging | Log once, where it is handled |
 | Cleanup | try-with-resources; close failures become suppressed exceptions |
-| Expected outcomes | `Optional` or a sealed result type instead of throwing |
+| Expected outcomes | `Optional` or a closed result type (`fold`) instead of throwing |
 
 ## Quiz
 

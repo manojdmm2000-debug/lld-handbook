@@ -58,8 +58,22 @@ import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicInteger;
 
 enum SeatType { REGULAR, PREMIUM }
-record Seat(String id, SeatType type) {}
-record Booking(String user, String seatId, int amount) {}
+final class Seat {
+    private final String id;
+    private final SeatType type;
+    Seat(String id, SeatType type) { this.id = id; this.type = type; }
+    String id() { return id; }
+    SeatType type() { return type; }
+}
+
+final class Booking {
+    private final String user, seatId;
+    private final int amount;
+    Booking(String user, String seatId, int amount) { this.user = user; this.seatId = seatId; this.amount = amount; }
+    @Override public String toString() {
+        return "Booking[user=" + user + ", seatId=" + seatId + ", amount=" + amount + "]";
+    }
+}
 
 interface PricingPolicy { int price(Seat seat); }
 class BasePricing implements PricingPolicy {
@@ -94,11 +108,11 @@ class Show {
 
 public class Main {
     public static void main(String[] args) throws Exception {
-        List<Seat> layout = List.of(new Seat("A1", SeatType.REGULAR), new Seat("P1", SeatType.PREMIUM));
+        List<Seat> layout = Arrays.asList(new Seat("A1", SeatType.REGULAR), new Seat("P1", SeatType.PREMIUM));
         Show show = new Show(layout, new WithConvenienceFee(new BasePricing(), 30));
 
         System.out.println(show.book("kiran", "P1"));
-        for (String seat : List.of("P1", "Z9")) {
+        for (String seat : Arrays.asList("P1", "Z9")) {
             try { show.book("lata", seat); }
             catch (RuntimeException e) { System.out.println("Rejected: " + e.getMessage()); }
         }
@@ -197,8 +211,8 @@ The trade-off is breadth versus depth. Touching every signal briefly beats perfe
 The concrete techniques that earn the correctness and concurrency signals are the same ones production systems use:
 
 - **Database unique constraints:** a unique index on (show_id, seat_id) is how booking systems guarantee "one booking per seat" across many application servers.
-- **JPA optimistic locking:** a field annotated with `@Version` (`jakarta.persistence.Version`) makes a conflicting concurrent update fail with an `OptimisticLockException`.
-- **JPA pessimistic locking:** `LockModeType.PESSIMISTIC_WRITE` asks the database to lock the row, typically with `SELECT ... FOR UPDATE`.
+- **Optimistic locking over JDBC:** keep a `version` column and run `UPDATE ... SET ..., version = version + 1 WHERE id = ? AND version = ?`; if `executeUpdate()` returns 0, another request changed the row first and this one must retry or fail.
+- **Pessimistic locking over JDBC:** inside a transaction (`connection.setAutoCommit(false)`), `SELECT ... FOR UPDATE` locks the row until `commit()` or `rollback()`.
 - **`ConcurrentHashMap.putIfAbsent`:** an atomic alternative to a `synchronized` method when the whole rule is "insert only if absent".
 - **`java.time.Clock`:** injecting a `Clock` (and using `Clock.fixed` in tests) is the standard way to make time-based rules such as hold expiry deterministic and testable.
 
@@ -253,13 +267,13 @@ Acknowledge it, explain the consequence briefly, and fix it in the design or cod
 Bookings for different shows never conflict, so a global lock would make unrelated users wait for each other and cap throughput. A per-show lock keeps correctness where conflicts are possible and allows parallelism elsewhere. If one show were extremely hot, you could go further and lock per seat.
 
 **Q: Follow-up: the interviewer adds "seats are held for five minutes during payment". What changes in your design?**
-A seat now has a state (free, held, booked) with an expiry time, so `Show` gains `hold()` and `confirm()` methods and checks expiry against an injected `Clock`. Pricing and the booking record are untouched. The race moves from "book" to "hold", and the same atomicity argument applies.
+A seat now has a state (free, held, booked) with an expiry time, so `Show` gains `hold()` and `confirm()` methods and checks expiry against an injected `Clock`. Pricing and the `Booking` class are untouched. The race moves from "book" to "hold", and the same atomicity argument applies.
 
 ## Practice
 
 Extend the booking example with seat holds. `hold(user, seatId, nowMinute)` reserves a free seat for five minutes; `confirm(user, seatId, nowMinute)` turns the hold into a booking only if the same user holds it and the hold has not expired. An expired hold must make the seat available again to anyone. Use an injectable notion of time so the demo is deterministic, and show a successful confirm, a confirm by the wrong user, and a confirm after expiry.
 
-**Hint:** Store a small `Hold` record (user, expiry minute) per seat, and treat an expired hold as if the seat were free.
+**Hint:** Store a small immutable `Hold` object (user, expiry minute) per seat, and treat an expired hold as if the seat were free.
 
 <details>
 <summary>Show solution</summary>
@@ -269,7 +283,13 @@ Time is passed in as a minute number, which plays the role of an injected `Clock
 ```java
 import java.util.*;
 
-record Hold(String user, int expiresAt) {}
+final class Hold {
+    private final String user;
+    private final int expiresAt;
+    Hold(String user, int expiresAt) { this.user = user; this.expiresAt = expiresAt; }
+    String user() { return user; }
+    int expiresAt() { return expiresAt; }
+}
 
 class Show {
     static final int HOLD_MINUTES = 5;
@@ -308,7 +328,7 @@ public class Main {
     }
 
     public static void main(String[] args) {
-        Show show = new Show(Set.of("A1", "A2"));
+        Show show = new Show(new HashSet<>(Arrays.asList("A1", "A2")));
         attempt("t=0 asha holds A1", () -> show.hold("asha", "A1", 0));
         attempt("t=1 bala holds A1", () -> show.hold("bala", "A1", 1));
         attempt("t=2 bala confirms A1", () -> show.confirm("bala", "A1", 2));
@@ -353,10 +373,10 @@ Bookings: {A1=asha, A2=bala}
 
 ```quiz
 [
-  {"q": "In the booking example, why is book() synchronized on the Show?", "options": ["So Java can print the booking", "To make the seat check and the booking one atomic step", "Because records are not thread-safe", "To make the pricing policy faster"], "answer": 1, "why": "The race is between checking availability and recording the booking; one lock makes them atomic."},
-  {"q": "An interviewer asks you to add a convenience fee. Which response shows the strongest extensibility signal?", "options": ["Edit every place where a price is computed", "Rewrite the Show class", "Add a fee to the Seat record", "Wrap the existing PricingPolicy in a new policy class"], "answer": 3, "why": "Adding one class behind an existing interface shows the design absorbs change locally."},
+  {"q": "In the booking example, why is book() synchronized on the Show?", "options": ["So Java can print the booking", "To make the seat check and the booking one atomic step", "Because HashMap is slow", "To make the pricing policy faster"], "answer": 1, "why": "The race is between checking availability and recording the booking; one lock makes them atomic."},
+  {"q": "An interviewer asks you to add a convenience fee. Which response shows the strongest extensibility signal?", "options": ["Edit every place where a price is computed", "Rewrite the Show class", "Add a fee field to the Seat class", "Wrap the existing PricingPolicy in a new policy class"], "answer": 3, "why": "Adding one class behind an existing interface shows the design absorbs change locally."},
   {"q": "Which behaviour most often lowers the communication score?", "options": ["Designing in silence and only presenting the result", "Stating assumptions before modelling", "Explaining a trade-off in two sentences", "Changing a choice after a good hint"], "answer": 0, "why": "Interviewers can only credit reasoning they hear, so silent work hides your signals."},
-  {"q": "The app now runs on three servers. What still guarantees one booking per seat?", "options": ["The synchronized keyword on book()", "A static lock object", "A unique constraint or row lock in the shared database", "Making Booking a record"], "answer": 2, "why": "A JVM lock protects one process only; the guarantee must live in the shared store."},
+  {"q": "The app now runs on three servers. What still guarantees one booking per seat?", "options": ["The synchronized keyword on book()", "A static lock object", "A unique constraint or row lock in the shared database", "Making Booking immutable"], "answer": 2, "why": "A JVM lock protects one process only; the guarantee must live in the shared store."},
   {"q": "Why pass the current time into hold() and confirm() instead of reading the system clock inside them?", "options": ["System time is not available in Java", "It makes expiry rules deterministic and testable", "It is required for synchronized methods", "It makes the methods run faster"], "answer": 1, "why": "Injected time, like a java.time.Clock, lets tests and demos control exactly when a hold expires."}
 ]
 ```

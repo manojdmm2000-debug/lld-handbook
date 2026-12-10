@@ -77,12 +77,19 @@ class LockedMriCentre {
 }
 
 public class Main {
+    // Java 8 helper: create and start a platform thread.
+    static Thread startThread(Runnable task) {
+        Thread t = new Thread(task);
+        t.start();
+        return t;
+    }
+
     public static void main(String[] args) throws InterruptedException {
         LockedMriCentre centre = new LockedMriCentre();
         List<Thread> patients = new ArrayList<>();
         for (int i = 1; i <= 6; i++) {
             String name = "patient-" + i;
-            patients.add(Thread.ofPlatform().start(() -> {
+            patients.add(startThread(() -> {
                 try { centre.scan(name); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
             }));
         }
@@ -324,7 +331,11 @@ import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.*;
 
-record Connection(String id) {}
+final class Connection {
+    private final String id;
+    Connection(String id) { this.id = id; }
+    String id() { return id; }
+}
 
 class DbConnectionPool {
     private final Semaphore free;
@@ -353,15 +364,23 @@ class DbConnectionPool {
 }
 
 public class Main {
+    // Java 8 helper: create and start a platform thread.
+    static Thread startThread(Runnable task) {
+        Thread t = new Thread(task);
+        t.start();
+        return t;
+    }
+
     public static void main(String[] args) throws InterruptedException {
         DbConnectionPool pool = new DbConnectionPool(3);
         AtomicInteger queries = new AtomicInteger();
         List<Thread> workers = new ArrayList<>();
         for (int w = 0; w < 10; w++) {
-            workers.add(Thread.ofPlatform().start(() -> {
+            workers.add(startThread(() -> {
                 for (int q = 0; q < 5; q++) {
                     try {
-                        Connection c = pool.borrow(2_000).orElseThrow();
+                        Connection c = pool.borrow(2_000)
+                                .orElseThrow(() -> new IllegalStateException("no connection in 2 s"));
                         try { Thread.sleep(2); queries.incrementAndGet(); }
                         finally { pool.giveBack(c); }
                     } catch (InterruptedException e) { return; }
@@ -374,7 +393,7 @@ public class Main {
         System.out.println("connections back in pool: " + pool.idleCount());
 
         List<Connection> held = new ArrayList<>();
-        for (int i = 0; i < 3; i++) held.add(pool.borrow(100).orElseThrow());
+        for (int i = 0; i < 3; i++) held.add(pool.borrow(100).get());   // all three are idle here
         System.out.println("4th borrow while all held: " + pool.borrow(100));
         held.forEach(pool::giveBack);
         System.out.println("after returning: " + pool.idleCount() + " idle");

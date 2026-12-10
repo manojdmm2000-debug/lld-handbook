@@ -43,16 +43,16 @@ Data-driven designs also satisfy OCP. If vehicles only differ by base fare and p
 
 > **Watch out:** A growing `switch` is the smell, but the cure is not always a class hierarchy. If the variants differ only by numbers, use data. Reach for polymorphism when the variants differ in *behaviour*.
 
-### OCP and sealed types
+### OCP and deliberately closed type sets
 
-Java 17 made sealed classes and interfaces a standard feature, and Java 21 finalised pattern matching for `switch`. A sealed interface deliberately **closes** a hierarchy: `sealed interface Shape permits Circle, Square`. A `switch` over it with no `default` is checked by the compiler for exhaustiveness. This is the opposite trade-off to OCP-style open interfaces, often called the expression problem:
+Sometimes you want the opposite: a set of types that is **closed** on purpose. In Java 8 the usual tools are an `enum` (a fixed list of constants, often with a `switch` over it) and the [Visitor](#visitor) pattern, where every operation is a visitor class with one method per type. With Visitor, adding a type means adding a method to the visitor interface, and the compiler then flags every visitor that does not implement it. (Newer Java versions also add direct language support for closed hierarchies.) This is the opposite trade-off to OCP-style open interfaces, often called the expression problem:
 
 | Design | Adding a new type | Adding a new operation |
 |---|---|---|
 | Open interface, one method per operation | Easy: one new class | Hard: edit every implementation |
-| Sealed type plus exhaustive `switch` | Hard: edit every `switch` (compiler finds them) | Easy: one new `switch` |
+| Closed set: `enum` with `switch`, or Visitor | Hard: edit every `switch` or visitor (the compiler finds visitors) | Easy: one new `switch` or visitor class |
 
-Neither is "more SOLID"; choose by which axis changes more often. Payment methods keep growing, so open interfaces fit; the node kinds of a parsed JSON value rarely change, so sealed types fit.
+Neither is "more SOLID"; choose by which axis changes more often. Payment methods keep growing, so open interfaces fit; the node kinds of a parsed JSON value rarely change, so a closed set fits.
 
 ### Relation to other principles
 
@@ -83,10 +83,10 @@ class FareCalculator {
     double fare(String type, double km, boolean surge) {
         double fare;
         switch (type) {
-            case "MINI"  -> fare = 40 + 10 * km;
-            case "SEDAN" -> fare = 60 + 14 * km;
-            case "SUV"   -> fare = 80 + 18 * km;
-            default      -> throw new IllegalArgumentException("unknown type " + type);
+            case "MINI":  fare = 40 + 10 * km; break;
+            case "SEDAN": fare = 60 + 14 * km; break;
+            case "SUV":   fare = 80 + 18 * km; break;
+            default:      throw new IllegalArgumentException("unknown type " + type);
         }
         if (surge) fare *= type.equals("SUV") ? 1.3 : 1.5;   // rules for one type leak into all
         return fare;
@@ -110,7 +110,7 @@ import java.util.*;
 
 public class Main {
     public static void main(String[] args) {
-        FareEngine engine = new FareEngine(List.of(
+        FareEngine engine = new FareEngine(Arrays.asList(
                 new StandardFare("MINI", 40, 10, 1.5),
                 new StandardFare("SEDAN", 60, 14, 1.5),
                 new StandardFare("SUV", 80, 18, 1.3),
@@ -124,7 +124,12 @@ public class Main {
     }
 }
 
-record Trip(double km, boolean surge) {}
+final class Trip {                                      // immutable value object
+    private final double km; private final boolean surge;
+    Trip(double km, boolean surge) { this.km = km; this.surge = surge; }
+    double km() { return km; }
+    boolean surge() { return surge; }
+}
 
 interface FareRule {                                    // the extension point
     String vehicleType();
@@ -169,7 +174,7 @@ EV    12km: 205.2
 EV surge  : 307.8
 ```
 
-`FareEngine` and `StandardFare` were not touched to add electric cabs. The only edit was in `main`, the wiring code, which is the one place that decides which rules exist. In a Spring application that list would be every `FareRule` bean, injected automatically as a `List<FareRule>`, so even the wiring would not change. `ElectricFare` wraps another rule, which is the Decorator pattern; choosing among rules by key is the Strategy pattern.
+`FareEngine` and `StandardFare` were not touched to add electric cabs. The only edit was in `main`, the wiring code, which is the one place that decides which rules exist. If the wiring instead loaded every `FareRule` through `java.util.ServiceLoader.load(FareRule.class)`, even `main` would not change: a new rule would be a new class plus one line in a `META-INF/services` file. `ElectricFare` wraps another rule, which is the Decorator pattern; choosing among rules by key is the Strategy pattern.
 
 The refactor also removed hidden coupling: each surge factor now belongs to its own rule. MINI, SEDAN and SUV share one `StandardFare` class because they differ only by numbers; only behaviour that differs gets its own class.
 
@@ -215,7 +220,7 @@ The engine depends only on the `FareRule` interface; `ElectricFare` decorates an
 | Apply OCP when | Do not force it when |
 |---|---|
 | A `switch` on a type code keeps growing or is copied in several classes | There are two stable cases and no sign of more |
-| Different teams add variants (payment methods, vehicles, report formats) | The set of types is fixed by the domain; a sealed type may be clearer |
+| Different teams add variants (payment methods, vehicles, report formats) | The set of types is fixed by the domain; an `enum` or Visitor may be clearer |
 | You ship a library or framework others extend without access to your source | You own all the code and a direct edit is small, local and well tested |
 | Variants have distinct behaviour that deserves its own tests | The "variation" is just numbers; a config table is simpler than classes |
 | A bug in one variant must not be able to break others | You are prototyping and the domain is still unclear |
@@ -226,9 +231,9 @@ Concrete costs: one interface, one class per behaviour variant, a registry, and 
 
 - **`java.util.Comparator`**: `List.sort` and `Collections.sort` never change, yet you can sort by any rule by passing a new comparator.
 - **JDBC drivers**: since JDBC 4.0, `java.sql.DriverManager` discovers `java.sql.Driver` implementations on the classpath through `java.util.ServiceLoader`, so a new database is supported by adding a jar.
-- **`java.util.ServiceLoader`** in general: the JDK's service provider mechanism lets a module declare an interface and have implementations supplied by other modules (`provides ... with ...` in `module-info.java`).
-- **Jakarta Servlet `Filter`** and **Spring MVC `HandlerInterceptor`**: new cross-cutting request processing is added by registering a class, not by editing the container or the dispatcher.
-- **Spring collection injection**: a constructor parameter of type `List<PaymentGateway>` receives every bean of that type, so a new gateway is a new `@Component`.
+- **`java.util.ServiceLoader`** in general: a jar declares an implementation of an interface in a `META-INF/services/<interface name>` file, and code that iterates `ServiceLoader.load(Interface.class)` picks it up without being edited.
+- **`java.util.logging.Handler`**: new log destinations are added by attaching a new `Handler` subclass to a `Logger`, without editing `Logger` or the rest of the logging API.
+- **`java.nio.file.spi.FileSystemProvider`**: new file systems, such as the JDK's own zip file system, plug into `FileSystems.newFileSystem` without changes to the `java.nio.file` API that callers use.
 - **`java.util.stream.Collector`**: `Stream.collect` accepts any collector, so new aggregation behaviour (including your own via `Collector.of`) needs no change to the stream library.
 
 ## In an LLD interview
@@ -271,8 +276,8 @@ No. Some code must change to register or select the new behaviour, typically a f
 **Q: How do you decide where to put an extension point?**
 Look for real, repeated variation: a growing `switch`, a feature that product already asks for in variants, or code that other teams need to extend. Add the abstraction when the second variant forces an edit, so later variants become additions.
 
-**Q: How do OCP and sealed classes relate?**
-They are opposite choices. Open interfaces make adding new types cheap but adding new operations expensive. Sealed hierarchies with exhaustive `switch` make adding operations cheap, and the compiler finds every `switch` to update when a type is added. Choose based on which axis changes more often.
+**Q: How does OCP relate to a deliberately closed set of types, such as an enum or a Visitor?**
+They are opposite choices. Open interfaces make adding new types cheap but adding new operations expensive. A closed set (an `enum` with a `switch`, or a Visitor with one method per type) makes adding operations cheap; with Visitor, the compiler flags every visitor to update when a type is added. Choose based on which axis changes more often.
 
 **Q: Follow-up: your fare engine now needs city-specific pricing, which you did not anticipate. Does that mean the design failed?**
 No; it means the new axis was not one the design was closed against, which is normal. You would refactor once to make city an input or a second extension point, for example a `FareRule` lookup keyed by city and vehicle, so that the next city is an addition. Admitting this calmly is better than claiming a design can anticipate everything.
@@ -292,14 +297,14 @@ An e-commerce checkout applies discounts: a flat coupon, a bulk-purchase discoun
 <details>
 <summary>Show solution</summary>
 
-Each discount is a `DiscountRule` implementation that decides for itself whether it applies. `CheckoutService` receives the list of rules, applies each in order and records which ones fired. Adding `FirstOrderRule` required a new record and one line in the wiring; the service is untouched. A real system would also define how rules stack (for example, a maximum combined discount), which would be another policy object rather than an edit to every rule.
+Each discount is a `DiscountRule` implementation that decides for itself whether it applies. `CheckoutService` receives the list of rules, applies each in order and records which ones fired. Adding `FirstOrderRule` required one new small class and one line in the wiring; the service is untouched. A real system would also define how rules stack (for example, a maximum combined discount), which would be another policy object rather than an edit to every rule.
 
 ```java
 import java.util.*;
 
 public class Main {
     public static void main(String[] args) {
-        List<DiscountRule> rules = List.of(
+        List<DiscountRule> rules = Arrays.asList(
                 new FlatCouponRule("SAVE100", 100),
                 new BulkItemRule(3, 0.05),
                 new FirstOrderRule(0.10));               // new rule: one new class, one line here
@@ -312,31 +317,46 @@ public class Main {
     }
 }
 
-record Cart(double subtotal, int items, String coupon, boolean firstOrder) {}
+final class Cart {
+    private final double subtotal; private final int items; private final String coupon; private final boolean firstOrder;
+    Cart(double subtotal, int items, String coupon, boolean firstOrder) {
+        this.subtotal = subtotal; this.items = items; this.coupon = coupon; this.firstOrder = firstOrder;
+    }
+    double subtotal() { return subtotal; }
+    int items() { return items; }
+    String coupon() { return coupon; }
+    boolean firstOrder() { return firstOrder; }
+}
 
 interface DiscountRule {                                 // extension point
     String name();
     double discount(Cart cart);                          // 0 when the rule does not apply
 }
 
-record FlatCouponRule(String code, double amount) implements DiscountRule {
+final class FlatCouponRule implements DiscountRule {
+    private final String code; private final double amount;
+    FlatCouponRule(String code, double amount) { this.code = code; this.amount = amount; }
     public String name() { return "coupon " + code; }
     public double discount(Cart c) { return code.equals(c.coupon()) ? amount : 0; }
 }
 
-record BulkItemRule(int minItems, double rate) implements DiscountRule {
+final class BulkItemRule implements DiscountRule {
+    private final int minItems; private final double rate;
+    BulkItemRule(int minItems, double rate) { this.minItems = minItems; this.rate = rate; }
     public String name() { return "bulk"; }
     public double discount(Cart c) { return c.items() >= minItems ? c.subtotal() * rate : 0; }
 }
 
-record FirstOrderRule(double rate) implements DiscountRule {
+final class FirstOrderRule implements DiscountRule {
+    private final double rate;
+    FirstOrderRule(double rate) { this.rate = rate; }
     public String name() { return "first order"; }
     public double discount(Cart c) { return c.firstOrder() ? c.subtotal() * rate : 0; }
 }
 
 class CheckoutService {                                  // closed: unchanged when rules are added
     private final List<DiscountRule> rules;
-    CheckoutService(List<DiscountRule> rules) { this.rules = List.copyOf(rules); }
+    CheckoutService(List<DiscountRule> rules) { this.rules = new ArrayList<>(rules); }
 
     String payable(Cart cart) {
         double total = cart.subtotal();
@@ -368,14 +388,14 @@ Bulk new: 1700.0 [bulk -100.0, first order -200.0]
 | Smell | A growing `switch` on a type code, copied in several places |
 | Not absolute | Wiring or factory code still changes; closed only on anticipated axes |
 | Timing | Add the extension point when the second real variant appears |
-| Opposite tool | Sealed types when the set of types is fixed and operations grow |
+| Opposite tool | An `enum` or Visitor when the set of types is fixed and operations grow |
 
 ## Quiz
 
 ```quiz
 [
   {"q": "Which change best follows OCP when adding an electric cab fare?", "options": ["Add a new case to the existing switch", "Copy FareCalculator and edit the copy", "Add a new class implementing FareRule and register it", "Add a boolean isElectric parameter to every fare method"], "answer": 2, "why": "New behaviour arrives as a new implementation while the engine stays unchanged."},
-  {"q": "In which situation is a sealed interface with an exhaustive switch a better fit than open interfaces?", "options": ["The set of types is fixed and new operations are added often", "Third parties must add new types", "Every type comes from a plugin jar", "Types are discovered at runtime"], "answer": 0, "why": "Sealed types make adding operations easy and let the compiler check all cases."},
+  {"q": "In which situation is a closed set of types (an enum or a Visitor) a better fit than open interfaces?", "options": ["The set of types is fixed and new operations are added often", "Third parties must add new types", "Every type comes from a plugin jar", "Types are discovered at runtime"], "answer": 0, "why": "A closed set makes adding operations easy; with Visitor the compiler flags every visitor when a type is added."},
   {"q": "Vehicle types differ only by base fare and per-km rate. What is the simplest OCP-friendly design?", "options": ["One subclass per vehicle", "A Decorator per vehicle", "An abstract factory per vehicle", "One class parameterised by data from a table"], "answer": 3, "why": "When variants differ only in data, adding a row extends behaviour without new classes."},
   {"q": "A new FareRule throws UnsupportedOperationException for surge trips, so FareEngine adds an instanceof check. Which principle broke first, reopening the engine?", "options": ["Interface Segregation", "Liskov Substitution", "DRY", "Law of Demeter"], "answer": 1, "why": "An implementation that breaks the interface contract forces callers to special-case it, which undoes OCP."},
   {"q": "Which statement about 'closed for modification' is true?", "options": ["Closed classes may never be edited, even for bug fixes", "Closed means the class is declared final", "The class does not need to change for the anticipated kind of new requirement", "Closed means all fields are private"], "answer": 2, "why": "Closure is relative to an axis of change; bug fixes and refactoring are still allowed."}

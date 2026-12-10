@@ -71,7 +71,8 @@ public class Main {
 }
 
 class BookingManager {
-    static Map<String, Integer> seatsLeft = new HashMap<>(Map.of("Coldplay", 2, "Arijit Live", 100));
+    static Map<String, Integer> seatsLeft = new HashMap<>();
+    static { seatsLeft.put("Coldplay", 2); seatsLeft.put("Arijit Live", 100); }
     static List<String> bookings = new ArrayList<>();
 
     String book(String user, String userType, String show, int qty, String payType, String payRef) {
@@ -154,10 +155,14 @@ import java.util.*;
 
 public class Main {
     public static void main(String[] args) {
+        Map<String, Integer> seats = new HashMap<>();
+        seats.put("Coldplay", 2); seats.put("Arijit Live", 100);
+        Map<String, Double> prices = new HashMap<>();
+        prices.put("Coldplay", 4500.0); prices.put("Arijit Live", 2000.0);
         BookingService m = new BookingService(
-                new InMemorySeats(Map.of("Coldplay", 2, "Arijit Live", 100)),
-                new TicketPricer(Map.of("Coldplay", 4500.0, "Arijit Live", 2000.0)),
-                List.of(new CardPayment(), new UpiPayment()),
+                new InMemorySeats(seats),
+                new TicketPricer(prices),
+                Arrays.asList(new CardPayment(), new UpiPayment()),
                 new ConsoleEmail());
         System.out.println(m.book("asha@mail", "STUDENT", "Coldplay", 1, "CARD", "4111222233334444"));
         System.out.println(m.book("ravi@mail", "VIP", "Coldplay", 1, "UPI", "ravi@okbank"));
@@ -325,10 +330,10 @@ The refactored version costs more classes and some wiring; in return each upcomi
 ## Real-world usage
 
 - **IntelliJ IDEA and Eclipse** ship automated refactorings such as Extract Method, Extract Interface, Introduce Parameter Object and Change Signature, covering most moves in this article.
-- **OpenRewrite** runs recipe-based, automated refactorings across Java codebases such as Spring Boot or JUnit upgrades.
+- **OpenRewrite** runs recipe-based, automated refactorings across Java codebases, such as JUnit 4 to JUnit 5 migrations or Java version upgrades.
 - **ApprovalTests** (with a Java library) implements the golden-master style: it saves a received output and fails when it differs from the approved one.
-- **JDK 17 (JEP 356)** introduced the `RandomGenerator` interface and made `java.util.Random` implement it, an extract-interface refactoring that kept existing `Random` behaviour intact.
-- **Spring Data 3.0** made `PagingAndSortingRepository` stop extending `CrudRepository`, an ISP-style split so a repository can opt into paging without inheriting all CRUD methods.
+- **Java 8 default methods** let the JDK add `Iterable.forEach`, `Collection.stream` and `Map.getOrDefault` to long-published interfaces without breaking a single existing implementation, a behaviour-preserving evolution of a contract.
+- **`Closeable` and `AutoCloseable` (Java 7)**: the JDK introduced the narrower `AutoCloseable` role and made the existing `Closeable` extend it, so try-with-resources works with every old `Closeable` class unchanged, an extract-interface refactoring done in place.
 ## In an LLD interview
 
 Refactoring shows up as the classic follow-up, "now add X".
@@ -395,10 +400,16 @@ The legacy class stays in the file as the golden master. `Tariff` covers the gro
 import java.util.*;
 
 public class Main {
-    record Visit(String plate, String type, int hours) {}
+    static final class Visit {                              // one scripted checkout
+        private final String plate, type; private final int hours;
+        Visit(String plate, String type, int hours) { this.plate = plate; this.type = type; this.hours = hours; }
+        String plate() { return plate; }
+        String type() { return type; }
+        int hours() { return hours; }
+    }
 
     public static void main(String[] args) {
-        List<Visit> script = List.of(new Visit("KA01", "CAR", 3), new Visit("KA02", "BIKE", 4),
+        List<Visit> script = Arrays.asList(new Visit("KA01", "CAR", 3), new Visit("KA02", "BIKE", 4),
                 new Visit("KA03", "TRUCK", 26), new Visit("KA04", "BUS", 1));
 
         LegacyParking legacy = new LegacyParking();
@@ -408,7 +419,7 @@ public class Main {
 
         RecordingNotifier sms = new RecordingNotifier();
         ParkingCheckout checkout = new ParkingCheckout(
-                List.of(new CarTariff(), new FlatTariff("BIKE", 20), new FlatTariff("TRUCK", 100)), sms);
+                Arrays.asList(new CarTariff(), new FlatTariff("BIKE", 20), new FlatTariff("TRUCK", 100)), sms);
         List<String> after = new ArrayList<>();
         for (Visit v : script) after.add(checkout.checkout(v.plate(), v.type(), v.hours()));
         after.addAll(sms.sent);
@@ -417,7 +428,7 @@ public class Main {
         System.out.println("Behaviour identical: " + before.equals(after));
 
         ParkingCheckout withEv = new ParkingCheckout(
-                List.of(new CarTariff(), new FlatTariff("EV", 15)), sms);  // new type, no edits
+                Arrays.asList(new CarTariff(), new FlatTariff("EV", 15)), sms);  // new type, no edits
         System.out.println(withEv.checkout("KA05", "EV", 4));
     }
 }
@@ -444,7 +455,10 @@ class CarTariff implements Tariff {
     public int fee(int hours) { return 40 + Math.max(0, hours - 1) * 30; }
 }
 
-record FlatTariff(String vehicleType, int perHour) implements Tariff {
+final class FlatTariff implements Tariff {
+    private final String vehicleType; private final int perHour;
+    FlatTariff(String vehicleType, int perHour) { this.vehicleType = vehicleType; this.perHour = perHour; }
+    public String vehicleType() { return vehicleType; }
     public int fee(int hours) { return perHour * hours; }
 }
 

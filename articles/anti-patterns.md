@@ -103,21 +103,28 @@ The fix is to make the data explicit. Each flow carries its own immutable reques
 
 ```java
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 // Fix: make the data explicit. Each flow carries its own immutable request.
-record BookingRequest(String guest, String room) {
-    BookingRequest {
-        if (guest == null || guest.isBlank()) throw new IllegalArgumentException("guest required");
-        if (room == null || room.isBlank()) throw new IllegalArgumentException("room required");
+final class BookingRequest {
+    private final String guest;
+    private final String room;
+    BookingRequest(String guest, String room) {
+        if (guest == null || guest.trim().isEmpty()) throw new IllegalArgumentException("guest required");
+        if (room == null || room.trim().isEmpty()) throw new IllegalArgumentException("room required");
+        this.guest = guest;
+        this.room = room;
     }
+    String guest() { return guest; }
+    String room() { return room; }
 }
 
 class BookingService {
     private final List<String> confirmed = new ArrayList<>();
 
     void confirm(BookingRequest req) { confirmed.add(req.guest() + " -> " + req.room()); }
-    List<String> confirmed() { return List.copyOf(confirmed); }
+    List<String> confirmed() { return Collections.unmodifiableList(new ArrayList<>(confirmed)); }
 }
 
 public class Main {
@@ -139,7 +146,7 @@ Asha -> 101
 Ben -> 202
 ```
 
-Three things improved. Dependencies are visible in method signatures. The `record` is immutable, so nothing can overwrite it mid-flow, which also makes it safe to share across threads (see [Immutability](#immutability)). And the compact constructor rejects a blank guest, so invalid data fails at the boundary rather than deep in the booking logic.
+Three things improved. Dependencies are visible in method signatures. `BookingRequest` is an immutable final class with `private final` fields and no setters, so nothing can overwrite it mid-flow, which also makes it safe to share across threads (see [Immutability](#immutability)). (Newer Java versions offer records for exactly this kind of class.) And the constructor rejects a blank guest, so invalid data fails at the boundary rather than deep in the booking logic.
 
 > **Watch out:** The singleton itself was not the only problem. A single shared `BookingService` instance is fine; what broke things was *mutable per-request data* stored in a global place. The fixed `BookingService` still uses an `ArrayList`, so if many threads call `confirm` at once, guard it or use a concurrent collection. `ThreadLocal` exists for request-scoped data in frameworks, but it is a targeted tool, not a substitute for passing parameters in your own domain code.
 
@@ -172,7 +179,7 @@ You never want an anti-pattern on purpose, but some look-alikes are acceptable i
 | Acceptable in context | Becomes an anti-pattern when |
 |---|---|
 | A large class in a quick spike or prototype | It ships to production and keeps growing |
-| A stateless singleton service, such as a logger or a Spring bean | It holds mutable per-request or per-user data |
+| A stateless singleton service, such as a logger or a pricing service created once in `main` | It holds mutable per-request or per-user data |
 | A data-only class at a boundary, such as a DTO | Your core domain is all data classes with logic scattered in services |
 | Raw `String` for a free-text note | Used for IDs, money, emails or anything with rules |
 | Temporarily duplicated code while you learn the shape | The duplicates diverge and fixes stop reaching all copies |
@@ -182,7 +189,7 @@ The trade-off is usually time now versus pain later. A prototype that will be th
 ## Real-world usage
 
 - **`java.util.Date` and `Calendar`:** mutable, confusing date types that led to many bugs; Java 8 replaced them for new code with the immutable `java.time` API (JSR 310).
-- **Spring Security's `SecurityContextHolder`:** stores the security context in a `ThreadLocal` by default, a deliberate, framework-managed use of per-thread state that also shows why it must be cleared after each request.
+- **`java.lang.ThreadLocal` in thread pools:** a value set by one task stays attached to the pooled worker thread and leaks into the next task that runs on it, which is why per-request `ThreadLocal` data must be cleared with `remove()` in a `finally` block; it is a targeted tool, not a replacement for passing parameters.
 - **Money types:** `java.math.BigDecimal`, and the JSR 354 Money and Currency API (`javax.money`, reference implementation Moneta), exist precisely to avoid primitive obsession with `double` amounts.
 - **PMD's `GodClass` rule:** the static analyser includes a design rule that flags classes with high complexity, low cohesion and heavy access to other classes' data.
 - **SonarQube rules:** flag code smells such as duplicated blocks and overly complex methods, putting the anti-pattern catalogue into continuous integration.
@@ -244,26 +251,38 @@ Because in `double` it is not exactly `0.3`, which shows why money as `double` i
 
 A wallet transfer service has the signature `transfer(String fromAccount, String toAccount, double amount)`. Last month a caller passed a customer's phone number where an account ID was expected, and finance found totals off by fractions of a paisa. Refactor it to remove the primitive obsession: give account IDs and money their own types with validation, keep money exact, and make transfers reject non-positive amounts and insufficient balance. Show the floating-point drift with `double`, then the same sums with your `Money` type.
 
-**Hint:** Use records: `AccountId(String value)` with a format check and `Money(long paise)` with `plus` and `minus`, so malformed IDs and decimal drift both disappear.
+**Hint:** Use small immutable value classes: `AccountId` wrapping a `String` with a format check, and `Money` wrapping a `long` count of paise with `plus` and `minus` (both with `equals` and `hashCode`), so malformed IDs and decimal drift both disappear.
 
 <details>
 <summary>Show solution</summary>
 
-`AccountId` and `Money` give each concept its own type: a phone number can no longer pass as an account ID, passing an amount where an ID is expected does not compile, and validation lives in one place. `Money` stores paise in a `long`, so repeated additions stay exact. Types do not stop someone swapping `from` and `to`, since both are `AccountId`; clear parameter names, or a `TransferRequest` record with named fields, cover that remaining risk.
+`AccountId` and `Money` give each concept its own type: a phone number can no longer pass as an account ID, passing an amount where an ID is expected does not compile, and validation lives in one place. `Money` stores paise in a `long`, so repeated additions stay exact. Types do not stop someone swapping `from` and `to`, since both are `AccountId`; clear parameter names, or an immutable `TransferRequest` class with named fields, cover that remaining risk.
 
 ```java
 import java.util.*;
 
-record AccountId(String value) {
-    AccountId {
+final class AccountId {
+    private final String value;
+    AccountId(String value) {
         if (value == null || !value.matches("ACC-\\d{4}")) throw new IllegalArgumentException("bad account id: " + value);
+        this.value = value;
     }
+    String value() { return value; }
+    @Override public boolean equals(Object o) {
+        return o instanceof AccountId && value.equals(((AccountId) o).value);
+    }
+    @Override public int hashCode() { return value.hashCode(); }
 }
 
-record Money(long paise) {
-    Money {
+final class Money {
+    private final long paise;
+    Money(long paise) {
         if (paise < 0) throw new IllegalArgumentException("negative money");
+        this.paise = paise;
     }
+    long paise() { return paise; }
+    @Override public boolean equals(Object o) { return o instanceof Money && paise == ((Money) o).paise; }
+    @Override public int hashCode() { return Long.hashCode(paise); }
     static Money ofRupees(long rupees, int paise) { return new Money(rupees * 100 + paise); }
     Money plus(Money o) { return new Money(paise + o.paise); }
     Money minus(Money o) { return new Money(paise - o.paise); }
@@ -301,7 +320,7 @@ public class Main {
         wallet.transfer(asha, ben, Money.ofRupees(120, 50));
         System.out.println("Asha " + wallet.balance(asha) + ", Ben " + wallet.balance(ben));
 
-        for (Runnable r : List.<Runnable>of(
+        for (Runnable r : Arrays.<Runnable>asList(
                 () -> wallet.transfer(ben, asha, Money.ofRupees(1000, 0)),
                 () -> wallet.transfer(asha, ben, new Money(0)),
                 () -> new AccountId("12345"))) {
@@ -343,6 +362,6 @@ Rejected: bad account id: 12345
   {"q": "Representing a price as a raw double across the codebase is an example of which anti-pattern?", "options": ["Lava Flow", "Poltergeist", "God Object", "Primitive Obsession"], "answer": 3, "why": "A domain concept with rules is modelled as a bare primitive."},
   {"q": "Which statement about Singleton is most accurate?", "options": ["Having exactly one instance is always an anti-pattern", "Singletons make testing easier", "A stateless singleton service is usually fine; hidden mutable global state is the problem", "Singletons should hold per-user data"], "answer": 2, "why": "The harm comes from shared mutable state and hidden dependencies, not from single instantiation."},
   {"q": "Adding a new room type requires edits in pricing, booking, housekeeping, reporting and invoicing classes. Which anti-pattern is this?", "options": ["Shotgun Surgery", "Golden Hammer", "Lava Flow", "Poltergeist"], "answer": 0, "why": "One logical change scattered across many classes is the definition of Shotgun Surgery."},
-  {"q": "Why is wrapping the global context in a ThreadLocal not a full fix?", "options": ["ThreadLocal is deprecated", "It makes the code run on one thread only", "Records cannot be stored in a ThreadLocal", "The dependency stays hidden, and pooled threads can leak data between requests if not cleared"], "answer": 3, "why": "ThreadLocal separates threads but keeps the invisible coupling and adds cleanup risks."}
+  {"q": "Why is wrapping the global context in a ThreadLocal not a full fix?", "options": ["ThreadLocal is deprecated", "It makes the code run on one thread only", "Immutable objects cannot be stored in a ThreadLocal", "The dependency stays hidden, and pooled threads can leak data between requests if not cleared"], "answer": 3, "why": "ThreadLocal separates threads but keeps the invisible coupling and adds cleanup risks."}
 ]
 ```

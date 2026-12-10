@@ -107,12 +107,20 @@ Run the lenses over it. SRP: four reasons to change in one method. OCP: a rainy-
 import java.util.*;
 import java.util.function.BooleanSupplier;
 
-record Order(String customer, String zone, int itemsTotal) {}
+final class Order {                                       // immutable: values that travel together
+    private final String customer, zone;
+    private final int itemsTotal;
+    Order(String customer, String zone, int itemsTotal) { this.customer = customer; this.zone = zone; this.itemsTotal = itemsTotal; }
+    String customer() { return customer; }
+    String zone() { return zone; }
+    int itemsTotal() { return itemsTotal; }
+}
 
 interface DeliveryFeeRule { int fee(Order order); }        // contract: result is never negative
 
 class ZoneFee implements DeliveryFeeRule {
-    private final Map<String, Integer> byZone = Map.of("NEAR", 20, "FAR", 50);
+    private final Map<String, Integer> byZone = new HashMap<>();
+    ZoneFee() { byZone.put("NEAR", 20); byZone.put("FAR", 50); }
     public int fee(Order o) { return byZone.getOrDefault(o.zone(), 80); }
 }
 class FreeAbove implements DeliveryFeeRule {               // promotion wraps another rule
@@ -192,7 +200,7 @@ Ira and Kabir get exactly the same result as before, which is the first rule of 
 
 > **Interview tip:** Say what you chose *not* to abstract. Zone lookup is a plain `Map`, not a `ZoneRepository` interface with a database implementation, because nothing in the requirements asks for that yet. Interviewers reward this restraint.
 
-Notice also that `place` takes an `Order` record rather than four loose parameters. That is a small KISS and cohesion win: the values that travel together are named together, and adding a field later does not change every signature.
+Notice also that `place` takes an immutable `Order` object rather than four loose parameters. That is a small KISS and cohesion win: the values that travel together are named together, and adding a field later does not change every signature.
 
 ## Diagram
 
@@ -251,9 +259,9 @@ The trade-off is concrete: each extracted interface costs a file, a name and one
 - **`java.util.Comparator` with `List.sort`**: the sorting algorithm is closed for modification, and new orderings are added as new comparators. This is OCP through Strategy, and `Comparator.thenComparing` composes rules much like `FreeAbove` wraps `ZoneFee`.
 - **JDBC (`java.sql.Connection`, `DataSource`)**: application code depends on interfaces in `java.sql` and `javax.sql`, and each database vendor ships the implementation. That is Dependency Inversion at platform scale.
 - **SLF4J**: libraries log against the `org.slf4j.Logger` interface and the application picks the backend (Logback, Log4j 2) at deployment, so no library is tied to one logging implementation.
-- **Spring constructor injection**: since Spring 4.3, a class with a single constructor needs no `@Autowired`; the container passes in the dependencies. The class depends only on interfaces, and the container plays the role of the composition root in `main` above.
-- **Servlet `Filter` and Spring Security's filter chain**: new cross-cutting behaviour (auth, logging, compression) is added as a new filter, not by editing the servlet. OCP again.
-- **The Collections "optional operations" trade-off**: `List.of(...)` returns a list whose `add` throws `UnsupportedOperationException`. The JDK designers knowingly accepted this weaker LSP guarantee to keep one `List` interface instead of separate mutable and read-only ones, a real example of ranking ISP and LSP against simplicity.
+- **Constructor injection in the JDK**: `ThreadPoolExecutor`'s constructor receives its `BlockingQueue`, `ThreadFactory` and `RejectedExecutionHandler` as interfaces. The executor depends only on abstractions, and whoever builds it plays the role of the composition root in `main` above.
+- **`java.util.logging` handlers and filters**: new cross-cutting behaviour (another destination, a `java.util.logging.Filter` that drops noisy records, a different `Formatter`) is added by attaching a new object to a `Logger`, not by editing `Logger`. OCP again.
+- **The Collections "optional operations" trade-off**: `Collections.unmodifiableList(...)` and `Arrays.asList(...)` return lists whose `add` throws `UnsupportedOperationException`. The JDK designers knowingly accepted this weaker LSP guarantee to keep one `List` interface instead of separate mutable and read-only ones, a real example of ranking ISP and LSP against simplicity.
 
 ## In an LLD interview
 
@@ -326,10 +334,14 @@ import java.util.*;
 enum MemberType { STUDENT, REGULAR, SENIOR }
 
 interface FinePolicy { int fine(int daysLate); }           // contract: never negative
-record PerDayFine(int rate) implements FinePolicy {
+final class PerDayFine implements FinePolicy {
+    private final int rate;
+    PerDayFine(int rate) { this.rate = rate; }
     public int fine(int daysLate) { return Math.max(0, daysLate) * rate; }
 }
-record CappedFine(FinePolicy inner, int cap) implements FinePolicy {
+final class CappedFine implements FinePolicy {             // decorator: wraps another policy
+    private final FinePolicy inner; private final int cap;
+    CappedFine(FinePolicy inner, int cap) { this.inner = inner; this.cap = cap; }
     public int fine(int daysLate) { return Math.min(cap, inner.fine(daysLate)); }
 }
 
@@ -341,7 +353,13 @@ class SmsNotifier implements Notifier {
     public void send(String to, String m) { System.out.println("  [SMS] " + to + ": " + m); }
 }
 
-record Member(String name, MemberType type, Notifier contact) {}
+final class Member {
+    private final String name; private final MemberType type; private final Notifier contact;
+    Member(String name, MemberType type, Notifier contact) { this.name = name; this.type = type; this.contact = contact; }
+    String name() { return name; }
+    MemberType type() { return type; }
+    Notifier contact() { return contact; }
+}
 
 class LoanService {
     private final Map<MemberType, FinePolicy> policies;
@@ -369,7 +387,7 @@ public class Main {
         loans.returnBook(new Member("Chen", MemberType.SENIOR, email), "Ulysses", 10);
         loans.returnBook(new Member("Dina", MemberType.REGULAR, email), "Beloved", 0);
 
-        LoanService misconfigured = new LoanService(Map.of(MemberType.REGULAR, new PerDayFine(5)));
+        LoanService misconfigured = new LoanService(Collections.singletonMap(MemberType.REGULAR, new PerDayFine(5)));
         try {
             misconfigured.returnBook(new Member("Eli", MemberType.STUDENT, sms), "Ivanhoe", 4);
         } catch (IllegalStateException e) {

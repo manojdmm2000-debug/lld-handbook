@@ -33,7 +33,7 @@ Under the hood, HotSpot uses per-class method tables plus inline caches at each 
 
 ### Upcasting and downcasting
 
-Assigning a `Premium` to a `RideType` variable is an *upcast*: always safe, implicit, and it narrows what you can call to the interface's methods. Going back (`(Premium) ride`) is a *downcast*: it needs an explicit cast and throws `ClassCastException` if the object is not actually a `Premium`. Modern Java offers pattern matching (`if (ride instanceof Premium p)`) to test and cast in one step, but needing to downcast often is a sign the interface is missing an operation.
+Assigning a `Premium` to a `RideType` variable is an *upcast*: always safe, implicit, and it narrows what you can call to the interface's methods. Going back (`(Premium) ride`) is a *downcast*: it needs an explicit cast and throws `ClassCastException` if the object is not actually a `Premium`. In Java 8 the safe form is a check followed by a cast: `if (ride instanceof Premium) { Premium p = (Premium) ride; ... }`. Needing to downcast often is a sign the interface is missing an operation.
 
 ### What is *not* dynamically dispatched
 
@@ -46,13 +46,13 @@ Assigning a `Premium` to a `RideType` variable is an *upcast*: always safe, impl
 
 ### Double dispatch
 
-Java dispatches on one object only: the receiver. If behaviour depends on the runtime types of *two* objects (a collision between a `Car` and a `Bike`, or pricing that depends on both a `Vehicle` and a `Spot`), a single virtual call is not enough. The classic workaround is the [Visitor](#visitor) pattern, where the first call dispatches on one object and that object calls back with `this`, dispatching on the second. With sealed types, a nested pattern-matching `switch` over both values is often simpler.
+Java dispatches on one object only: the receiver. If behaviour depends on the runtime types of *two* objects (a collision between a `Car` and a `Bike`, or pricing that depends on both a `Vehicle` and a `Spot`), a single virtual call is not enough. The classic workaround is the [Visitor](#visitor) pattern, where the first call dispatches on one object and that object calls back with `this`, dispatching on the second. When both sides are small, fixed sets that can be enums, a two-level lookup table (an `EnumMap` of `EnumMap`s) is often simpler.
 
-### The modern alternative: sealed types and pattern matching
+### The other side: closed types, growing operations
 
-Java 21's pattern-matching `switch` over a `sealed` interface is another legitimate design. The compiler knows every permitted subtype and forces you to handle all of them. It suits cases where the set of types is closed but the operations keep growing (pricing, rendering, serialisation of a fixed set of messages). Classic overriding suits the opposite: a growing set of types with a stable set of operations. This trade-off is known as the *expression problem*, and naming it in an interview is a strong signal.
+Overriding is not the only legitimate design. Sometimes the set of types is closed but the operations keep growing (pricing, rendering, serialisation of a fixed set of messages), and adding one more method to every class for each new operation gets tedious. In Java 8 the usual answers are an `enum` with a `switch` per operation, where the language itself closes the set of constants, or the [Visitor](#visitor) pattern, where a new operation is one new visitor class and the compiler forces every visitor to handle every type. Classic overriding suits the opposite: a growing set of types with a stable set of operations. This trade-off is known as the *expression problem*, and naming it in an interview is a strong signal. (Newer Java versions add sealed interfaces with pattern-matching `switch` for the closed-types case.)
 
-> **Interview tip:** If asked "how would you remove this if-else ladder?", answer in two parts: "If new types keep arriving, move the behaviour into each type behind an interface. If the types are fixed and new operations keep arriving, keep a sealed hierarchy and an exhaustive switch." Showing you know both is better than reflexively reaching for subclasses.
+> **Interview tip:** If asked "how would you remove this if-else ladder?", answer in two parts: "If new types keep arriving, move the behaviour into each type behind an interface. If the types are fixed and new operations keep arriving, use an enum with a switch per operation, or a Visitor." Showing you know both is better than reflexively reaching for subclasses.
 
 ## How it works in code
 
@@ -139,7 +139,7 @@ class Printer {
 
 public class Main {
     public static void main(String[] args) {
-        List<RideType> menu = List.of(new Mini(), new Auto(), new Premium(), new Shared(new Mini(), 2));
+        List<RideType> menu = Arrays.asList(new Mini(), new Auto(), new Premium(), new Shared(new Mini(), 2));
         for (RideType r : menu) {
             System.out.println(r.receipt(5, 18));
         }
@@ -212,7 +212,7 @@ All ride types share one contract and `Shared` both implements it and wraps anot
 
 | Use runtime polymorphism when | Consider something else when |
 |---|---|
-| New variants keep arriving (ride types, payment methods) | The set of types is fixed and new operations keep arriving: use sealed types plus `switch` |
+| New variants keep arriving (ride types, payment methods) | The set of types is fixed and new operations keep arriving: use an enum with a `switch`, or a Visitor |
 | Behaviour differs per type but the call is the same | Only data differs (rates): a single class with a rate table may be enough |
 | You want to test callers with fakes | There is only one implementation and no seam is needed |
 | You need to swap behaviour at runtime ([Strategy](#strategy)) | The variation depends on two types at once: consider Visitor or a two-level switch |
@@ -222,10 +222,10 @@ Trade-off: polymorphism spreads one operation's logic across many classes. To se
 ## Real-world usage
 
 - **`java.util.Comparator`** and **`Comparable`**: `Collections.sort` and `List.sort` call `compare`/`compareTo` without knowing the element type, and each type supplies its own ordering.
-- **`java.util.List`**: code written against `List` works with `ArrayList`, `LinkedList` or the immutable lists from `List.of` because each implements the same operations differently.
+- **`java.util.List`**: code written against `List` works with `ArrayList`, `LinkedList` or the read-only views from `Collections.unmodifiableList` because each implements the same operations differently.
 - **`java.lang.Runnable` and `java.util.concurrent.Callable`**: executors run any task polymorphically through `run()` or `call()`.
-- **Jakarta Servlet `Filter`**: the container calls `doFilter` on each configured filter in a chain without knowing what any filter does.
-- **Spring**: injecting a `List<PaymentMethod>` gives you every bean implementing the interface, a common way to build polymorphic registries without `if` ladders.
+- **`java.io.OutputStream`**: code that writes to an `OutputStream` works unchanged whether it is a `FileOutputStream`, a `ByteArrayOutputStream` or a `GZIPOutputStream` wrapping another stream.
+- **`java.util.ServiceLoader`**: `ServiceLoader.load(PaymentMethod.class)` finds every implementation listed in `META-INF/services` files on the classpath, a JDK way to build polymorphic registries without `if` ladders.
 
 ## In an LLD interview
 
@@ -235,7 +235,7 @@ Polymorphism is the mechanism behind most "make it extensible" answers:
 - **Splitwise:** `EqualSplit`, `ExactSplit` and `PercentSplit` all implement one `Split` contract, so `ExpenseService` adds an expense the same way regardless of split type.
 - **Vending machine or ATM:** each state (`Idle`, `HasMoney`, `Dispensing`) implements the same event methods differently, which is the [State](#state) pattern built on polymorphism.
 
-**What to say:** "Wherever behaviour varies by type, I put the varying operation behind an interface and let each type implement it. Callers hold the interface, so a new type is a new class and existing code doesn't change. I keep overloading for convenience only, never for type-based behaviour, because overloads are chosen at compile time. If the set of types is closed, I'd use a sealed interface with an exhaustive switch instead."
+**What to say:** "Wherever behaviour varies by type, I put the varying operation behind an interface and let each type implement it. Callers hold the interface, so a new type is a new class and existing code doesn't change. I keep overloading for convenience only, never for type-based behaviour, because overloads are chosen at compile time. If the set of types is closed and new operations keep arriving, I'd consider an enum or a Visitor instead."
 
 **Red flags interviewers notice:**
 
@@ -264,8 +264,8 @@ Callers depend on an interface, so a new behaviour is added by writing a new imp
 **Q: Can you override a static or private method?**
 No. Static methods are hidden: the one called depends on the declared type. Private methods are not visible to subclasses, so a same-named method in the subclass is unrelated.
 
-**Q: When would you prefer a sealed interface with a switch over overriding?**
-When the set of variants is closed and stable but you keep adding operations over them, such as different renderers or exporters for a fixed set of message types. The compiler checks that every switch handles every permitted type.
+**Q: When would you prefer a Visitor or an enum switch over overriding?**
+When the set of variants is closed and stable but you keep adding operations over them, such as different renderers or exporters for a fixed set of message types. With a Visitor each new operation is one class, and the compiler forces every visitor to implement a method for every type.
 
 **Q: What does `instanceof` in business logic usually signal?**
 That behaviour is in the wrong class. Moving the varying logic into an overridden method usually removes the check. Exceptions include `equals` methods and code at system boundaries dealing with types you don't own.
@@ -274,7 +274,7 @@ That behaviour is in the wrong class. Moving the varying logic into an overridde
 Rarely in practice. HotSpot's inline caches let the JIT inline call sites that see one or two receiver classes, so most polymorphic calls cost the same as direct ones. Only megamorphic call sites in very hot loops pay noticeably, and you should measure before designing around it.
 
 **Q: What is double dispatch and when do you need it?**
-Choosing behaviour based on the runtime types of two objects rather than one. Java's virtual calls dispatch only on the receiver, so you emulate double dispatch with the Visitor pattern or, with sealed types, a switch over both values.
+Choosing behaviour based on the runtime types of two objects rather than one. Java's virtual calls dispatch only on the receiver, so you emulate double dispatch with the Visitor pattern or, when both sides are small enums, a two-level lookup table.
 
 **Q: Follow-up: `void pay(Object o)` and `void pay(String s)` exist, and you call `pay(null)`. Which runs?**
 `pay(String)`, because overload resolution picks the most specific applicable method and `String` is more specific than `Object`. If you add `pay(Integer)` as well, the call becomes ambiguous and fails to compile, since neither `String` nor `Integer` is more specific than the other.
@@ -353,13 +353,21 @@ class ExpenseService {
 
 public class Main {
     public static void main(String[] args) {
-        List<String> trio = List.of("asha", "ravi", "meena");
+        List<String> trio = Arrays.asList("asha", "ravi", "meena");
         ExpenseService service = new ExpenseService();
         service.add("Dinner", 1000, trio, new EqualSplit());
-        service.add("Cab", 900, trio, new PercentSplit(Map.of("asha", 50, "ravi", 30, "meena", 20)));
-        service.add("Hotel", 5000, trio, new ExactSplit(Map.of("asha", 2000L, "ravi", 2000L, "meena", 500L)));
+        Map<String, Integer> cabPercents = new HashMap<>();
+        cabPercents.put("asha", 50); cabPercents.put("ravi", 30); cabPercents.put("meena", 20);
+        service.add("Cab", 900, trio, new PercentSplit(cabPercents));
+
+        Map<String, Long> hotelShares = new HashMap<>();
+        hotelShares.put("asha", 2000L); hotelShares.put("ravi", 2000L); hotelShares.put("meena", 500L);
+        service.add("Hotel", 5000, trio, new ExactSplit(hotelShares));
+
+        Map<String, Integer> badPercents = new HashMap<>();
+        badPercents.put("asha", 60); badPercents.put("ravi", 30);
         try {
-            new PercentSplit(Map.of("asha", 60, "ravi", 30));
+            new PercentSplit(badPercents);
         } catch (IllegalArgumentException e) {
             System.out.println("Strategy rejected: " + e.getMessage());
         }
@@ -385,7 +393,7 @@ Strategy rejected: percentages sum to 90
 | Two steps | Compiler picks the signature, runtime picks the implementation |
 | Dispatch | Not for static methods, private methods or fields |
 | Replaces | `if`/`switch` on type codes |
-| Closed type sets | Sealed interface plus exhaustive pattern `switch` |
+| Closed type sets | Enum with a `switch`, or a Visitor, when operations keep growing |
 | Two-type behaviour | Double dispatch via Visitor or nested switch |
 | Safety net | Always use `@Override` |
 
@@ -395,7 +403,7 @@ Strategy rejected: percentages sum to 90
 [
   {"q": "`RideType r = new Premium(); r.fare(5, 18);` Which fare runs?", "options": ["RideType's default", "Premium's override", "It depends on the import order", "None, it does not compile"], "answer": 1, "why": "Overridden methods are dispatched on the object's runtime class."},
   {"q": "Overloads describe(RideType) and describe(Premium) exist. Which is called by describe(r) when r is declared RideType but holds a Premium?", "options": ["describe(Premium)", "Both", "describe(RideType)", "A runtime error is thrown"], "answer": 2, "why": "Overload resolution happens at compile time using the declared type."},
-  {"q": "Which situation best suits a sealed interface with pattern-matching switch?", "options": ["A fixed set of message types with new operations added often", "Third-party plugins adding new types at runtime", "A single class with no variants", "A class that must be mutable"], "answer": 0, "why": "Sealed hierarchies give exhaustive checks when the types are closed and operations grow."},
+  {"q": "Which situation best suits the Visitor pattern?", "options": ["A fixed set of message types with new operations added often", "Third-party plugins adding new types at runtime", "A single class with no variants", "A class that must be mutable"], "answer": 0, "why": "Visitor makes each new operation one class, with the compiler checking every type is handled, which pays off when types are closed and operations grow."},
   {"q": "Ten ParkingRate subclasses differ only in the hourly rate constant. What is the better design?", "options": ["Add more subclasses as rates change", "Use instanceof to pick the rate", "Make the rate a static field", "One class (or enum) configured with the rate as data"], "answer": 3, "why": "Polymorphism is for varying behaviour; varying data is better expressed as fields or configuration."},
   {"q": "Both pay(Object) and pay(String) exist. What does pay(null) call?", "options": ["pay(Object)", "pay(String)", "It is a compile error", "It throws NullPointerException before choosing"], "answer": 1, "why": "Overload resolution picks the most specific applicable method, and String is more specific than Object."}
 ]

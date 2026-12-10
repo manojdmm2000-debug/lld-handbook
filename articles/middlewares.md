@@ -17,8 +17,8 @@ A **cross-cutting concern** is a need that touches many features but belongs to 
 
 | Platform | What it is called |
 |---|---|
-| Java Servlet API | `Filter` with `doFilter(request, response, chain)` |
-| Spring MVC | `HandlerInterceptor` (`preHandle`, `postHandle`, `afterCompletion`) and servlet filters |
+| JDK built-in HTTP server (`com.sun.net.httpserver`) | `Filter` with `doFilter(exchange, chain)`, attached to an `HttpContext` |
+| OkHttp (Java HTTP client) | `Interceptor` with `chain.proceed(request)` for outgoing calls |
 | Express (Node.js) | `app.use((req, res, next) => ...)` |
 | ASP.NET Core | Middleware delegates registered with `app.Use(...)` |
 | Go `net/http` | Functions of the form `func(http.Handler) http.Handler` |
@@ -55,7 +55,7 @@ There is one deliberate exception: a cheap IP-based limiter often runs before au
 
 ### Global versus route-scoped
 
-Not every middleware should wrap every request. A health check does not need auth, and only admin routes need a role check. Mature frameworks let you register middleware globally (all requests), per route group (`/admin/**`) or per handler. Spring does this with `addPathPatterns` on an interceptor registration; Express does it by passing middleware to a specific router. The design rule: put a step as narrowly as it can be while still being impossible to forget.
+Not every middleware should wrap every request. A health check does not need auth, and only admin routes need a role check. Mature frameworks let you register middleware globally (all requests), per route group (`/admin/**`) or per handler. The JDK's built-in HTTP server does it by attaching filters to an `HttpContext`, which is bound to one path prefix; Express does it by passing middleware to a specific router. The design rule: put a step as narrowly as it can be while still being impossible to forget.
 
 ### Middleware versus service code
 
@@ -75,7 +75,7 @@ public class Main {
 
         Handler app = Pipeline.of(sendMessage,
                 new LoggingMiddleware(),                          // outermost
-                new AuthMiddleware(Map.of("tok-anu", "anu")),
+                new AuthMiddleware(Collections.singletonMap("tok-anu", "anu")),
                 new RateLimitMiddleware(2));                      // innermost
 
         app.handle(new Request("/messages", "tok-anu", "hi"));
@@ -96,7 +96,13 @@ class Request {
     void setAttr(String key, String value) { attributes.put(key, value); }
 }
 
-record Response(int status, String body) {}
+final class Response {
+    private final int status;
+    private final String body;
+    Response(int status, String body) { this.status = status; this.body = body; }
+    int status() { return status; }
+    String body() { return body; }
+}
 
 interface Handler { Response handle(Request req); }
 
@@ -174,27 +180,41 @@ The design choices:
 
 > **Interview tip:** If you build a pipeline on a whiteboard, say out loud that the `HashMap` counter is a single-threaded simplification. Real servers run requests concurrently, so the limiter needs a `ConcurrentHashMap` with `merge` (which is atomic per key there) or a proper token bucket. Naming this before the interviewer does earns credit.
 
-### The servlet filter version
+### The JDK HTTP server version
 
-In a Java web server the container builds the chain for you. A non-runnable sketch:
+The JDK ships a small HTTP server (`com.sun.net.httpserver`, available since Java 6) whose `Filter` class is exactly this pattern, and the server builds the chain for you. A non-runnable sketch, because it opens a network port:
 
 ```java
-public class RequestTimingFilter implements jakarta.servlet.Filter {
+import com.sun.net.httpserver.*;
+import java.io.IOException;
+import java.net.InetSocketAddress;
+
+class RequestTimingFilter extends Filter {
     @Override
-    public void doFilter(ServletRequest req, ServletResponse res, FilterChain chain)
-            throws IOException, ServletException {
+    public void doFilter(HttpExchange exchange, Filter.Chain chain) throws IOException {
         long start = System.nanoTime();
         try {
-            chain.doFilter(req, res);                     // call the rest of the pipeline
+            chain.doFilter(exchange);                     // call the rest of the pipeline
         } finally {
             long micros = (System.nanoTime() - start) / 1_000;
-            System.out.println("took " + micros + " us");
+            System.out.println(exchange.getRequestURI() + " took " + micros + " us");
         }
+    }
+    @Override
+    public String description() { return "logs how long each request took"; }
+}
+
+class Server {
+    static void start(HttpHandler sendMessage) throws IOException {
+        HttpServer server = HttpServer.create(new InetSocketAddress(8080), 0);
+        HttpContext ctx = server.createContext("/messages", sendMessage);   // route-scoped
+        ctx.getFilters().add(new RequestTimingFilter());                     // first added = outermost
+        server.start();
     }
 }
 ```
 
-The `try/finally` matters: if an inner layer throws, the filter still records timing. Spring's `OncePerRequestFilter` base class is a common starting point because it guarantees the filter runs once even when a request is forwarded internally.
+The `try/finally` matters: if an inner layer throws, the filter still records timing. Filters run in the order they appear in `getFilters()`, the same "first listed is outermost" rule as `Pipeline.of` above, and because filters hang off a context, they are scoped to that path prefix automatically.
 
 ## Diagram
 
@@ -231,9 +251,8 @@ Trade-offs: middleware is implicit. A developer reading the handler does not see
 
 ## Real-world usage
 
-- **Jakarta Servlet `Filter`** and `FilterChain`: the container calls `doFilter` on each registered filter in order before the servlet runs.
-- **Spring Security** is a chain of servlet filters: a `FilterChainProxy` delegates to one or more `SecurityFilterChain`s, which contain filters for authentication, CSRF protection and authorization.
-- **Spring MVC `HandlerInterceptor`**, registered through `WebMvcConfigurer.addInterceptors`, with `addPathPatterns` to scope it to routes.
+- **JDK `com.sun.net.httpserver.Filter`:** each `HttpContext` keeps a list of filters, and `Filter.Chain.doFilter(exchange)` passes the exchange to the next filter and finally to the `HttpHandler`.
+- **`java.io` stream stacking:** `new GZIPOutputStream(new BufferedOutputStream(socketOut))` wraps one step around the next, and every byte written passes through each layer in order, the same wrap-the-next idea at the byte level.
 - **OkHttp `Interceptor`**: on the client side, each interceptor receives a `Chain` and calls `chain.proceed(request)` to continue, the same three moves applied to outgoing calls.
 - **Netty `ChannelPipeline`**: inbound and outbound `ChannelHandler`s form a pipeline around network events.
 - **gRPC Java `ServerInterceptor`** wraps server calls for auth, metrics and deadlines.
@@ -278,14 +297,14 @@ It is a variant of Chain of Responsibility, because each step decides whether to
 **Q: Why does middleware order matter, and what is a concrete example?**
 Each step only sees what earlier steps produced. A per-user rate limiter needs the user id that auth sets, so it must come after auth. Logging and error mapping should be outermost so that rejected or failed requests are still logged and returned cleanly.
 
-**Q: What is the difference between a servlet Filter and a Spring HandlerInterceptor?**
-A `Filter` is part of the Servlet API and wraps the whole request, including requests that never reach Spring's `DispatcherServlet`. A `HandlerInterceptor` runs inside Spring MVC around controller execution, knows which handler was selected, and has separate `preHandle`, `postHandle` and `afterCompletion` hooks.
+**Q: What is the difference between a middleware around the whole dispatcher and one around a single route's handler?**
+A global middleware wraps the routing step itself, so it sees every request, including ones that match no route and end in 404. A route-scoped middleware is attached when the route is registered and runs only after routing has picked that handler, so it can rely on knowing which endpoint is being called and costs nothing for other routes. The practice solution below builds both levels.
 
 **Q: How would you test a middleware?**
 Call it directly with a fake request and a stub `next` handler that records whether it was called. Assert on the returned response and on whether `next` ran. Then add one test for the assembled pipeline to verify ordering.
 
 **Q: How do you apply a middleware only to some routes?**
-Register it on a route group instead of globally, as with `addPathPatterns("/admin/**")` on a Spring interceptor or a sub-router in Express. In a hand-built design, each route stores its own list of local middlewares that wrap only that handler, inside the global chain.
+Register it on a route group instead of globally, as with filters attached to one `HttpContext` in the JDK's HTTP server or a sub-router in Express. In a hand-built design, each route stores its own list of local middlewares that wrap only that handler, inside the global chain.
 
 **Q: Follow-up: your logging middleware records timing, but when the handler throws, nothing is logged. Why, and how do you fix it?**
 The exception skips the code after `next.handle(...)`, so the "after" half never runs. Put that code in a `finally` block, and place an error-mapping middleware so the exception becomes a proper 500 response instead of escaping the server.
@@ -309,10 +328,10 @@ import java.util.*;
 
 public class Main {
     public static void main(String[] args) {
-        Router router = new Router(List.of(new RequestIdMiddleware(), new ErrorMiddleware()));
-        router.route("/orders", List.of(),
+        Router router = new Router(Arrays.<Middleware>asList(new RequestIdMiddleware(), new ErrorMiddleware()));
+        router.route("/orders", Collections.<Middleware>emptyList(),
                 req -> new Response(200, "order placed for " + req.attr("role")));
-        router.route("/admin/refund", List.of(new RequireRoleMiddleware("ADMIN")),
+        router.route("/admin/refund", Collections.<Middleware>singletonList(new RequireRoleMiddleware("ADMIN")),
                 req -> {
                     int amount = Integer.parseInt(req.param());   // may throw
                     return new Response(200, "refunded " + amount);
@@ -336,7 +355,13 @@ class Request {
     String attr(String k) { return attrs.get(k); }
     void setAttr(String k, String v) { attrs.put(k, v); }
 }
-record Response(int status, String body) {}
+final class Response {
+    private final int status;
+    private final String body;
+    Response(int status, String body) { this.status = status; this.body = body; }
+    int status() { return status; }
+    String body() { return body; }
+}
 interface Handler { Response handle(Request req); }
 interface Middleware { Response handle(Request req, Handler next); }
 
@@ -410,7 +435,7 @@ class RequireRoleMiddleware implements Middleware {
 | Patterns | Chain of Responsibility plus Decorator-style wrapping |
 | Order | Logging and errors outermost, then auth, limits, handler |
 | Scope | Global, per route group, or per handler; as narrow as safely possible |
-| Java examples | Servlet `Filter`, Spring `HandlerInterceptor`, OkHttp `Interceptor` |
+| Java examples | JDK `HttpServer` `Filter`, OkHttp `Interceptor`, Netty `ChannelPipeline` |
 | Keep out | Endpoint-specific business rules |
 | Safety | `try/finally` around `next`; thread-safe shared state |
 
@@ -422,6 +447,6 @@ class RequireRoleMiddleware implements Middleware {
   {"q": "Why should a per-user rate limiter run after authentication?", "options": ["Auth makes requests faster", "Rate limiters cannot see headers", "It needs the user identity that auth adds", "Order does not matter in pipelines"], "answer": 2, "why": "The limiter counts per user, so it depends on the user id set by the auth step."},
   {"q": "Which concern is the worst fit for a global middleware?", "options": ["Checking a minimum order value for checkout", "Adding a request id", "Logging response status", "Compressing responses"], "answer": 0, "why": "Endpoint-specific business rules belong in the service for that use case, not in a global pipeline."},
   {"q": "A timing middleware prints the duration after calling next, but nothing prints when the handler throws. What is the fix?", "options": ["Move the middleware innermost", "Call next twice", "Catch the exception in the handler and return null", "Put the timing code in a finally block around next"], "answer": 3, "why": "Code after next is skipped when an exception propagates; finally guarantees it runs."},
-  {"q": "Which Java API is a client-side middleware chain rather than a server-side one?", "options": ["Servlet Filter", "OkHttp Interceptor", "Spring HandlerInterceptor", "gRPC ServerInterceptor"], "answer": 1, "why": "OkHttp interceptors wrap outgoing HTTP calls with chain.proceed(request), while the others wrap incoming requests."}
+  {"q": "Which Java API is a client-side middleware chain rather than a server-side one?", "options": ["JDK HttpServer Filter", "OkHttp Interceptor", "A Filter on an HttpContext", "gRPC ServerInterceptor"], "answer": 1, "why": "OkHttp interceptors wrap outgoing HTTP calls with chain.proceed(request), while the others wrap incoming requests."}
 ]
 ```

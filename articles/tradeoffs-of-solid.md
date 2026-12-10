@@ -105,8 +105,13 @@ public class Main {
     }
 }
 
-record Stay(int minutes) {
-    Stay { if (minutes <= 0) throw new IllegalArgumentException("minutes must be positive"); }
+final class Stay {
+    private final int minutes;
+    Stay(int minutes) {
+        if (minutes <= 0) throw new IllegalArgumentException("minutes must be positive");
+        this.minutes = minutes;
+    }
+    int minutes() { return minutes; }
 }
 
 interface RoundingRule { int billableHours(Stay stay); }
@@ -130,10 +135,10 @@ class DailyCap implements FeePolicy {                         // decorator
 
 class FeePolicyFactory {
     FeePolicy create(String plan) {
-        return switch (plan) {
-            case "STANDARD" -> new DailyCap(new HourlyFeePolicy(30, 20), 200);
-            default -> throw new IllegalArgumentException("unknown plan " + plan);
-        };
+        switch (plan) {
+            case "STANDARD": return new DailyCap(new HourlyFeePolicy(30, 20), 200);
+            default: throw new IllegalArgumentException("unknown plan " + plan);
+        }
     }
 }
 
@@ -165,10 +170,10 @@ import java.util.*;
 
 public class Main {
     public static void main(String[] args) {
-        Map<String, FeePolicy> plans = Map.of(
-                "PUNE", new HourlyPlan(30, 20, 200),
-                "MUMBAI", new HourlyPlan(50, 40, 400));
-        for (String city : List.of("PUNE", "MUMBAI")) {
+        Map<String, FeePolicy> plans = new HashMap<>();
+        plans.put("PUNE", new HourlyPlan(30, 20, 200));
+        plans.put("MUMBAI", new HourlyPlan(50, 40, 400));
+        for (String city : Arrays.asList("PUNE", "MUMBAI")) {
             Garage garage = new Garage(plans.get(city));
             for (int minutes : new int[] {20, 61, 900}) {
                 System.out.println(city + " " + minutes + " min -> Rs " + garage.charge(minutes));
@@ -179,7 +184,11 @@ public class Main {
 
 interface FeePolicy { int feeFor(int billableHours); }
 
-record HourlyPlan(int firstHour, int extraHour, int dailyCap) implements FeePolicy {
+final class HourlyPlan implements FeePolicy {                 // a plan is just three numbers
+    private final int firstHour, extraHour, dailyCap;
+    HourlyPlan(int firstHour, int extraHour, int dailyCap) {
+        this.firstHour = firstHour; this.extraHour = extraHour; this.dailyCap = dailyCap;
+    }
     public int feeFor(int hours) {
         return Math.min(firstHour + (hours - 1) * extraHour, dailyCap);
     }
@@ -261,10 +270,10 @@ Concrete trade-off: the seven-type design costs a reader six extra files before 
 
 ## Real-world usage
 
-- **Java Collections Framework:** instead of separate read-only and mutable interfaces, `java.util.List` marks `add`, `remove` and `set` as "optional operations" that may throw `UnsupportedOperationException` (as `List.of` does). The Collections design FAQ explains this avoids an explosion of interfaces: a weaker ISP for a smaller API.
+- **Java Collections Framework:** instead of separate read-only and mutable interfaces, `java.util.List` marks `add`, `remove` and `set` as "optional operations" that may throw `UnsupportedOperationException` (as `Collections.unmodifiableList` does). The Collections design FAQ explains this avoids an explosion of interfaces: a weaker ISP for a smaller API.
 - **`java.lang.String` is `final`:** the JDK closes `String` to extension by inheritance, giving up OCP-style subclassing to guarantee immutability and security for a type used everywhere.
 - **`java.time.LocalDate` and friends** are final, value-based classes with no interface in front of them, because dates are stable concepts. The one thing that genuinely varies in tests, the current time, sits behind the abstract class `java.time.Clock`.
-- **Spring Framework:** since 4.3, a bean with a single constructor needs no `@Autowired`, and Spring Boot's AOP defaults to class-based (CGLIB) proxies. Together they remove two old reasons for an interface per service, so a single-implementation service class can be injected and proxied directly.
+- **`java.lang.reflect.Proxy`:** JDK dynamic proxies can only implement interfaces, which historically pushed Java teams to put an interface in front of every service just so it could be wrapped with logging or transactions. When proxying is the only reason, a hand-written decorator or a direct call is usually simpler than an interface with one implementation.
 
 ## In an LLD interview
 
@@ -314,8 +323,8 @@ Build a working core first, then add abstractions where the problem signals vari
 **Q: Follow-up: your interviewer says "now add a second city with different prices". What do you change, and what do you leave alone?**
 Extract the price rule behind `FeePolicy`, make the existing numbers one implementation, and inject it into `Garage`. Leave rounding and validation inline because they have not varied.
 
-**Q: Follow-up: a colleague says every service needs an interface so Spring can proxy it for transactions. Is that still true?**
-Not in current Spring. Class-based CGLIB proxies have long been supported, and Spring Boot defaults to them for AOP, so `@Transactional` works on a plain class. An interface is still useful when there are several implementations or a module boundary, but proxying alone is not a reason.
+**Q: Follow-up: a colleague says every service needs an interface so it can be wrapped by a `java.lang.reflect.Proxy` for logging or transactions. Is that a good reason?**
+Only if you really use dynamic proxies: `Proxy.newProxyInstance` can implement interfaces only, so a proxy-based wrapper does need one. For one or two cross-cutting concerns, a hand-written decorator or an explicit call inside the service is clearer, and an interface added only for proxying is a prediction with no second implementation. Interfaces still earn their place for several implementations or a module boundary.
 
 **Q: Follow-up: how do you undo an abstraction that turned out to be wrong?**
 Inline it: point callers at the single implementation, delete the interface and any factory, and run the tests. Do it early, since each new implementer makes removal harder.
@@ -351,14 +360,18 @@ public class Main {
 // Justified: two fee rules exist today (normal days and rainy days).
 interface FeeRule { int feeFor(double km); }
 
-record StandardFee(int base, int perKm, int freeKm) implements FeeRule {
+final class StandardFee implements FeeRule {
+    private final int base, perKm, freeKm;
+    StandardFee(int base, int perKm, int freeKm) { this.base = base; this.perKm = perKm; this.freeKm = freeKm; }
     public int feeFor(double km) {
         int extraKm = (int) Math.ceil(Math.max(0, km - freeKm));
         return base + extraKm * perKm;
     }
 }
 
-record RainSurcharge(FeeRule inner, int surcharge) implements FeeRule {
+final class RainSurcharge implements FeeRule {                  // wraps the standard rule, no copy
+    private final FeeRule inner; private final int surcharge;
+    RainSurcharge(FeeRule inner, int surcharge) { this.inner = inner; this.surcharge = surcharge; }
     public int feeFor(double km) { return inner.feeFor(km) + surcharge; }
 }
 
@@ -412,7 +425,7 @@ ORD-3 charged Rs 527
   {"q": "Which is the strongest evidence that a new interface is justified?", "options": ["It might be useful someday", "The class has more than 50 lines", "A second implementation exists now or a test needs a fake", "A style guide says every service needs one"], "answer": 2, "why": "Real implementations or test needs show the abstraction has a concrete purpose today."},
   {"q": "Where is the cost of heavy SOLID usage usually paid?", "options": ["Human time spent reading, tracing and wiring code", "CPU time from interface calls", "Garbage collection pauses", "Disk space for class files"], "answer": 0, "why": "Indirection costs readers and maintainers far more than the JVM, which inlines most interface calls."},
   {"q": "A parking app gains a second city with different prices but identical rounding. What is the right-sized change?", "options": ["Add interfaces for pricing, rounding and validation plus a factory", "Copy the fee class per city", "Leave everything in one class with an if on the city name", "Put pricing behind one interface and keep rounding inline"], "answer": 3, "why": "Only the axis that actually varied needs a seam; the others are still predictions."},
-  {"q": "Why does java.util.List declare add and remove as optional operations instead of splitting into read-only and mutable interfaces?", "options": ["Interfaces could not have default methods at the time", "The designers chose a small API over a strict ISP, accepting UnsupportedOperationException", "Mutable lists are always slower", "It is a bug fixed in Java 21"], "answer": 1, "why": "It is a documented trade-off to avoid an explosion of collection interfaces."},
+  {"q": "Why does java.util.List declare add and remove as optional operations instead of splitting into read-only and mutable interfaces?", "options": ["Interfaces could not have default methods at the time", "The designers chose a small API over a strict ISP, accepting UnsupportedOperationException", "Mutable lists are always slower", "It is a bug fixed in a later release"], "answer": 1, "why": "It is a documented trade-off to avoid an explosion of collection interfaces."},
   {"q": "Which statement about SOLID trade-offs is a trap?", "options": ["Breaking LSP is closer to a correctness bug than a style choice", "OCP and YAGNI can pull against each other", "Following all five principles guarantees the program is correct", "Over-applied SRP can lower cohesion"], "answer": 2, "why": "SOLID manages the cost of change; a fully SOLID program can still compute the wrong answer."}
 ]
 ```

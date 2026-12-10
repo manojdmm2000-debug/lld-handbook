@@ -38,7 +38,7 @@ Fixing the root, a contract that matches what callers actually need, removes the
 
 ### Smell is not proof
 
-A smell is a reason to look, not a verdict. A `switch` in one factory, or an exhaustive `switch` over a sealed hierarchy, is fine. A large class that only one team edits and that rarely changes may not be worth splitting. A static `Math.max` call is not a DIP violation; `LocalDate.now()` inside a pricing rule is, because it makes the rule depend on a global, uncontrollable detail. The question is always the consequence: what change, test or bug does this structure make harder?
+A smell is a reason to look, not a verdict. A `switch` in one factory, or a `switch` over an `enum` whose set of constants is closed by design, is fine. A large class that only one team edits and that rarely changes may not be worth splitting. A static `Math.max` call is not a DIP violation; `LocalDate.now()` inside a pricing rule is, because it makes the rule depend on a global, uncontrollable detail. The question is always the consequence: what change, test or bug does this structure make harder?
 
 > **Interview tip:** Name the consequence, not just the principle. "This violates OCP" is weak. "Every new payment method edits `checkout`, which is tested code shared by all methods" is what an interviewer wants to hear, followed by the fix.
 
@@ -87,11 +87,11 @@ public class Main {
         System.out.println("Stack contents: " + undo);
 
         // ISP / optional operations: a List that cannot be added to
-        List<String> methods = List.of("CARD", "UPI");
+        List<String> methods = Collections.unmodifiableList(Arrays.asList("CARD", "UPI"));
         try {
             methods.add("WALLET");
         } catch (UnsupportedOperationException e) {
-            System.out.println("List.of(...).add -> UnsupportedOperationException");
+            System.out.println("unmodifiableList(...).add -> UnsupportedOperationException");
         }
 
         // A safer modern alternative for a stack
@@ -107,7 +107,7 @@ date.equals(ts) = true
 ts.equals(date) = false
 sql.Date.toInstant() -> UnsupportedOperationException
 Stack contents: [sneaky insert at bottom, type A, type B]
-List.of(...).add -> UnsupportedOperationException
+unmodifiableList(...).add -> UnsupportedOperationException
 Deque pop: type B
 ```
 
@@ -159,11 +159,12 @@ class PaymentManager {                                          // SRP smell: pa
     private final List<String> ledger = new ArrayList<>();
 
     String checkout(String type, double amt, String email) {
-        PaymentMethod m = switch (type) {                       // OCP smell: grows with every method
-            case "CARD" -> new CardPayment();
-            case "UPI" -> new UpiPayment();
-            default -> throw new IllegalArgumentException("unsupported");
-        };
+        PaymentMethod m;
+        switch (type) {                                         // OCP smell: grows with every method
+            case "CARD": m = new CardPayment(); break;
+            case "UPI":  m = new UpiPayment(); break;
+            default: throw new IllegalArgumentException("unsupported");
+        }
         String result = m.authorize(amt);
         ledger.add(type + "," + amt);
         mailer.send(email, "Paid " + amt);
@@ -201,7 +202,7 @@ public class Main {
         Ledger ledger = new Ledger();
         RecordingSender receipts = new RecordingSender();
         PaymentService payments = new PaymentService(
-                List.of(new CardPayment(), new UpiPayment(), new WalletPayment()), receipts, ledger);
+                Arrays.asList(new CardPayment(), new UpiPayment(), new WalletPayment()), receipts, ledger);
 
         System.out.println(payments.checkout("CARD", 500, "asha@example.com"));
         System.out.println(payments.checkout("UPI", 250, "ravi@example.com"));
@@ -247,7 +248,7 @@ class RecordingSender implements ReceiptSender {                // an SMTP adapt
 class Ledger {
     private final List<String> entries = new ArrayList<>();
     void record(String type, double amt) { entries.add(type + "," + amt); }
-    List<String> entries() { return List.copyOf(entries); }
+    List<String> entries() { return Collections.unmodifiableList(new ArrayList<>(entries)); }
 }
 
 class SettlementReport {                                        // finance's reason to change lives here
@@ -338,7 +339,7 @@ The refactored payment design: methods plug in behind one honest contract, recei
 | Treat as a real violation | Treat with judgement |
 |---|---|
 | The smell is in code that changes often | Stable legacy code nobody touches |
-| Bugs or merge conflicts already trace back to it | A two-case `switch` over a sealed type with exhaustiveness checking |
+| Bugs or merge conflicts already trace back to it | A two-case `switch` over an `enum` in a single factory method |
 | It blocks testing of business rules | Optional operations in well-known JDK interfaces you only consume |
 | New variants keep arriving | Small scripts and prototypes |
 | It is in a public API others will extend | Internal code where one direct edit is cheaper than a new abstraction |
@@ -351,7 +352,7 @@ Trade-off: fixing every smell everywhere produces an abstraction-heavy codebase,
 - **`java.sql.Timestamp` (LSP)**: it extends `java.util.Date`, and its Javadoc says the relationship is implementation inheritance, not type inheritance, and that `equals` is not symmetric with `Date.equals`.
 - **`java.sql.Date` (LSP)**: it extends `java.util.Date` but throws `UnsupportedOperationException` from `toInstant()` because it has no time component.
 - **`java.util.Stack` (inheritance misuse)**: it extends `Vector`, so callers can insert or remove at any index; its Javadoc recommends `Deque` implementations such as `ArrayDeque` instead.
-- **Collection optional operations and `MouseAdapter` (ISP)**: `List.of`, `Collections.unmodifiableList` and `Arrays.asList` reject some mutators, and Swing ships `MouseAdapter` because few clients want all five `MouseListener` methods.
+- **Collection optional operations and `MouseAdapter` (ISP)**: `Collections.unmodifiableList`, `Collections.emptyList` and `Arrays.asList` reject some mutators, and Swing ships `MouseAdapter` because few clients want all five `MouseListener` methods.
 - **`java.time.Clock` (DIP done right)**: the JDK provides it so code can call `LocalDate.now(clock)` and tests can inject `Clock.fixed(...)`.
 
 ## In an LLD interview
@@ -376,7 +377,7 @@ Red flags interviewers notice:
 
 - **Naming the principle without the consequence.** Fix: state the change, test or bug the structure makes harder, then the remedy.
 - **Confusing LSP and ISP.** LSP is about subtypes breaking behaviour; ISP is about interfaces being too wide. A fat interface often *causes* LSP violations. Fix: diagnose both and say which came first.
-- **Treating every `switch` as an OCP violation.** Fix: allow one selection point in a factory or registry, and exhaustive `switch` over sealed types.
+- **Treating every `switch` as an OCP violation.** Fix: allow one selection point in a factory or registry, and a `switch` over an `enum` whose constants are fixed by the domain.
 - **Thinking DI equals DIP.** Injecting a concrete `SmtpMailer` still couples the core to SMTP. Fix: inject a core-owned port.
 - **Fixing symptoms, not roots.** Replacing the `instanceof` with a boolean `supportsVoid()` keeps the broken contract. Fix: redesign the contract or split capabilities.
 - **Inventing JDK "violations".** Fix: quote only documented cases such as `Stack`, `Timestamp`, `java.sql.Date` and collection optional operations.
@@ -427,7 +428,7 @@ import java.util.*;
 
 public class Main {
     public static void main(String[] args) {
-        List<RoomRate> rates = List.of(new FlatRate("STANDARD", 3000), new FlatRate("DELUXE", 5000),
+        List<RoomRate> rates = Arrays.asList(new FlatRate("STANDARD", 3000), new FlatRate("DELUXE", 5000),
                 new SuiteRate(9000, 1500));                          // suite: new class, nothing edited
         Clock offSeason = Clock.fixed(Instant.parse("2026-07-10T08:00:00Z"), ZoneOffset.UTC);
         Clock peak = Clock.fixed(Instant.parse("2026-12-24T08:00:00Z"), ZoneOffset.UTC);
@@ -442,18 +443,25 @@ public class Main {
 
 interface RoomRate { String roomType(); double priceFor(int nights); }
 
-record FlatRate(String roomType, double perNight) implements RoomRate {
+final class FlatRate implements RoomRate {
+    private final String roomType; private final double perNight;
+    FlatRate(String roomType, double perNight) { this.roomType = roomType; this.perNight = perNight; }
+    public String roomType() { return roomType; }
     public double priceFor(int nights) { return perNight * nights; }
 }
 
-record SuiteRate(double perNight, double butlerFee) implements RoomRate {
+final class SuiteRate implements RoomRate {
+    private final double perNight, butlerFee;
+    SuiteRate(double perNight, double butlerFee) { this.perNight = perNight; this.butlerFee = butlerFee; }
     public String roomType() { return "SUITE"; }
     public double priceFor(int nights) { return perNight * nights + butlerFee; }
 }
 
 interface SeasonalPolicy { double multiplier(LocalDate stayDate); }
 
-record DecemberSurcharge(double rate) implements SeasonalPolicy {
+final class DecemberSurcharge implements SeasonalPolicy {
+    private final double rate;
+    DecemberSurcharge(double rate) { this.rate = rate; }
     public double multiplier(LocalDate d) { return d.getMonth() == Month.DECEMBER ? 1 + rate : 1.0; }
 }
 
@@ -492,7 +500,7 @@ Dec  SUITE  x3: 34200.0
 | ISP smell | `null` or no-op implementations, huge mocks |
 | DIP smell | `new` of infrastructure, static `now()` in business rules |
 | Root cause | Violations chain; a wrong-level contract often causes the rest |
-| JDK cases | `Date`, `Timestamp`, `java.sql.Date`, `Stack`, `List.of`, `MouseAdapter` |
+| JDK cases | `Date`, `Timestamp`, `java.sql.Date`, `Stack`, `unmodifiableList`, `MouseAdapter` |
 | Judgement | Fix hotspots by consequence, not every smell everywhere |
 
 ## Quiz
@@ -502,7 +510,7 @@ Dec  SUITE  x3: 34200.0
   {"q": "Why is java.util.Stack considered a design mistake?", "options": ["It is too slow", "It is not generic", "It extends Vector, exposing operations that break stack behaviour", "It cannot hold null"], "answer": 2, "why": "Inheritance from Vector lets callers insert or remove anywhere in the stack."},
   {"q": "A business method calls LocalDate.now() directly. Which principle does the fix with java.time.Clock apply?", "options": ["Dependency Inversion", "Interface Segregation", "Liskov Substitution", "Open/Closed"], "answer": 0, "why": "The rule now depends on an injected abstraction of time instead of a global detail."},
   {"q": "UpiPayment throws from voidAuthorization(), and the service checks the type before cancelling. What is the best root-cause fix?", "options": ["Add a supportsVoid() boolean and keep the check", "Catch UnsupportedOperationException in the service", "Change the contract to an operation every method can honour, such as reverse()", "Make UpiPayment extend CardPayment"], "answer": 2, "why": "A contract at the right level removes both the throwing override and the type check."},
-  {"q": "Which statement about a switch over a sealed interface with no default is most accurate?", "options": ["It always violates OCP", "It is often acceptable because the set of types is closed and the compiler checks exhaustiveness", "It violates LSP", "It is a DIP violation"], "answer": 1, "why": "Sealed types deliberately trade open extension for compiler-checked completeness."},
+  {"q": "Which statement about a single switch over an enum inside one factory method is most accurate?", "options": ["It always violates OCP", "It is often acceptable because the set of constants is closed and it is the only selection point", "It violates LSP", "It is a DIP violation"], "answer": 1, "why": "One switch over a closed set in one place is a deliberate selection point, not a type check repeated across the code."},
   {"q": "Which JDK class's Javadoc states that its inheritance from java.util.Date is implementation inheritance, not type inheritance?", "options": ["java.time.Instant", "java.util.Calendar", "java.time.LocalDate", "java.sql.Timestamp"], "answer": 3, "why": "Timestamp's documentation warns callers not to treat it generically as a Date."}
 ]
 ```

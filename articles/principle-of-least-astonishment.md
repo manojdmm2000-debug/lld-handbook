@@ -58,7 +58,7 @@ import java.util.*;
 
 public class Main {
     public static void main(String[] args) {
-        ReportCard card = new ReportCard(new ArrayList<>(List.of(72, 91, 48, 85)));
+        ReportCard card = new ReportCard(new ArrayList<>(Arrays.asList(72, 91, 48, 85)));
         System.out.println("Average: " + card.average());
         System.out.println("Median: " + card.median());
         System.out.println("Scores in exam order: " + card.getScores());
@@ -104,10 +104,11 @@ The same features designed to match expectations: names say what happens, querie
 
 ```java
 import java.util.*;
+import java.util.stream.Collectors;
 
 public class Main {
     public static void main(String[] args) {
-        ReportCard card = new ReportCard(List.of(72, 91, 48, 85));
+        ReportCard card = new ReportCard(Arrays.asList(72, 91, 48, 85));
         System.out.println("Average: " + card.average());
         System.out.println("Average dropping lowest: " + card.averageDroppingLowest());
         System.out.println("Median: " + card.median());
@@ -126,7 +127,7 @@ class ReportCard {
     private final List<Integer> scores;
 
     ReportCard(List<Integer> scores) {
-        this.scores = List.copyOf(scores);               // defensive, immutable copy
+        this.scores = Collections.unmodifiableList(new ArrayList<>(scores));   // defensive, read-only copy
     }
 
     double average() {
@@ -141,7 +142,7 @@ class ReportCard {
     }
 
     double median() {                                    // works on a sorted copy
-        List<Integer> sorted = scores.stream().sorted().toList();
+        List<Integer> sorted = scores.stream().sorted().collect(Collectors.toList());
         int n = sorted.size();
         return n % 2 == 1 ? sorted.get(n / 2) : (sorted.get(n / 2 - 1) + sorted.get(n / 2)) / 2.0;
     }
@@ -167,7 +168,7 @@ Exam with score 85: Optional[4]
 
 Both versions compile and "work". The difference is that a reader of the second one can predict every line of output from the method names alone. Note that `examWithScore` also changes the meaning from a list index to a 1-based exam number, which is what a teacher means by "exam 4"; the type and name make that explicit.
 
-> **Watch out:** `List.copyOf` returns an unmodifiable list, so callers who try to modify it get an exception instead of silently changing the card. That is a deliberate, loud failure, which is far less astonishing than silent shared state. Do not "fix" it by returning a mutable copy, which lets callers think their edits were saved.
+> **Watch out:** `Collections.unmodifiableList` over a fresh copy gives a read-only list, so callers who try to modify it get an exception instead of silently changing the card. That is a deliberate, loud failure, which is far less astonishing than silent shared state. Do not "fix" it by returning a mutable copy, which lets callers think their edits were saved.
 
 ### See the JDK surprises yourself
 
@@ -227,12 +228,12 @@ classDiagram
         +examWithScore()
     }
     class Optional {
-        +isEmpty()
+        +isPresent()
     }
     ReportCard ..> Optional : examWithScore returns
 ```
 
-The redesigned `ReportCard` keeps an immutable copy of the scores (made with `List.copyOf` in the constructor), exposes only side-effect-free queries with honest names, and reports a missing exam through `Optional`.
+The redesigned `ReportCard` keeps an immutable copy of the scores (a fresh `ArrayList` wrapped with `Collections.unmodifiableList` in the constructor), exposes only side-effect-free queries with honest names, and reports a missing exam through `Optional`.
 
 ## When to use it and when not to
 
@@ -248,10 +249,10 @@ The redesigned `ReportCard` keeps an immutable copy of the scores (made with `Li
 ## Real-world usage
 
 - **`java.time` (JSR 310, Java 8):** designed to replace `Date` and `Calendar`, with immutable types, 1-based months, the `Month` and `DayOfWeek` enums, and separate types such as `LocalDate` and `Instant` so a date is never confused with a moment.
-- **`List.of`, `Set.of`, `Map.of` (Java 9):** return unmodifiable collections that throw on modification, and reject `null` elements, rather than silently accepting values that would break later.
+- **`Collections.unmodifiableList`, `unmodifiableSet`, `unmodifiableMap`:** return read-only views that throw `UnsupportedOperationException` on modification, so a caller's attempted edit fails loudly instead of silently corrupting the owner's state.
 - **`Optional` (Java 8):** used by APIs such as `Stream.findFirst()` and `Stream.max()` to make "no result" visible in the return type.
-- **`java.time.Duration`:** APIs like `HttpClient.Builder.connectTimeout(Duration)` take a `Duration` instead of a raw number, removing unit confusion.
-- **`String.strip()` (Java 11):** added alongside `trim()` because `trim()` only removes characters up to U+0020, which surprises people working with Unicode whitespace.
+- **`TimeUnit` and `java.time.Duration`:** JDK methods such as `BlockingQueue.poll(long, TimeUnit)` and `ExecutorService.awaitTermination(long, TimeUnit)` make the caller name the unit next to the number, and `Duration` carries the unit inside one value, removing seconds-versus-milliseconds confusion.
+- **`Collection.remove` and `Set.add` returning `boolean`:** they tell the caller whether anything actually changed instead of silently ignoring a no-op, the convention the practice solution below follows for `cancel`.
 
 ## In an LLD interview
 
@@ -273,9 +274,9 @@ Interviewers rarely ask about POLA by name, but they judge it constantly through
 ## Common mistakes
 
 - **Getters with side effects.** A `getX()` that lazily writes to a database or increments a counter breaks the assumption that reading is safe; move the effect into a named command.
-- **Returning live internal collections.** Callers will modify them; return `List.copyOf` or an unmodifiable view, as covered in [Encapsulation](#encapsulation).
+- **Returning live internal collections.** Callers will modify them; return a copy or a `Collections.unmodifiableList` view, as covered in [Encapsulation](#encapsulation).
 - **Magic return values.** `-1`, `null` or an empty string that means "not found" must be guessed; prefer `Optional` or an exception.
-- **Overriding `equals` without `hashCode`.** Objects then behave strangely in `HashMap` and `HashSet`; always override both, or use a record.
+- **Overriding `equals` without `hashCode`.** Objects then behave strangely in `HashMap` and `HashSet`; always override both together (`Objects.equals` and `Objects.hash` keep it short).
 - **Inconsistent units or indexes.** Mixing seconds and milliseconds, or 0- and 1-based numbering, across one API invites bugs; use `Duration`, `Month` and named types.
 - **Silent clamping or rounding.** If an input is adjusted, say so in the name, return value or an exception, as discussed in [Fail Fast](#fail-fast-principle).
 - **Keeping a reference to a caller's mutable argument.** Later edits by the caller change your object; copy defensively in the constructor, as [Immutability](#immutability) explains.
@@ -313,12 +314,12 @@ Say it in the type's contract and name: the class is an LRU cache, where a read 
 
 A hotel booking class has three complaints from callers. `isAvailable(date)` reserves the room as a side effect "to prevent races". `nights(checkIn, checkOut)` counts both the check-in and checkout days, so a 20 to 23 December stay is billed as four nights. `cancel(id)` returns nothing and silently ignores unknown IDs. Redesign the `Room` API so each method does what its name promises, and show a booking, a rejected overlapping booking and two cancels.
 
-**Hint:** Separate the pure query from the command, let the booking record compute nights with checkout excluded, and make `cancel` report whether it did anything.
+**Hint:** Separate the pure query from the command, let the booking object compute nights with checkout excluded, and make `cancel` report whether it did anything.
 
 <details>
 <summary>Show solution</summary>
 
-`isFreeOn` is a pure query that can be called twice with the same answer. `book` is the only command that changes state, and it fails loudly with the conflicting date. The `Booking` record validates its dates and computes nights the way hotels do, and `cancel` returns `boolean`, following the convention of `Collection.remove`.
+`isFreeOn` is a pure query that can be called twice with the same answer. `book` is the only command that changes state, and it fails loudly with the conflicting date. The immutable `Booking` class validates its dates and computes nights the way hotels do, and `cancel` returns `boolean`, following the convention of `Collection.remove`.
 
 ```java
 import java.time.LocalDate;
@@ -348,10 +349,13 @@ public class Main {
     }
 }
 
-record Booking(String id, LocalDate checkIn, LocalDate checkOut) {
-    Booking {
+final class Booking {
+    private final String id; private final LocalDate checkIn, checkOut;
+    Booking(String id, LocalDate checkIn, LocalDate checkOut) {
         if (!checkOut.isAfter(checkIn)) throw new IllegalArgumentException("checkOut must be after checkIn");
+        this.id = id; this.checkIn = checkIn; this.checkOut = checkOut;
     }
+    String id() { return id; }
     long nights() { return ChronoUnit.DAYS.between(checkIn, checkOut); }   // checkout day excluded
     boolean covers(LocalDate night) { return !night.isBefore(checkIn) && night.isBefore(checkOut); }
 }

@@ -44,12 +44,12 @@ The *initialization-on-demand holder* puts the instance in a static field of a n
 
 ### Enum and container singletons
 
-An `enum` singleton gets the same class-initialisation guarantee and the JVM also prevents reflection and serialization from creating extra instances. In application code, though, most "singletons" are **container-scoped**: a Spring bean is a singleton per `ApplicationContext` by default, and the container handles creation. In all cases, a safe *creation* says nothing about the instance's mutable *state*, which still needs its own [thread safety](#thread-safety).
+An `enum` singleton gets the same class-initialisation guarantee and the JVM also prevents reflection and serialization from creating extra instances. In application code, though, most "singletons" are **wiring-scoped**: a composition root in `main` (or a dependency-injection container) creates one instance at startup and passes the same object to every class that needs it, so no `getInstance()` is required at all. In all cases, a safe *creation* says nothing about the instance's mutable *state*, which still needs its own [thread safety](#thread-safety).
 
-### Newer JDK notes
+### Java 8 pitfalls worth knowing
 
-- Virtual threads: JEP 491 (JDK 24) stopped most `synchronized` blocks from pinning carriers, but its documentation lists blocking during class initialisation as a case that still pins. A slow static initialiser hit by thousands of virtual threads can therefore tie up carriers; keep initialisers fast.
-- JDK 25 includes `StableValue` as a *preview* API (JEP 502) for lazily initialised, set-once values that the JIT can treat as constants. It is not final, so treat it as an option to mention, not a default.
+- **Class-initialisation deadlock.** If class `A`'s static initialiser touches class `B` and `B`'s touches `A`, two threads initialising them at the same time can each hold one class-init lock and wait for the other. Keep static initialisers small and free of cross-class cycles.
+- **Recursive `computeIfAbsent`.** In Java 8, a mapping function that modifies the same `ConcurrentHashMap` (for example, computing another key) can spin forever; later JDKs detect this and throw `IllegalStateException`. Keep per-key factories independent of the map they populate.
 
 ## How it works in code
 
@@ -243,7 +243,7 @@ classDiagram
 | `enum` | Simple self-contained singletons | Cannot extend a class; lazy only as far as enum class initialisation |
 | DCL with `volatile` | Creation needs runtime parameters or must be retried after failure | Easy to get subtly wrong in reviews |
 | `synchronized` getter | Low call rate, simplest code | Every call takes the lock |
-| DI container scope (Spring singleton bean) | Application code | Container handles creation; you still make the bean's state thread-safe |
+| One instance created in the composition root (or a DI container) | Application code | Wiring handles creation; you still make the object's state thread-safe |
 
 Trade-off in one line: eager and holder are the simplest correct options; DCL earns its complexity only when creation needs arguments or a retry path.
 
@@ -252,8 +252,8 @@ Trade-off in one line: eager and holder are the simplest correct options; DCL ea
 - `java.lang.Runtime.getRuntime()` returns a single eagerly created instance held in a `private static final` field.
 - Guava's `Suppliers.memoize(...)` implements lazy, thread-safe, compute-once values using double-checked locking on a volatile field.
 - `java.util.concurrent.ConcurrentHashMap.computeIfAbsent` gives "one instance per key" semantics: the mapping function is applied at most once per absent key.
-- Spring's default bean scope is singleton per `ApplicationContext`; the container creates the bean once and injects the same instance everywhere.
-- JDK 25's `java.lang.StableValue` (preview, JEP 502) targets exactly this lazy set-once use case.
+- `java.util.logging.LogManager.getLogManager()` returns one global `LogManager` created during the class's static initialisation, the eager-singleton pattern inside the JDK.
+- `Collections.emptyList()` returns the single shared immutable `Collections.EMPTY_LIST` instance, an eagerly created `static final` singleton that is safe because it has no mutable state.
 
 ## In an LLD interview
 
@@ -340,15 +340,22 @@ class RateCardRegistry {
 }
 
 public class Main {
+    // Java 8 helper: create and start a platform thread.
+    static Thread startThread(Runnable task) {
+        Thread t = new Thread(task);
+        t.start();
+        return t;
+    }
+
     public static void main(String[] args) throws Exception {
         RateCardRegistry registry = new RateCardRegistry();
-        List<String> cities = List.of("Pune", "Delhi", "Chennai", "Kolkata");
+        List<String> cities = Arrays.asList("Pune", "Delhi", "Chennai", "Kolkata");
         CyclicBarrier startTogether = new CyclicBarrier(16);
         Map<String, Set<CityRateCard>> seenPerCity = new ConcurrentHashMap<>();
         List<Thread> callers = new ArrayList<>();
         for (int i = 0; i < 16; i++) {
             String city = cities.get(i % 4);
-            callers.add(Thread.ofPlatform().start(() -> {
+            callers.add(startThread(() -> {
                 try { startTogether.await(2, TimeUnit.SECONDS); } catch (Exception e) { return; }
                 seenPerCity.computeIfAbsent(city, c -> ConcurrentHashMap.newKeySet())
                            .add(registry.forCity(city));

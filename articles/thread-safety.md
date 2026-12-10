@@ -86,6 +86,13 @@ class UnsafeAccount {
 }
 
 public class Main {
+    // Java 8 helper: create and start a platform thread.
+    static Thread startThread(Runnable task) {
+        Thread t = new Thread(task);
+        t.start();
+        return t;
+    }
+
     public static void main(String[] args) throws InterruptedException {
         UnsafeAccount account = new UnsafeAccount(100_000);
         CyclicBarrier bothChecked = new CyclicBarrier(2);
@@ -96,7 +103,7 @@ public class Main {
         AtomicInteger approved = new AtomicInteger();
         List<Thread> atms = new ArrayList<>();
         for (int i = 0; i < 2; i++) {
-            atms.add(Thread.ofPlatform().start(() -> {
+            atms.add(startThread(() -> {
                 if (account.withdraw(100_000, pause)) approved.incrementAndGet();
             }));
         }
@@ -239,7 +246,7 @@ Trade-offs:
 
 - `java.util.concurrent.ConcurrentHashMap` offers atomic compound operations (`putIfAbsent`, `computeIfAbsent`, `merge`) precisely so callers do not write check-then-act themselves.
 - `java.util.concurrent.atomic.LongAdder` is designed for high-contention counters such as metrics, spreading updates across cells and summing on read.
-- Spring beans are singletons by default, so a `@Service` with mutable fields is shared by every request thread; stateless services are the norm for that reason.
+- `java.util.logging.Logger` documents that all its methods are multi-thread safe, which is why one shared `static final Logger` per class is the norm.
 - `java.time.format.DateTimeFormatter` is immutable and documented as thread-safe, the modern replacement for sharing a `SimpleDateFormat`, which is not.
 - `Collections.synchronizedMap` documents that iteration needs a manual `synchronized (map)` block: an example of conditional thread safety in the JDK.
 - The OpenJDK `jcstress` harness is used to test concurrency behaviour of the JDK itself by exploring many interleavings.
@@ -286,7 +293,7 @@ Each method is atomic, but a caller doing two calls in sequence can still race b
 Confinement, immutability, delegation to thread-safe types, and explicit locking. Prefer the earlier ones because they remove the hazard instead of managing it; use locks when an invariant spans several mutable fields.
 
 **Q: Is a stateless class thread-safe?**
-Yes. A class with no fields, or only final references to thread-safe collaborators, has nothing shared to corrupt; each call uses its own stack. That is why stateless Spring service beans are safe as singletons.
+Yes. A class with no fields, or only final references to thread-safe collaborators, has nothing shared to corrupt; each call uses its own stack. That is why stateless service objects can safely be shared as singletons by every request thread.
 
 **Q: How would you test for thread safety?**
 Run many threads against the object, join them, and assert invariants such as totals and no negative balances, repeated many times. Force tricky interleavings with latches or barriers, and use jcstress for low-level cases. Tests can reveal bugs but cannot prove their absence, so reasoning about locks matters more.
@@ -322,10 +329,17 @@ class ShowSeatInventory {
         return true;
     }
 
-    synchronized Map<String, String> snapshot() { return Map.copyOf(owners); }
+    synchronized Map<String, String> snapshot() { return Collections.unmodifiableMap(new HashMap<>(owners)); }
 }
 
 public class Main {
+    // Java 8 helper: create and start a platform thread.
+    static Thread startThread(Runnable task) {
+        Thread t = new Thread(task);
+        t.start();
+        return t;
+    }
+
     public static void main(String[] args) throws Exception {
         ShowSeatInventory inventory = new ShowSeatInventory();
         CountDownLatch startGun = new CountDownLatch(1);
@@ -333,9 +347,9 @@ public class Main {
         List<Thread> users = new ArrayList<>();
         for (int i = 0; i < 20; i++) {
             int pair = i % 5;
-            List<String> wanted = List.of("A" + (2 * pair), "A" + (2 * pair + 1));
+            List<String> wanted = Arrays.asList("A" + (2 * pair), "A" + (2 * pair + 1));
             String user = "user-" + i;
-            users.add(Thread.ofPlatform().start(() -> {
+            users.add(startThread(() -> {
                 try { startGun.await(2, TimeUnit.SECONDS); }
                 catch (InterruptedException e) { return; }
                 if (inventory.bookAll(wanted, user)) ok.incrementAndGet(); else failed.incrementAndGet();

@@ -2,7 +2,7 @@
 title: Unit Testing and Testability
 importance: High
 minutes: 19
-summary: How to design classes that are easy to unit test by injecting clocks and collaborators, with hand-rolled tests that run in main and the JUnit 5 equivalent.
+summary: How to design classes that are easy to unit test by injecting clocks and collaborators, with framework-free tests that run in main and how they map to a test framework such as JUnit.
 ---
 
 > **In one line:** A unit test checks one small piece of behaviour in isolation, quickly and deterministically, and testability is the design property that makes that possible, mostly by letting tests control a class's inputs and dependencies.
@@ -15,7 +15,7 @@ A library charges late fees: 10 rupees per day overdue, capped at 300, and it em
 
 ### What a "unit" is
 
-A unit is one piece of behaviour, not necessarily one class. Testing `LateFeeService` together with a real `Loan` record is still a unit test, because both are fast, in-memory and deterministic. What a unit test must not touch is anything slow or uncontrollable: the network, the file system, a database, the real clock, randomness. There are two schools here. The **classicist** style uses real collaborators wherever they are cheap and replaces only the awkward ones. The **mockist** style replaces every collaborator with a mock to isolate a single class. Most teams lean classicist because those tests survive refactoring better.
+A unit is one piece of behaviour, not necessarily one class. Testing `LateFeeService` together with a real `Loan` value object is still a unit test, because both are fast, in-memory and deterministic. What a unit test must not touch is anything slow or uncontrollable: the network, the file system, a database, the real clock, randomness. There are two schools here. The **classicist** style uses real collaborators wherever they are cheap and replaces only the awkward ones. The **mockist** style replaces every collaborator with a mock to isolate a single class. Most teams lean classicist because those tests survive refactoring better.
 
 ### What makes a good unit test
 
@@ -40,7 +40,7 @@ Testability comes from design, not from tools. Code is hard to test when it reac
 | `LocalDate.now()` inside logic | Inject a `java.time.Clock`; tests pass `Clock.fixed(...)` |
 | `new EmailSender()` inside a method | Depend on a `Notifier` interface passed through the constructor |
 | `static` calls to global singletons | Pass the collaborator in, or wrap the static call behind an interface |
-| `Math.random()` or `new Random()` | Inject a `java.util.random.RandomGenerator` (Java 17) or a seeded `Random` |
+| `Math.random()` or `new Random()` | Inject a `java.util.Random` (seeded in tests) or an `IntSupplier` |
 | Logic mixed with I/O | Pure functions for the rules, I/O at the edges |
 | Private state with no way to observe results | Return values, or expose behaviour through a public query |
 
@@ -83,7 +83,7 @@ The result depends on today's date, and every call with a fee sends a real email
 
 ### After: dependencies injected, tests in plain Java
 
-The program below has production code, a test double and four tests. It uses a tiny hand-written harness (`test` and `assertEquals`) so it runs with `java Main.java` and no libraries.
+The program below has production code, a test double and four tests. It uses a tiny hand-written harness (`test` and `assertEquals`) so it compiles with `javac Main.java`, runs with `java Main`, and needs no libraries.
 
 ```java
 import java.time.*;
@@ -118,7 +118,7 @@ public class Main {
         onTime.settleReturn(new Loan("m-1", LocalDate.parse("2026-03-10")));
         LateFeeService late = new LateFeeService(clockAt("2026-03-12"), notifier);
         late.settleReturn(new Loan("m-2", LocalDate.parse("2026-03-10")));
-        assertEquals(List.of("m-2: late fee Rs 20"), notifier.sent);
+        assertEquals(Collections.singletonList("m-2: late fee Rs 20"), notifier.sent);
     }
 
     // ---------- a tiny test harness, so this runs without JUnit ----------
@@ -136,7 +136,13 @@ public class Main {
 }
 
 // ---------- production code: dependencies come in through the constructor ----------
-record Loan(String memberId, LocalDate dueDate) {}
+final class Loan {
+    private final String memberId;
+    private final LocalDate dueDate;
+    Loan(String memberId, LocalDate dueDate) { this.memberId = memberId; this.dueDate = dueDate; }
+    String memberId() { return memberId; }
+    LocalDate dueDate() { return dueDate; }
+}
 
 interface Notifier { void send(String memberId, String message); }
 
@@ -181,62 +187,51 @@ What made this testable:
 
 > **Interview tip:** In a machine coding round, saying "I pass a `Clock` into the service so I can test time-based rules with `Clock.fixed`" is a one-line signal of senior testing habits. The same applies to rate limiters, parking fees, OTP expiry and hotel check-out times.
 
-### The same tests in JUnit 5
+### The same tests in a test framework
 
-In a real project you would use JUnit 5 (JUnit Jupiter). Not runnable here because it needs the library on the classpath, but the structure maps one to one:
+In a real project you would usually run these tests with a framework such as JUnit, which finds test methods by annotation, creates a fresh test-class instance for each test, and produces reports that build tools and CI understand. This handbook keeps every program framework-free so it runs with nothing but the JDK, and the hand-written harness maps one to one onto what a framework gives you:
+
+| Hand-written here | What a framework such as JUnit provides |
+|---|---|
+| `test("fee is capped at 300", Main::feeIsCapped)` | A method annotated `@Test`, optionally with `@DisplayName("fee is capped at 300")` |
+| `assertEquals(expected, actual)` throwing `AssertionError` | `Assertions.assertEquals(expected, actual)` with a richer failure message |
+| A fresh `FakeNotifier` built inside each test | A field initialised in a `@BeforeEach` method (JUnit 4 called it `@Before`) |
+| A loop over a table of inputs and expected results | `@ParameterizedTest` with `@CsvSource` |
+| An `assertThrows(type, body)` helper (see the practice) | `Assertions.assertThrows(type, executable)` |
+| The `passed` and `failed` counters | The framework's runner and its report |
+
+The design work is identical either way: the test is easy because `Clock` and `Notifier` come in through the constructor. A framework only removes the harness boilerplate.
+
+Two more framework-free techniques cover most of what people reach for libraries to do. A **table-driven test** is a loop over cases, and a **hand-written mock** is a small class that knows the call it expects and fails on anything else:
 
 ```java
-import java.time.*;
-import java.util.List;
-import org.junit.jupiter.api.*;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.CsvSource;
-import static org.junit.jupiter.api.Assertions.*;
+// Table-driven: each row is {return date, expected fee}
+String[][] cases = {{"2026-03-10", "0"}, {"2026-03-11", "10"}, {"2026-04-09", "300"}, {"2026-06-01", "300"}};
+for (String[] c : cases) {
+    LateFeeService service = new LateFeeService(clockAt(c[0]), new FakeNotifier());
+    assertEquals(Integer.parseInt(c[1]), service.settleReturn(new Loan("m-1", LocalDate.parse("2026-03-10"))));
+}
 
-class LateFeeServiceTest {
-    private FakeNotifier notifier;
-
-    @BeforeEach
-    void setUp() { notifier = new FakeNotifier(); }
-
-    private LateFeeService serviceOn(String date) {
-        return new LateFeeService(Clock.fixed(LocalDate.parse(date)
-                .atStartOfDay(ZoneOffset.UTC).toInstant(), ZoneOffset.UTC), notifier);
+// A hand-written mock: expects exactly one send with these arguments
+class ExpectingNotifier implements Notifier {
+    private final String expectedMember, expectedMessage;
+    private int calls;
+    ExpectingNotifier(String expectedMember, String expectedMessage) {
+        this.expectedMember = expectedMember;
+        this.expectedMessage = expectedMessage;
     }
-
-    @Test
-    @DisplayName("fee is 10 per late day")
-    void feePerLateDay() {
-        int fee = serviceOn("2026-03-13").settleReturn(new Loan("m-1", LocalDate.parse("2026-03-10")));
-        assertEquals(30, fee);
+    public void send(String memberId, String message) {
+        calls++;
+        if (!expectedMember.equals(memberId) || !expectedMessage.equals(message))
+            throw new AssertionError("unexpected send(" + memberId + ", " + message + ")");
     }
-
-    @ParameterizedTest
-    @CsvSource({"2026-03-10, 0", "2026-03-11, 10", "2026-04-09, 300", "2026-06-01, 300"})
-    void feeTable(String returnedOn, int expected) {
-        assertEquals(expected, serviceOn(returnedOn).settleReturn(new Loan("m-1", LocalDate.parse("2026-03-10"))));
-    }
-
-    @Test
-    void notifiesMemberWhenFeeIsCharged() {
-        serviceOn("2026-03-12").settleReturn(new Loan("m-2", LocalDate.parse("2026-03-10")));
-        assertEquals(List.of("m-2: late fee Rs 20"), notifier.sent);
+    void verify() {
+        if (calls != 1) throw new AssertionError("expected exactly one send but got " + calls);
     }
 }
 ```
 
-`@ParameterizedTest` with `@CsvSource` comes from the `junit-jupiter-params` artifact and turns a table of cases into separate test runs. Other everyday JUnit 5 tools are `assertThrows(...)` for expected exceptions, `@BeforeAll` (static by default) for expensive one-time setup, and `@Nested` for grouping related cases. If you know JUnit 4, `@Before` became `@BeforeEach` and `@BeforeClass` became `@BeforeAll`.
-
-With Mockito you could replace `FakeNotifier` with a mock:
-
-```java
-Notifier notifier = mock(Notifier.class);
-new LateFeeService(clock, notifier).settleReturn(loan);
-verify(notifier).send("m-2", "late fee Rs 20");
-verifyNoMoreInteractions(notifier);
-```
-
-For stubbing return values Mockito uses `when(source.rate()).thenReturn(10)`. A ten-line fake like `FakeNotifier` is often clearer than a mock, because the test reads as plain Java and the fake can be reused across many tests.
+Mocking libraries such as Mockito generate this kind of object for you (`mock(...)`, then `verify(...)`), and stub return values with `when(...).thenReturn(...)`. Because `Notifier` has a single method, a Java 8 lambda is also a perfectly good stub or spy: `Notifier spy = (member, msg) -> sent.add(member + ": " + msg);`. A ten-line fake like `FakeNotifier` is often clearer than a generated mock, because the test reads as plain Java and the fake can be reused across many tests.
 
 ## Diagram
 
@@ -286,7 +281,7 @@ Concrete trade-offs: designing for testability added one interface and two const
 - **`java.time.Clock`** (Java 8) exists largely for testability: `Clock.fixed(...)` and `Clock.offset(...)` let tests control "now", and every `now(Clock)` factory in `java.time` accepts one.
 - **JUnit 5** (JUnit Jupiter) provides `@Test`, `@BeforeEach`, `@ParameterizedTest`, `assertThrows` and `@Nested`, and creates a new test class instance for each test method by default so tests do not share fields.
 - **Mockito** creates mocks with `mock(...)` or `@Mock`, stubs with `when(...).thenReturn(...)`, and checks interactions with `verify(...)`. Since Mockito 5 the inline mock maker is the default, so final classes can be mocked without extra configuration.
-- **Spring Boot** test slices such as `@WebMvcTest` and `@DataJpaTest` load only part of the application context, and `@MockitoBean` (Spring Framework 6.2) replaces a bean with a Mockito mock.
+- **`java.util.Random` with a seed** is specified to produce the same sequence for the same seed, so injecting `new Random(42)` makes shuffles, random tie-breaks and simulated failures repeatable in tests.
 - **Testcontainers** starts real databases or brokers in Docker for integration tests, covering what unit tests replace with fakes.
 
 ## In an LLD interview
@@ -457,7 +452,7 @@ PASS negative distance is rejected
 | Doubles | Dummy, stub, fake, spy, mock |
 | Boundaries | Test below, at and above each limit |
 | Third-party statics | Wrap behind your own interface |
-| JUnit 5 | `@Test`, `@BeforeEach`, `@ParameterizedTest`, `assertThrows` |
+| Frameworks | Same structure; JUnit adds `@Test`, `@BeforeEach`, `@ParameterizedTest`, `assertThrows` |
 
 ## Quiz
 

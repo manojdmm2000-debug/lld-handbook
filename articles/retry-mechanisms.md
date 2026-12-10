@@ -114,10 +114,17 @@ class RecordingSleeper implements Sleeper {           // test double: no real wa
     public void sleep(long millis) { waits.add(millis); }
 }
 
-record RetryPolicy(int maxAttempts, long baseMs, long capMs, Predicate<Throwable> retryable) {
+final class RetryPolicy {                              // immutable value object
+    private final int maxAttempts; private final long baseMs, capMs;
+    private final Predicate<Throwable> retryable;
+    RetryPolicy(int maxAttempts, long baseMs, long capMs, Predicate<Throwable> retryable) {
+        this.maxAttempts = maxAttempts; this.baseMs = baseMs; this.capMs = capMs; this.retryable = retryable;
+    }
+    int maxAttempts() { return maxAttempts; }
+    Predicate<Throwable> retryable() { return retryable; }
     long ceiling(int attempt) { return Math.min(capMs, baseMs * (1L << (attempt - 1))); }
     // Exponential backoff with full jitter: random wait in [0, ceiling].
-    long delayFor(int attempt, Random random) { return random.nextLong(ceiling(attempt) + 1); }
+    long delayFor(int attempt, Random random) { return (long) (random.nextDouble() * (ceiling(attempt) + 1)); }
 }
 
 class Retrier {
@@ -141,15 +148,15 @@ class Retrier {
 
 class ScriptedDispatchApi {                            // fails according to a fixed script
     private final Deque<String> script;
-    ScriptedDispatchApi(String... outcomes) { script = new ArrayDeque<>(List.of(outcomes)); }
+    ScriptedDispatchApi(String... outcomes) { script = new ArrayDeque<>(Arrays.asList(outcomes)); }
     String assignDriver(String rideId) {
         String next = script.isEmpty() ? "ok" : script.poll();
-        return switch (next) {
-            case "503" -> throw new TransientException("503 dispatch overloaded");
-            case "timeout" -> throw new TransientException("read timed out");
-            case "400" -> throw new PermanentException("400 pickup outside service area");
-            default -> "driver-42 for " + rideId;
-        };
+        switch (next) {
+            case "503": throw new TransientException("503 dispatch overloaded");
+            case "timeout": throw new TransientException("read timed out");
+            case "400": throw new PermanentException("400 pickup outside service area");
+            default: return "driver-42 for " + rideId;
+        }
     }
 }
 
@@ -184,7 +191,7 @@ Case 1: two transient failures, then success
   attempt 1 failed: 503 dispatch overloaded
   attempt 2 failed: read timed out
   result: driver-42 for R-1
-  waits(ms): [78, 190]
+  waits(ms): [73, 150]
 Case 2: permanent error, no retry
   attempt 1 failed: 400 pickup outside service area -> give up
   error surfaced: PermanentException
@@ -195,7 +202,7 @@ Case 3: always failing, attempts exhausted
   attempt 3 failed: 503 dispatch overloaded
   attempt 4 failed: 503 dispatch overloaded -> give up
   error surfaced: TransientException
-  waits(ms): [78, 190, 240]
+  waits(ms): [73, 150, 139]
 backoff ceilings: 100 200 400 800 1000 1000
 ```
 
@@ -240,8 +247,7 @@ Trade-off: retries raise success rate but also raise tail latency and load. Thre
 ## Real-world usage
 
 - **Resilience4j** `Retry`: configured with `RetryConfig` (`maxAttempts`, `retryOnException`, `retryExceptions`, `ignoreExceptions`) and an `IntervalFunction` such as `IntervalFunction.ofExponentialRandomBackoff` for backoff with jitter. It is commonly combined with its `CircuitBreaker` and `TimeLimiter` modules.
-- **Spring Retry**: `@Retryable(retryFor = ..., maxAttempts = 4, backoff = @Backoff(delay = 100, multiplier = 2, random = true))` with a `@Recover` method for the final fallback, or `RetryTemplate` for programmatic use.
-- **Spring Kafka**: `DefaultErrorHandler` with an `ExponentialBackOff` retries a failed record, then hands it to a `DeadLetterPublishingRecoverer` that publishes it to a dead-letter topic.
+- **JDK `ScheduledExecutorService`**: plain-Java services often schedule the next attempt with `schedule(task, delay, unit)` instead of sleeping, so a waiting retry does not hold a thread; the backoff formula stays the same.
 - **Kafka producer**: the `retries` and `retry.backoff.ms` settings retry failed sends; with `enable.idempotence=true` the broker deduplicates retried batches, so retries do not create duplicates.
 - **gRPC**: a service config `retryPolicy` declares `maxAttempts`, `initialBackoff`, `maxBackoff`, `backoffMultiplier` and `retryableStatusCodes` (for example `UNAVAILABLE`), so retries are classified by status code rather than by message.
 - **AWS SDK for Java 2.x**: retries throttling and transient errors by default using exponential backoff with jitter, with configurable retry modes such as standard and adaptive.
@@ -383,8 +389,8 @@ public class Main {
     }
 
     public static void main(String[] args) {
-        order("ORD-1", List.of(UnavailableException::new, () -> new RateLimitedException(700)));
-        order("ORD-2", List.of(UnavailableException::new, UnavailableException::new,
+        order("ORD-1", Arrays.<Supplier<RuntimeException>>asList(UnavailableException::new, () -> new RateLimitedException(700)));
+        order("ORD-2", Arrays.<Supplier<RuntimeException>>asList(UnavailableException::new, UnavailableException::new,
                 UnavailableException::new, () -> new RateLimitedException(1_500)));
     }
 }

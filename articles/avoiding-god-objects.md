@@ -46,7 +46,7 @@ The guiding question is: **which class owns this data, and does the behaviour th
 
 ### God object versus its neighbours
 
-A **[Facade](#facade)** also sits in front of many classes, but it only delegates; the moment it gains rules and state it has become a God object. A **composition root** (your `main` or a Spring configuration class) knows about every class too, but only to wire them at startup. A **Manager** or **Util** name is not automatically guilty, but it is the most common disguise because it describes no specific responsibility. The opposite failure also exists: splitting so finely that one use case hops across fifteen classes is [overengineering](#overengineering-vs-good-design), and it hides logic just as well.
+A **[Facade](#facade)** also sits in front of many classes, but it only delegates; the moment it gains rules and state it has become a God object. A **composition root** (your `main`, or a small wiring class that only calls constructors) knows about every class too, but only to wire them at startup. A **Manager** or **Util** name is not automatically guilty, but it is the most common disguise because it describes no specific responsibility. The opposite failure also exists: splitting so finely that one use case hops across fifteen classes is [overengineering](#overengineering-vs-good-design), and it hides logic just as well.
 
 > **Watch out:** Splitting a God object by technical role (`HotelValidator`, `HotelCalculator`, `HotelRepository`) feels like progress but usually is not. Each new class still touches every domain, so you now have three smaller God objects. Split by domain concept: rooms, bookings, billing, housekeeping.
 
@@ -79,10 +79,15 @@ To test the 12% tax rule here you must construct a `HotelManager`, which means a
 
 ```java
 import java.util.*;
+import java.util.stream.Collectors;
 
 public class Main {
     public static void main(String[] args) {
-        RoomInventory rooms = new RoomInventory(Map.of("101", 3000, "102", 3000, "201", 5500));
+        Map<String, Integer> rates = new HashMap<>();
+        rates.put("101", 3000);
+        rates.put("102", 3000);
+        rates.put("201", 5500);
+        RoomInventory rooms = new RoomInventory(rates);
         BookingService bookings = new BookingService(rooms);
         Billing billing = new Billing(12);
         Housekeeping housekeeping = new Housekeeping();
@@ -98,8 +103,30 @@ public class Main {
     }
 }
 
-record Booking(String id, String guest, String room, int nights) {}
-record Invoice(String bookingId, int roomCharge, int tax, int total) {}
+// Immutable value classes: private final fields, constructor, accessors.
+final class Booking {
+    private final String id, guest, room;
+    private final int nights;
+    Booking(String id, String guest, String room, int nights) {
+        this.id = id; this.guest = guest; this.room = room; this.nights = nights;
+    }
+    String id() { return id; }
+    String guest() { return guest; }
+    String room() { return room; }
+    int nights() { return nights; }
+}
+
+final class Invoice {
+    private final String bookingId;
+    private final int roomCharge, tax, total;
+    Invoice(String bookingId, int roomCharge, int tax, int total) {
+        this.bookingId = bookingId; this.roomCharge = roomCharge; this.tax = tax; this.total = total;
+    }
+    int total() { return total; }
+    @Override public String toString() {
+        return "Invoice[bookingId=" + bookingId + ", roomCharge=" + roomCharge + ", tax=" + tax + ", total=" + total + "]";
+    }
+}
 
 // Owns rooms: rates and occupancy.
 class RoomInventory {
@@ -111,7 +138,7 @@ class RoomInventory {
     }
     void release(String room) { occupied.remove(room); }
     int rateFor(String room) { return nightlyRate.get(room); }
-    List<String> freeRooms() { return nightlyRate.keySet().stream().filter(r -> !occupied.contains(r)).toList(); }
+    List<String> freeRooms() { return nightlyRate.keySet().stream().filter(r -> !occupied.contains(r)).collect(Collectors.toList()); }
 }
 
 // Owns bookings and their lifecycle.
@@ -148,7 +175,7 @@ class Billing {
 class Housekeeping {
     private final Deque<String> queue = new ArrayDeque<>();
     void requestCleaning(String room) { queue.addLast(room); }
-    List<String> pending() { return List.copyOf(queue); }
+    List<String> pending() { return Collections.unmodifiableList(new ArrayList<>(queue)); }
 }
 
 // Thin workflow: calls the owners in order. No rules of its own.
@@ -237,7 +264,7 @@ Each box owns one slice of the hotel's data, and only the thin coordinator talks
 
 | Break it up when | A central class is acceptable when |
 |---|---|
-| The class mixes data from several domains | It is a composition root that only wires objects at startup (a `main` or Spring configuration) |
+| The class mixes data from several domains | It is a composition root that only wires objects at startup (a `main` or a wiring class that only calls constructors) |
 | Unrelated features keep colliding in it | It is a [Facade](#facade) that delegates every call and holds no logic of its own |
 | Tests for one rule need the whole system | It is a small prototype that you will throw away |
 | Its methods form clusters over disjoint fields | It is a generated class you do not maintain by hand |
@@ -247,7 +274,7 @@ Concrete trade-offs: the hotel went from one class to five plus a coordinator, s
 ## Real-world usage
 
 - **`java.util.Date` versus `java.time`:** `Date` mixed an instant, calendar fields and (deprecated) parsing and formatting. Java 8's `java.time` (JSR 310) splits these into `Instant`, `LocalDate`, `ZonedDateTime`, `Duration` and `DateTimeFormatter`, each owning one concept.
-- **Spring's `ApplicationContext`** is assembled from focused interfaces such as `BeanFactory`, `ApplicationEventPublisher`, `MessageSource` and `ResourceLoader`, so code can depend on only the capability it needs.
+- **JDBC's split of responsibilities:** instead of one "database" class, `java.sql` gives `DriverManager`/`DataSource` (obtaining connections), `Connection` (session and transactions), `PreparedStatement` (one query) and `ResultSet` (reading rows), so code depends on only the capability it needs.
 - **Apache Kafka's Java client** offers separate `KafkaProducer`, `KafkaConsumer` and `Admin` types rather than one client class that does everything.
 - **PMD** ships a `GodClass` rule in its design category that flags classes using complexity, foreign-data access and cohesion metrics.
 - **Domain-driven design** counters God objects with aggregates and bounded contexts: each aggregate root guards its own invariants, and no single model spans the whole business.
@@ -323,8 +350,14 @@ import java.util.*;
 
 public class Main {
     public static void main(String[] args) {
-        Catalog catalog = new Catalog(Map.of("Dune", 1, "Emma", 2));
-        Members members = new Members(Map.of("asha", 2, "ravi", 1));
+        Map<String, Integer> copies = new HashMap<>();
+        copies.put("Dune", 1);
+        copies.put("Emma", 2);
+        Map<String, Integer> limits = new HashMap<>();
+        limits.put("asha", 2);
+        limits.put("ravi", 1);
+        Catalog catalog = new Catalog(copies);
+        Members members = new Members(limits);
         FinePolicy fines = new FinePolicy(14, 5);
         LendingDesk desk = new LendingDesk(catalog, members, fines);
 
@@ -415,10 +448,10 @@ Available: {Dune=1, Emma=1}
 
 ```quiz
 [
-  {"q": "Which is the strongest sign of a God object?", "options": ["A class with a constructor", "A class implementing two interfaces", "A class named HotelManager holding rooms, bookings, invoices and an SMS client", "A record with four fields"], "answer": 2, "why": "Fields from many unrelated domains in one vaguely named class are the classic symptom."},
+  {"q": "Which is the strongest sign of a God object?", "options": ["A class with a constructor", "A class implementing two interfaces", "A class named HotelManager holding rooms, bookings, invoices and an SMS client", "An immutable value class with four fields"], "answer": 2, "why": "Fields from many unrelated domains in one vaguely named class are the classic symptom."},
   {"q": "Where should the tax calculation live in the refactored hotel design?", "options": ["Billing", "CheckoutFlow", "RoomInventory", "Main"], "answer": 0, "why": "Billing owns the tax rate, so by information expert it owns the calculation."},
   {"q": "What is the safest first step when refactoring an existing God object?", "options": ["Rewrite it from scratch", "Add characterisation tests around current behaviour", "Rename it", "Make all fields public"], "answer": 1, "why": "Tests capture today's behaviour so incremental extraction can be verified."},
   {"q": "A team splits HotelManager into HotelValidator, HotelCalculator and HotelRepository. What is the likely result?", "options": ["A clean domain model", "A correct use of Facade", "Better cohesion because each class has one technical role", "Three smaller God objects that each touch every domain"], "answer": 3, "why": "Splitting by technical role leaves every class spanning all domains; split by domain concept instead."},
-  {"q": "Which central class is NOT a God object?", "options": ["A coordinator that adds discount rules for each new campaign", "A Spring configuration class that only creates and wires beans", "A service that stores bookings, invoices and an SMS client", "A Manager class with 60 methods over unrelated fields"], "answer": 1, "why": "A composition root knows every class only to wire them and holds no business rules or state."}
+  {"q": "Which central class is NOT a God object?", "options": ["A coordinator that adds discount rules for each new campaign", "A main method that only constructs objects and wires them together", "A service that stores bookings, invoices and an SMS client", "A Manager class with 60 methods over unrelated fields"], "answer": 1, "why": "A composition root knows every class only to wire them and holds no business rules or state."}
 ]
 ```

@@ -65,7 +65,7 @@ class Group {
     Group(String name) { this.name = name; }
     void join(String handle) { members.add(new User(handle)); }   // a fresh copy every time
     User member(String handle) {
-        return members.stream().filter(u -> u.handle.equals(handle)).findFirst().orElseThrow();
+        return members.stream().filter(u -> u.handle.equals(handle)).findFirst().get();
     }
 }
 
@@ -77,7 +77,7 @@ public class Main {
 
         trip.member("asha").displayName = "Asha K";   // Asha renames herself
 
-        for (Group g : List.of(trip, work))
+        for (Group g : Arrays.asList(trip, work))
             System.out.println(g.name + " shows: " + g.member("asha").displayName);
         System.out.println("same object? " + (trip.member("asha") == work.member("asha")));
     }
@@ -115,7 +115,15 @@ class MessageIds {
     long next() { return ++last; }
 }
 
-record Message(long id, User sender, String text) {}
+final class Message {
+    private final long id;
+    private final User sender;
+    private final String text;
+    Message(long id, User sender, String text) { this.id = id; this.sender = sender; this.text = text; }
+    long id() { return id; }
+    User sender() { return sender; }
+    String text() { return text; }
+}
 
 class Group {
     final String name;
@@ -143,7 +151,7 @@ public class Main {
         users.get("asha").rename("Asha K");
 
         // print the snapshot as a textual object diagram
-        for (Group g : List.of(trip, work)) {
+        for (Group g : Arrays.asList(trip, work)) {
             System.out.println(g.name + " : Group");
             for (User u : g.members)
                 System.out.println("  member -> " + u.handle + " : User {displayName=\"" + u.displayName() + "\"}");
@@ -246,7 +254,7 @@ Trade-off: object diagrams are concrete and therefore persuasive, but they show 
 
 - **Debuggers** show object diagrams live. IntelliJ IDEA's Variables view labels each object with an ID such as `User@1234`; two fields showing the same ID are the same instance.
 - **Heap dump analysers** such as Eclipse Memory Analyzer (MAT) and VisualVM let you browse instances and their outgoing and incoming references, which is how memory leaks caused by unexpected sharing are found.
-- **Hibernate and JPA** guarantee that inside one persistence context (`Session` / `EntityManager`) a given database row is represented by at most one entity object, the same "one box per identity" rule that `UserDirectory` enforces.
+- **Identity Map** (a pattern from Fowler's *Patterns of Enterprise Application Architecture*): a persistence layer, whether a hand-written JDBC repository with a `Map<Long, Customer>` cache or an ORM such as Hibernate inside one session, keeps at most one object per database row, the same "one box per identity" rule that `UserDirectory` enforces.
 - **Jackson** serialises shared references as repeated copies by default; `@JsonIdentityInfo` writes the object once and refers to it by ID afterwards, preserving the snapshot's shape.
 - **PlantUML** supports object diagrams directly with `object asha` blocks, field values and links; Mermaid does not, so teams fall back to flowcharts.
 
@@ -298,7 +306,7 @@ Draw each node once and draw both `prev` and `next` links as separate labelled a
 **Q: Is an object diagram the same as a sequence diagram's lifelines?**
 Both show instances, but a sequence diagram shows messages exchanged over time and omits slot values and links. An object diagram freezes one moment and shows structure and values. Two object diagrams before and after an operation can complement a sequence diagram.
 
-**Q: Follow-up: if `User` were an immutable record and the group stored its own copy, would the rename bug go away?**
+**Q: Follow-up: if `User` were an immutable value class (all fields final) and the group stored its own copy, would the rename bug go away?**
 The divergence goes away only because renaming becomes impossible in place; you would create a new `User` and have to replace every copy, which is the same problem in a different form. The real fix is to decide whether `User` is an entity, then hold one instance per identity or hold only the handle and look up the current user when needed.
 
 **Q: Follow-up: the `MessageIds` sequence is shared by groups on different threads. Is the snapshot still valid?**

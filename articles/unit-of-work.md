@@ -33,19 +33,19 @@ The repository gives business code a collection-like API; the unit of work decid
 |---|---|---|
 | **Caller registration** | Service calls `uow.registerDirty(account)` | Explicit and simple; easy to forget a call |
 | **Object registration** | The entity notifies the unit of work in its setters | Cannot forget, but couples entities to the unit of work |
-| **Snapshot comparison** | Unit of work compares current state to a copy taken on load | Invisible to business code (JPA does this); costs memory and CPU per loaded entity |
+| **Snapshot comparison** | Unit of work compares current state to a copy taken on load | Invisible to business code (ORMs such as Hibernate do this); costs memory and CPU per loaded entity |
 
 ### Commit ordering
 
-A unit of work does not just replay changes in the order they happened. It can sort them: inserts of parent rows before children that reference them, updates next, deletes of children before parents, so foreign keys are never violated mid-commit. It can also batch statements of the same kind, which is a real performance win. Hibernate, for example, can group many `INSERT`s into JDBC batches when `hibernate.jdbc.batch_size` is set.
+A unit of work does not just replay changes in the order they happened. It can sort them: inserts of parent rows before children that reference them, updates next, deletes of children before parents, so foreign keys are never violated mid-commit. It can also batch statements of the same kind, which is a real performance win: plain JDBC supports this directly with `PreparedStatement.addBatch()` and `executeBatch()`, sending many `INSERT`s in one round trip.
 
-### You already use one
+### Where the boundary and the transaction live
 
-In JPA (Hibernate, EclipseLink), the **persistence context** behind an `EntityManager` is a unit of work with an identity map. Hibernate's `Session` is its native equivalent and, since Hibernate 5.2, extends `EntityManager`. Loading an entity puts it in the context; changing a field marks it dirty through *dirty checking* (comparing the entity to a snapshot taken when it was loaded); and a **flush** issues the `INSERT`, `UPDATE` and `DELETE` statements.
+In plain Java the boundary is simply the method that creates the `UnitOfWork` and calls `commit()`: usually one use-case method in the [business logic layer](#business-logic-layer-bll). Underneath, `commit()` runs one JDBC transaction: `connection.setAutoCommit(false)`, execute the inserts, updates and deletes, then `connection.commit()`, or `connection.rollback()` if anything throws. Because you write the commit yourself, you decide the rollback rule; the safe choice is to roll back on *every* exception, checked or unchecked, so a `SQLException` from the middle of a batch never leaves half the writes in place.
 
-> **Watch out:** Flush and commit are not the same thing. With JPA's default `FlushModeType.AUTO`, the provider flushes before the transaction commits *and* before running a query whose results could be affected by pending changes. A flush sends SQL inside the open transaction; only the commit makes it durable, and a rollback after a flush still undoes everything.
+Object-relational mappers ship this pattern built in. Hibernate's `Session` keeps an identity map of loaded entities, detects changes by comparing them to snapshots taken at load time (*dirty checking*), and issues the SQL when it **flushes**. .NET's Entity Framework `DbContext` with `SaveChanges()` plays the same role.
 
-Spring's `@Transactional` sets the boundary: one business method in the [business logic layer](#business-logic-layer-bll), one transaction, one persistence context. By default Spring rolls back on unchecked exceptions (`RuntimeException` and `Error`) but *commits* on checked exceptions unless you configure `rollbackFor`. Entity Framework's `DbContext` with `SaveChanges()` plays the same role in .NET.
+> **Watch out:** Flush and commit are not the same thing. A flush sends pending SQL inside the open transaction, so later queries in that transaction can see it; only the commit makes it durable, and a rollback after a flush still undoes everything. A hand-written unit of work that writes during `commit()` merges the two steps, which is simpler to reason about.
 
 ### Business transaction versus database transaction
 
@@ -210,28 +210,61 @@ Reading the run:
 
 > **Interview tip:** If asked to "make this transfer safe", say the two separate things out loud: atomicity (Unit of Work plus a transaction, so all or nothing) and concurrency (a lock or version check, so two transfers from the same account cannot both read 1000). The unit of work alone does not stop two users racing on the same row.
 
-### The Spring and JPA equivalent
+### The JDBC-backed commit
 
-Not runnable here, but the same flow with a framework doing the tracking:
+Not runnable here (it needs a database), but this is what `commit()` looks like over a real `DataSource` in Java 8. It assumes `Account` also carries a `version` field for optimistic locking and `LedgerEntry` is a small immutable value class:
 
 ```java
-@Service
-class TransferService {
-    private final AccountRepository accounts;
-    private final LedgerRepository ledger;
+import java.sql.*;
+import java.util.*;
+import javax.sql.DataSource;
 
-    @Transactional                                  // opens transaction and persistence context
-    public void transfer(String fromId, String toId, long amount) {
-        Account from = accounts.findById(fromId).orElseThrow();
-        Account to = accounts.findById(toId).orElseThrow();
-        from.withdraw(amount);                      // dirty checking notices the change
-        to.deposit(amount);
-        ledger.save(new LedgerEntry(fromId, toId, amount));
-    }                                               // flush and commit, or roll back on RuntimeException
+class JdbcUnitOfWork {
+    private final DataSource dataSource;
+    private final Set<Account> dirty = new LinkedHashSet<>();
+    private final List<LedgerEntry> newEntries = new ArrayList<>();
+    private final List<Runnable> afterCommit = new ArrayList<>();
+
+    JdbcUnitOfWork(DataSource dataSource) { this.dataSource = dataSource; }
+
+    void registerDirty(Account a) { dirty.add(a); }
+    void registerNew(LedgerEntry e) { newEntries.add(e); }
+    void onCommit(Runnable action) { afterCommit.add(action); }
+
+    void commit() {
+        try (Connection c = dataSource.getConnection()) {
+            c.setAutoCommit(false);                                   // BEGIN
+            try {
+                try (PreparedStatement ins = c.prepareStatement(
+                        "INSERT INTO ledger (from_id, to_id, amount) VALUES (?, ?, ?)")) {
+                    for (LedgerEntry e : newEntries) {
+                        ins.setString(1, e.fromId); ins.setString(2, e.toId); ins.setLong(3, e.amount);
+                        ins.addBatch();
+                    }
+                    ins.executeBatch();                               // one round trip for all inserts
+                }
+                try (PreparedStatement upd = c.prepareStatement(
+                        "UPDATE accounts SET balance = ?, version = version + 1 WHERE id = ? AND version = ?")) {
+                    for (Account a : dirty) {
+                        upd.setLong(1, a.balance); upd.setString(2, a.id); upd.setLong(3, a.version);
+                        if (upd.executeUpdate() != 1)                 // someone else changed the row
+                            throw new IllegalStateException("concurrent update of " + a.id);
+                    }
+                }
+                c.commit();                                           // all or nothing
+            } catch (Exception e) {                                   // checked or unchecked
+                c.rollback();
+                throw e;
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException("commit failed", e);
+        }
+        afterCommit.forEach(Runnable::run);                           // side effects only after success
+    }
 }
 ```
 
-There are no explicit `update` calls for the accounts: the persistence context compares the entities to their loaded snapshots at flush time. One trap: `@Transactional` works through a Spring proxy, so calling `transfer()` from another method of the same class bypasses the proxy and runs without a transaction.
+Three details carry the weight. The inner `catch (Exception e)` rolls back on checked `SQLException`s as well as runtime exceptions, and Java 7+ precise rethrow lets it rethrow without wrapping. The `version` check in the `UPDATE` turns a concurrent change into a rollback instead of a silent lost update. And the after-commit callbacks run outside the `try`, so an email is never sent for work that was rolled back.
 
 ## Diagram
 
@@ -265,14 +298,14 @@ All writes happen inside `commit()`, which is the single point where the operati
 | You want to batch writes and order them (inserts before dependent updates) | The data store has no multi-record transactions, so commit cannot be atomic anyway |
 | Business code should not be littered with save calls | Long-running workflows across services; use a saga with compensating steps instead |
 
-Trade-offs: in-memory changes are invisible to other transactions until commit, which is usually what you want but surprises people debugging with a SQL client. A unit of work that lives too long holds many objects, causing memory pressure, slow dirty checks and stale data; batch jobs in JPA often call `flush()` and `clear()` every few hundred rows for exactly this reason. Across multiple services or databases, a single local unit of work cannot guarantee atomicity.
+Trade-offs: in-memory changes are invisible to other transactions until commit, which is usually what you want but surprises people debugging with a SQL client. A unit of work that lives too long holds many objects, causing memory pressure, slow dirty checks and stale data; batch jobs using an ORM often flush and clear the session every few hundred rows for exactly this reason. Across multiple services or databases, a single local unit of work cannot guarantee atomicity.
 
 ## Real-world usage
 
-- **JPA `EntityManager` / persistence context:** identity map plus dirty checking, flushed according to `FlushModeType` (`AUTO` or `COMMIT`).
-- **Hibernate `Session`:** the native unit of work; `flush()` writes pending changes, `clear()` detaches everything, and JDBC batching is controlled by `hibernate.jdbc.batch_size`.
-- **Spring `@Transactional`** with `JpaTransactionManager`: binds one persistence context to the transaction; `TransactionSynchronization.afterCommit()` (or `@TransactionalEventListener`) runs code only after a successful commit.
 - **Plain JDBC:** `Connection.setAutoCommit(false)`, then `commit()` or `rollback()`, is the raw transaction a hand-written unit of work sits on.
+- **JDBC batching:** `PreparedStatement.addBatch()` and `executeBatch()` let a unit of work send all statements of one kind in a single round trip at commit time.
+- **`java.sql.Savepoint`:** `connection.setSavepoint()` and `rollback(savepoint)` let a long unit of work undo one step without abandoning the whole transaction.
+- **Hibernate `Session`:** an ORM's built-in unit of work with an identity map and dirty checking; `flush()` writes pending changes and `clear()` detaches everything.
 - **.NET Entity Framework:** `DbContext` tracks entities and `SaveChanges()` writes them in one transaction.
 
 ## In an LLD interview
@@ -287,7 +320,7 @@ Trade-offs: in-memory changes are invisible to other transactions until commit, 
 
 - `save()` calls sprinkled after every field change, with no transaction boundary.
 - Sending notifications or calling a payment gateway in the middle of the transaction.
-- Claiming one `@Transactional` method makes a call to another microservice atomic.
+- Claiming one local database transaction makes a call to another microservice atomic.
 - No answer for what happens when two requests modify the same account at once.
 
 ## Common mistakes
@@ -297,8 +330,8 @@ Trade-offs: in-memory changes are invisible to other transactions until commit, 
 - **Forgetting to register changes.** With caller registration, a missed `registerDirty` silently drops a change. Fix: prefer snapshot comparison or object registration when the team is large.
 - **Calling external systems before commit.** Sending "transfer successful" before the commit leaves the customer with a false message after a rollback. Fix: use after-commit hooks, or an outbox table written in the same transaction.
 - **Assuming it covers multiple databases.** A local transaction cannot atomically commit to two independent databases or services. Fix: use a saga with compensating actions.
-- **Expecting a rollback on checked exceptions in Spring.** By default `@Transactional` commits when a checked exception escapes. Fix: declare `rollbackFor = Exception.class` or throw unchecked exceptions.
-- **Lazy loading after the unit of work closes.** In JPA, touching an unloaded relation after the persistence context is closed throws `LazyInitializationException`. Fix: fetch what you need inside the boundary.
+- **Rolling back only on unchecked exceptions.** A hand-written `commit()` that catches only `RuntimeException` lets a checked `SQLException` escape without a rollback, leaving the connection mid-transaction. Fix: catch `Exception` around the writes and roll back on everything.
+- **Lazy loading after the unit of work closes.** With an ORM, touching an unloaded relation after the session is closed fails (Hibernate throws `LazyInitializationException`). Fix: load what you need inside the boundary.
 
 ## Interview questions
 
@@ -308,8 +341,8 @@ It keeps a business operation that changes several objects consistent by trackin
 **Q: How does it relate to the Repository pattern?**
 Repositories find and add objects; the unit of work tracks which of them are new, dirty or removed and commits them. Repositories often register objects with the current unit of work when they load or add them. Together they let business code work with objects as if they were in memory.
 
-**Q: Where is Unit of Work in JPA or Hibernate?**
-The persistence context managed by the `EntityManager` (or Hibernate `Session`) is the unit of work. It keeps an identity map of loaded entities, detects changes through dirty checking, and flushes SQL before commit and, in `AUTO` mode, before affected queries. `@Transactional` in Spring defines its boundary.
+**Q: How would you implement a Unit of Work over plain JDBC?**
+Keep new, dirty and removed collections plus an identity map, and let business code only register changes. In `commit()`, take one `Connection`, call `setAutoCommit(false)`, run inserts, updates and deletes in a safe order (batched where possible), then `commit()`; on any exception call `rollback()` and rethrow. Run after-commit callbacks only once the commit succeeded. ORMs such as Hibernate's `Session` do the same thing, detecting dirty objects by snapshot comparison.
 
 **Q: What is an identity map and why is it needed?**
 It ensures each database row maps to exactly one object within the unit of work. Without it, two lookups could create two objects for the same row, and saving both would make one update overwrite the other. It also acts as a first-level cache, so a second lookup of the same id needs no query.
@@ -323,8 +356,8 @@ Trigger them only after a successful commit, for example through an after-commit
 **Q: Follow-up: two transfers from the same account run at the same moment, each in its own unit of work. What can go wrong?**
 Both can read a balance of 1000, both subtract, and the second commit overwrites the first, a lost update. The unit of work gives atomicity, not isolation from other units. Add optimistic locking (a version column checked in the `UPDATE`) or a pessimistic row lock so one of them fails or waits.
 
-**Q: Follow-up: a `@Transactional` method throws an `IOException` after changing two entities. Are the changes rolled back?**
-Not by default. Spring rolls back on unchecked exceptions and errors, but commits when a checked exception like `IOException` escapes. Configure `rollbackFor = IOException.class` or wrap it in a runtime exception.
+**Q: Follow-up: your `commit()` calls `rollback()` only in a `catch (RuntimeException e)` block, and `executeBatch()` throws a checked `SQLException`. What happens?**
+The rollback never runs. The exception escapes with some statements already executed inside an open transaction; if the connection goes back to a pool, the next user of that connection may commit the half-done work or wait on its locks. Catch `Exception` (or use a `committed` flag checked in `finally`) so every failure rolls back.
 
 **Q: Can a Unit of Work make a transfer between two banks atomic?**
 No, not with a local transaction. Two independent systems need a distributed approach such as a saga with compensating actions, or a two-phase commit protocol if both sides support it.
@@ -388,8 +421,8 @@ class UnitOfWork {
     void onCommit(Runnable action) { afterCommit.add(action); }
 
     void commit() {
-        var roomsBefore = new TreeMap<>(db.rooms);
-        var bookingsBefore = new TreeMap<>(db.bookings);
+        Map<String, String> roomsBefore = new TreeMap<>(db.rooms);
+        Map<String, String> bookingsBefore = new TreeMap<>(db.bookings);
         int refundsBefore = db.refunds.size();
         try {
             newRefunds.forEach(db::insertRefund);            // inserts first
@@ -444,7 +477,7 @@ EMAIL guest: booking B-7 cancelled
 | Tracks | New, dirty and removed objects |
 | Boundary | One per business operation or request |
 | Partner patterns | Repository and Identity Map |
-| Real example | JPA persistence context with `@Transactional` |
+| Real examples | JDBC `setAutoCommit(false)` + `commit`/`rollback`; Hibernate `Session` |
 | Flush vs commit | Flush sends SQL; commit makes it durable |
 | Side effects | Only after commit, or via an outbox |
 | Limit | Local transaction only; no isolation from concurrent units by itself |
@@ -454,9 +487,9 @@ EMAIL guest: booking B-7 cancelled
 ```quiz
 [
   {"q": "In the transfer example, the ledger insert fails during commit. What is the correct final state?", "options": ["Sender debited, receiver not credited", "Both balances updated but no ledger row", "Nothing changed: balances and ledger as before the transfer", "Only the ledger row is written"], "answer": 2, "why": "The unit of work rolls back every change in the operation when any write fails."},
-  {"q": "Which JPA component acts as the unit of work?", "options": ["The persistence context behind the EntityManager", "The JDBC driver", "The @Entity annotation", "The database connection pool"], "answer": 0, "why": "The persistence context tracks loaded entities, detects changes and flushes them."},
+  {"q": "In a hand-written JDBC unit of work, which call makes all registered changes durable together?", "options": ["Connection.commit() after setAutoCommit(false)", "executeUpdate() on each statement with auto-commit on", "DriverManager.getConnection()", "Connection.setAutoCommit(true) before each write"], "answer": 0, "why": "With auto-commit off, the statements form one transaction that becomes durable only at commit()."},
   {"q": "Why should the 'transfer successful' SMS not be sent before commit?", "options": ["SMS gateways are slow", "The unit of work cannot hold strings", "SMS must be sent from the controller", "A rollback would leave the customer with a message about a transfer that did not happen"], "answer": 3, "why": "External side effects cannot be rolled back, so they must wait until the commit succeeds."},
-  {"q": "A Spring @Transactional method changes two entities and then throws a checked IOException. With default settings, what happens?", "options": ["The transaction commits", "The transaction rolls back", "Spring retries the method", "The entities are detached but not saved"], "answer": 0, "why": "By default Spring rolls back only on unchecked exceptions and errors; checked exceptions commit unless rollbackFor is set."},
+  {"q": "A hand-written commit() rolls back only in catch (RuntimeException e), and executeBatch() throws a checked SQLException. What happens?", "options": ["The transaction is left open with partial writes and no rollback", "The JVM rolls back automatically", "The JDBC driver retries the batch", "The identity map discards the changes"], "answer": 0, "why": "Nothing calls rollback() for a checked exception, so partial work stays in an open transaction; catch Exception to roll back on every failure."},
   {"q": "What does an identity map inside a unit of work guarantee?", "options": ["Every query hits the database", "Each row is loaded as at most one object per unit of work", "Objects are immutable", "Two transactions never conflict"], "answer": 1, "why": "One object per row prevents two copies of the same record from overwriting each other's changes."}
 ]
 ```

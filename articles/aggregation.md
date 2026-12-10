@@ -101,6 +101,7 @@ Because `Playlist.add` takes a title and calls `new Song(...)`, each playlist ow
 
 ```java
 import java.util.*;
+import java.util.stream.*;
 
 class Song {
     private final String title;
@@ -126,7 +127,7 @@ class Playlist {
     void add(Song s) { songs.add(s); }
     void remove(Song s) { songs.remove(s); }
     void playAll() { songs.forEach(Song::play); }
-    List<String> titles() { return songs.stream().map(Song::title).toList(); }
+    List<String> titles() { return songs.stream().map(Song::title).collect(Collectors.toList()); }
 }
 
 public class Main {
@@ -149,7 +150,7 @@ public class Main {
         gym = null; // playlist deleted
         System.out.println("Drive still has: " + drive.titles());
         System.out.println("Library still has: "
-            + lib.all().stream().map(Song::title).toList());
+            + lib.all().stream().map(Song::title).collect(Collectors.toList()));
     }
 }
 ```
@@ -217,7 +218,7 @@ Trade-offs:
 
 ## Real-world usage
 
-- **JPA cascade settings:** whether a relationship is aggregation or composition shows up in `cascade = CascadeType.REMOVE` and `orphanRemoval = true`; shared entities such as products in a cart should not cascade removal.
+- **`java.util.logging` handlers:** one `FileHandler` can be added to several `Logger`s with `addHandler`; `removeHandler` only detaches it from that logger and does not close it, because the handler's lifecycle is managed elsewhere.
 - **Maven aggregator POMs:** a parent POM's `<modules>` section aggregates modules that remain independent projects; Maven's own documentation calls this "project aggregation".
 - **Kubernetes:** a `Service` selects pods by label without owning them, whereas a `ReplicaSet` owns its pods through `ownerReferences`, so deleting it cascades. The two are aggregation and composition side by side.
 - **Git branches:** a branch refers to commits it does not own; deleting the branch leaves the commits in place (later garbage collection only removes ones nothing else reaches).
@@ -285,8 +286,13 @@ Model a sports league. A `League` registers `Player`s and `Team`s. A player can 
 
 ```java
 import java.util.*;
+import java.util.stream.*;
 
-record Player(String name) {}
+final class Player {                    // an entity: compared by identity
+    private final String name;
+    Player(String name) { this.name = name; }
+    String name() { return name; }
+}
 
 class Team {
     final String name; final int squadLimit;
@@ -295,7 +301,7 @@ class Team {
     boolean isFull() { return squad.size() >= squadLimit; }
     void add(Player p) { squad.add(p); }
     void remove(Player p) { squad.remove(p); }
-    List<Player> squad() { return List.copyOf(squad); }
+    List<Player> squad() { return Collections.unmodifiableList(new ArrayList<>(squad)); }
 }
 
 class League {
@@ -324,7 +330,7 @@ class League {
         teams.remove(t);
     }
     List<String> freeAgents() {
-        return teamOf.entrySet().stream().filter(e -> e.getValue() == null).map(e -> e.getKey().name()).toList();
+        return teamOf.entrySet().stream().filter(e -> e.getValue() == null).map(e -> e.getKey().name()).collect(Collectors.toList());
     }
 }
 
@@ -332,7 +338,7 @@ public class Main {
     static void attempt(Runnable r) {
         try { r.run(); } catch (IllegalStateException e) { System.out.println("Rejected: " + e.getMessage()); }
     }
-    static List<String> names(Team t) { return t.squad().stream().map(Player::name).toList(); }
+    static List<String> names(Team t) { return t.squad().stream().map(Player::name).collect(Collectors.toList()); }
     public static void main(String[] args) {
         League league = new League();
         Team tigers = league.createTeam("Tigers", 2), hawks = league.createTeam("Hawks", 2);
@@ -382,7 +388,7 @@ Free agents after Tigers disband: [Ana, Cy]
   {"q": "A Team holds Player objects. Players can transfer to another team. Which relationship fits best?", "options": ["Composition", "Realization", "Aggregation", "Inheritance"], "answer": 2, "why": "Players are parts of a team but exist independently and can move, which is aggregation."},
   {"q": "Which method signature most strongly suggests aggregation?", "options": ["void addSong(Song existing)", "void addSong(String title) that calls new Song", "static Song create()", "private final Song song = new Song()"], "answer": 0, "why": "Receiving an already-created part signals that the whole does not own its creation."},
   {"q": "In UML, where is the hollow diamond drawn for aggregation?", "options": ["On the part's end", "On the whole's end", "In the middle of the line", "On both ends"], "answer": 1, "why": "The diamond always sits at the whole, the class that groups the parts."},
-  {"q": "Clearing a shopping cart deletes products from the catalogue. What went wrong?", "options": ["The cart should use inheritance", "Products should be records", "Nothing; this is correct composition", "An aggregation was treated as composition and deletes cascaded to shared parts"], "answer": 3, "why": "Cart products are shared catalogue items, so removing the cart must only drop references."},
-  {"q": "'A player may be in at most one team at a time.' Where should this rule live?", "options": ["In a League or service that sees every team", "In each Team's add method only", "In the Player record's constructor", "Nowhere; aggregation cannot express it"], "answer": 0, "why": "The rule spans several wholes, so only a class that sees all teams can enforce it."}
+  {"q": "Clearing a shopping cart deletes products from the catalogue. What went wrong?", "options": ["The cart should use inheritance", "Products should be final classes", "Nothing; this is correct composition", "An aggregation was treated as composition and deletes cascaded to shared parts"], "answer": 3, "why": "Cart products are shared catalogue items, so removing the cart must only drop references."},
+  {"q": "'A player may be in at most one team at a time.' Where should this rule live?", "options": ["In a League or service that sees every team", "In each Team's add method only", "In the Player class's constructor", "Nowhere; aggregation cannot express it"], "answer": 0, "why": "The rule spans several wholes, so only a class that sees all teams can enforce it."}
 ]
 ```

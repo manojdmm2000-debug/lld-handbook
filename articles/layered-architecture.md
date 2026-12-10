@@ -34,7 +34,7 @@ Some teams split the business layer into an **application layer** (orchestration
 
 ### What crosses a boundary
 
-Data changes shape as it moves through layers. A typical write goes: HTTP JSON body, to a request DTO in presentation, to plain arguments or a command object for the service, to a domain entity, to a row or ORM entity in persistence. Each conversion feels like boilerplate, but it is what stops a renamed database column from breaking your public API. A pragmatic middle ground in small apps is to let the domain entity travel up to the controller and map it to a response DTO there, while never letting `HttpServletRequest` travel down.
+Data changes shape as it moves through layers. A typical write goes: HTTP JSON body, to a request DTO in presentation, to plain arguments or a command object for the service, to a domain entity, to a row or ORM entity in persistence. Each conversion feels like boilerplate, but it is what stops a renamed database column from breaking your public API. A pragmatic middle ground in small apps is to let the domain entity travel up to the controller and map it to a response DTO there, while never letting a web type such as the JDK's `com.sun.net.httpserver.HttpExchange` travel down.
 
 Errors change shape too. The repository might throw a storage exception, the service converts the meaningful ones into domain exceptions (`SlotTakenException`), and the controller maps those to status codes (409 Conflict). A raw SQL exception reaching the user is a sign the layers are not translating.
 
@@ -49,7 +49,7 @@ Errors change shape too. The repository might throw a storage exception, the ser
 
 The last three are refinements of the same idea: keep the rules at the centre and treat delivery and storage as replaceable details.
 
-> **Interview tip:** In Spring, the layers map to stereotype annotations: `@RestController` for presentation, `@Service` for business, `@Repository` for persistence. Say clearly that the annotations do not enforce anything; packages, package-private visibility and architecture tests do. That one sentence separates people who have maintained a large codebase from people who have only generated one.
+> **Interview tip:** Class names like `AppointmentController`, `AppointmentService` and `AppointmentRepository` label the layers, but say clearly that names enforce nothing. Packages per layer, package-private visibility, separate build modules and architecture tests do. That one sentence separates people who have maintained a large codebase from people who have only generated one.
 
 ## How it works in code
 
@@ -115,6 +115,7 @@ All layers in one file, with a `HashMap` standing in for the database. The comme
 
 ```java
 import java.util.*;
+import java.util.stream.Collectors;
 
 public class Main {
     public static void main(String[] args) {
@@ -177,13 +178,24 @@ class AppointmentService {
         return a;
     }
     List<String> scheduleFor(String doctorId) {
-        return repo.findByDoctor(doctorId).stream().map(a -> a.hour() + ":00 " + a.patientId()).toList();
+        return repo.findByDoctor(doctorId).stream()
+                .map(a -> a.hour() + ":00 " + a.patientId()).collect(Collectors.toList());
     }
 }
 
 class SlotTakenException extends RuntimeException { SlotTakenException(String m) { super(m); } }
 
-record Appointment(String id, String doctorId, String patientId, int hour) {
+final class Appointment {
+    private final String id, doctorId, patientId;
+    private final int hour;
+    Appointment(String id, String doctorId, String patientId, int hour) {
+        this.id = id; this.doctorId = doctorId; this.patientId = patientId; this.hour = hour;
+    }
+    String id() { return id; }
+    String doctorId() { return doctorId; }
+    String patientId() { return patientId; }
+    int hour() { return hour; }
+
     static void checkClinicHours(int hour) {
         if (hour < 9 || hour > 17) throw new IllegalArgumentException("clinic hours are 9 to 17");
     }
@@ -209,7 +221,7 @@ class InMemoryAppointmentRepository implements AppointmentRepository {
     }
     public List<Appointment> findByDoctor(String doctorId) {
         return rows.values().stream().filter(a -> a.doctorId().equals(doctorId))
-                .sorted(Comparator.comparingInt(Appointment::hour)).toList();
+                .sorted(Comparator.comparingInt(Appointment::hour)).collect(Collectors.toList());
     }
 }
 ```
@@ -228,7 +240,7 @@ Walk through the responsibilities:
 - **Presentation** (`AppointmentController`, `KioskController`) handles its own input format and output vocabulary. The web controller deals with the string `"ten"` and status codes; the kiosk speaks in tokens. Neither contains a rule.
 - **Business** (`AppointmentService`) enforces clinic hours and double-booking. The kiosk now rejects 8 PM without anyone remembering to add the check, because it cannot reach storage any other way.
 - **Persistence** (`InMemoryAppointmentRepository`) only stores and finds. Swapping it for a JDBC version changes nothing above it.
-- **Wiring** happens once in `main`, bottom-up. In Spring, the container does this via constructor injection.
+- **Wiring** happens once in `main`, bottom-up, through constructor arguments. This spot is called the composition root; a dependency injection container could automate it, but for a handful of classes four `new` calls are the clearest wiring there is.
 
 > **Watch out:** `findByDoctorAndHour` followed by `save` is a check-then-act sequence. With two concurrent requests for the same slot, both can pass the check. In a real database, back the rule with a unique constraint on (doctor, slot) and translate the constraint violation into `SlotTakenException` in the persistence or business layer.
 
@@ -236,7 +248,7 @@ Walk through the responsibilities:
 
 ```java
 // Presentation type leaking into the business layer
-Appointment book(HttpServletRequest request) { ... }
+Appointment book(HttpExchange exchange) { ... }      // com.sun.net.httpserver type in a service
 
 // Persistence detail leaking upward
 List<Map<String, Object>> scheduleFor(String doctorId)   // raw JDBC rows
@@ -302,10 +314,10 @@ Trade-offs: layers add mapping code (request DTO to command to entity to row) an
 
 ## Real-world usage
 
-- **Spring stereotypes:** `@Controller` / `@RestController`, `@Service` and `@Repository` are all specializations of `@Component` that label the conventional layers; `@Repository` additionally enables persistence exception translation.
+- **JDBC itself:** application code calls the `java.sql` interfaces (`Connection`, `PreparedStatement`), vendor drivers implement them, and the driver speaks the database's wire protocol. Each layer uses only the one below, and swapping databases means swapping the driver jar.
 - **ArchUnit:** its `Architectures.layeredArchitecture()` API lets a JUnit test declare layers by package and assert, for example, that the persistence layer may only be accessed by the service layer.
-- **Java Platform Module System:** `module-info.java` with `exports` and `requires` can make a persistence module's implementation packages invisible to the web module, enforcing boundaries at compile time.
-- **Jakarta EE applications** traditionally split into a web tier (servlets, Jakarta REST resources), a business tier (CDI beans or EJBs) and a persistence tier (JPA entities and `EntityManager`).
+- **Package-private visibility:** putting each layer in its own package and making implementation classes package-private (exposing only the interface and a factory) stops other layers from even naming them; the compiler rejects the import.
+- **Multi-module builds:** splitting `web`, `service` and `persistence` into separate Maven or Gradle modules, where `web` does not declare a dependency on `persistence`, makes an illegal import a compile error.
 - **Network stacks** such as the TCP/IP model are the classic non-business example: each layer uses only the one below and offers a service to the one above.
 
 ## In an LLD interview
@@ -321,7 +333,7 @@ Layering is the frame you draw first; the problem-specific design lives inside t
 **Red flags interviewers notice:**
 
 - Validation of business limits inside the controller or UI.
-- Services that accept `HttpServletRequest` or return HTTP status codes.
+- Services that accept `HttpExchange` (or any web request type) or return HTTP status codes.
 - Repositories that send emails, apply discounts or call services.
 - A "manager", "helper" and "util" layer with no distinct responsibility.
 
@@ -330,7 +342,7 @@ Layering is the frame you draw first; the problem-specific design lives inside t
 - **Business rules in controllers.** The clinic-hours check in the web controller means the kiosk path skips it. Fix: move it to the service, where every entry point must pass.
 - **Upward dependencies.** A repository that calls a service or publishes UI events creates cycles. Fix: return data and let the service decide; use events published by the business layer if others must react.
 - **Skipping the service for writes.** Relaxed layering is acceptable for simple reads, but writes that bypass the service bypass validation. Fix: route every write through a use case method.
-- **Leaking framework types across layers.** `HttpServletRequest` in a service or an `EntityManager` in a controller couples layers to technologies. Fix: map to plain values at the boundary.
+- **Leaking technology types across layers.** An `HttpExchange` in a service or a `java.sql.Connection` in a controller couples layers to technologies. Fix: map to plain values at the boundary.
 - **Persistence layer making decisions.** Defaulting values, checking limits or sending emails in `save()` hides rules. Fix: `save()` stores; the service decides.
 - **Treating layers as a goal.** A "manager" layer and a "helper" layer with no distinct job only add indirection. Fix: every layer needs a responsibility you can state in one sentence.
 
@@ -352,7 +364,7 @@ In plain layering the business layer depends on the persistence layer. In hexago
 Format validation (is the hour a number, is the field present) in presentation. Business validation (is the hour within clinic hours, is the slot free) in the business layer. Database constraints are a final safety net for races, not the primary check.
 
 **Q: How would you enforce layer rules in a real codebase?**
-Use packages per layer with package-private classes where possible, review imports, and add architecture tests with ArchUnit that fail the build when, say, a repository imports a controller. JPMS modules can enforce it at compile time.
+Use packages per layer with package-private classes where possible, review imports, and add architecture tests with ArchUnit that fail the build when, say, a repository imports a controller. Separate build modules per layer turn an illegal import into a compile error.
 
 **Q: Should the domain entity be returned all the way to the controller?**
 It is acceptable in small apps as long as the controller maps it to a response DTO and never exposes it directly as the API contract. Exposing entities directly ties the public JSON shape to the domain and, with ORMs, can trigger lazy-loading errors after the transaction ends.
@@ -361,7 +373,7 @@ It is acceptable in small apps as long as the controller maps it to a response D
 Yes for the rules: it is just another entry point, like the kiosk, so it should call the same use case and get the same clinic-hours and overlap checks. For speed, the service can offer a bulk method that validates all items and saves them through a batch repository call, but the job must not write rows directly.
 
 **Q: Follow-up: every request now needs an audit log entry. Which layer adds it?**
-Not every controller and not inside each repository method. A cross-cutting concern like this is best handled by a decorator around the service or an interceptor (Spring AOP, a servlet filter, or [middleware](#middlewares)) so the rule is applied once and the layers stay focused.
+Not every controller and not inside each repository method. A cross-cutting concern like this is best handled by a decorator around the service, a `java.lang.reflect.Proxy`-based interceptor, or a [middleware](#middlewares) filter chain in front of the controllers, so the rule is applied once and the layers stay focused.
 
 ## Practice
 
@@ -372,7 +384,7 @@ Design the withdrawal flow of an ATM. The keypad sends the amount as text. Rules
 <details>
 <summary>Show solution</summary>
 
-`AtmController` deals only with keypad text and screen messages. `WithdrawalService` owns all three rules and the order they are checked in, so a mobile-banking controller could reuse it unchanged. `AccountRepository` is an interface the business layer owns; the in-memory version just stores immutable `Account` records.
+`AtmController` deals only with keypad text and screen messages. `WithdrawalService` owns all three rules and the order they are checked in, so a mobile-banking controller could reuse it unchanged. `AccountRepository` is an interface the business layer owns; the in-memory version just stores immutable `Account` objects.
 
 ```java
 import java.util.*;
@@ -431,7 +443,16 @@ class WithdrawalService {
 
 class WithdrawalRejected extends RuntimeException { WithdrawalRejected(String m) { super(m); } }
 
-record Account(String id, int balance, int withdrawnToday) {}
+final class Account {
+    private final String id;
+    private final int balance, withdrawnToday;
+    Account(String id, int balance, int withdrawnToday) {
+        this.id = id; this.balance = balance; this.withdrawnToday = withdrawnToday;
+    }
+    String id() { return id; }
+    int balance() { return balance; }
+    int withdrawnToday() { return withdrawnToday; }
+}
 
 // ---------- Persistence: store and load only ----------
 interface AccountRepository {
@@ -468,7 +489,7 @@ SCREEN: balance 10000
 | Interfaces | Business layer owns repository interfaces |
 | Boundaries | Translate data shapes and exceptions at each layer edge |
 | Strict vs relaxed | Relaxed may skip layers; risky for writes |
-| Enforcement | Packages, ArchUnit tests, JPMS; annotations alone enforce nothing |
+| Enforcement | Packages, package-private classes, build modules, ArchUnit; names alone enforce nothing |
 | Scaling | Combine layers with vertical feature slices |
 
 ## Quiz
@@ -478,7 +499,7 @@ SCREEN: balance 10000
   {"q": "A kiosk allows bookings outside clinic hours while the website does not. What is the most likely design flaw?", "options": ["The database lacks an index", "The clinic-hours rule lives in the web controller instead of the business layer", "The repository is not a singleton", "The kiosk uses a different JSON library"], "answer": 1, "why": "Rules placed in one presentation path are skipped by other entry points."},
   {"q": "Which dependency violates layered architecture?", "options": ["Controller calls service", "Service calls repository interface", "Repository implementation calls the controller to refresh a page", "Service throws a domain exception"], "answer": 2, "why": "Lower layers must never depend on higher layers."},
   {"q": "Where should the AppointmentRepository interface live to decouple business code from storage?", "options": ["In the business layer", "In the presentation layer", "Inside the JDBC driver", "In the test folder only"], "answer": 0, "why": "When the business layer owns the interface, persistence depends on it rather than the reverse."},
-  {"q": "A team marks classes with @Service and @Repository and assumes layer rules are now enforced. What is true?", "options": ["Spring refuses to inject a controller into a repository", "The compiler rejects upward imports", "The annotations only label components; enforcement needs packages, reviews or tests like ArchUnit", "Layering is enforced only in production profiles"], "answer": 2, "why": "Stereotype annotations drive component scanning and exception translation, not dependency rules."},
+  {"q": "A team names classes FooController, FooService and FooRepository and assumes layer rules are now enforced. What is true?", "options": ["The JVM refuses to let a repository call a controller", "The compiler rejects upward imports", "Names only label components; enforcement needs packages, visibility, build modules or tests like ArchUnit", "Layering is enforced only in production builds"], "answer": 2, "why": "A naming convention documents intent but nothing stops a repository from importing a controller unless visibility, modules or tests forbid it."},
   {"q": "A nightly import job needs to load 10,000 appointments. What is the best design?", "options": ["Write rows directly with JDBC to skip the slow service", "Call the business layer (possibly a bulk method) so the same rules apply", "Copy the clinic-hours check into the job", "Disable validation during the import window"], "answer": 1, "why": "A batch job is just another entry point and must go through the layer that owns the rules."}
 ]
 ```

@@ -31,7 +31,7 @@ Martin Fowler named the *Anemic Domain Model* in a 2003 article and called it an
 - Serialisation libraries and older ORMs historically wanted no-arg constructors and setters.
 - "Services hold logic, entities hold data" is an easy rule to follow in a layered architecture, and it *feels* like separation of concerns.
 
-None of these force an anemic model. JPA works with field access and needs only a no-argument constructor, which may be `protected`; Jackson can use constructors and records.
+None of these force an anemic model. JPA works with field access and needs only a no-argument constructor, which may be `protected`; Jackson can bind JSON through constructors instead of setters.
 
 > **Key insight:** The difference is not where code physically sits but who makes the *decision*. If a service reads an entity's fields, decides what should happen and writes the result back with setters, the model is anemic no matter how many methods the entity has. If the service only says "this happened" and the entity decides, the model is rich.
 
@@ -181,7 +181,7 @@ public class Main {
         System.out.println(desk.noShow("RES-2", 130));
 
         repo.get("RES-3").checkIn(101);
-        for (Runnable bad : List.<Runnable>of(
+        for (Runnable bad : Arrays.<Runnable>asList(
                 () -> repo.get("RES-3").cancel(102),
                 () -> desk.noShow("RES-1", 130))) {
             try { bad.run(); } catch (IllegalStateException e) { System.out.println("Rejected: " + e.getMessage()); }
@@ -248,9 +248,9 @@ Trade-off: rich models need more design thought, and some frameworks need config
 ## Real-world usage
 
 - **Martin Fowler's "AnemicDomainModel" article (2003)** is the standard reference for the term and its criticism; it is commonly cited alongside Evans' *Domain-Driven Design*.
-- **JPA / Hibernate** support field-based access (placing `@Id` on a field), so entities can drop public setters entirely and expose only business methods; the required no-argument constructor may be `protected`.
-- **Spring Data's `AbstractAggregateRoot`** lets a rich entity record domain events inside its own methods (for example inside `cancel()`), which are published when the repository saves it.
-- **Jackson** can deserialise into constructors annotated with `@JsonCreator` or into records, so DTOs don't force setters onto domain classes either.
+- **JPA / Hibernate** support field-based access (mapping the identifier on a field rather than a getter), so entities can drop public setters entirely and expose only business methods; the required no-argument constructor may be `protected`.
+- **`Collections.unmodifiableList`** lets a rich entity hand out read-only views of its internal collections, so callers can inspect them but must go through business methods such as `cancel()` to change anything.
+- **Jackson** can deserialise into constructors annotated with `@JsonCreator`, so DTOs don't force setters onto domain classes either.
 - **Transaction Script** (from Fowler's *Patterns of Enterprise Application Architecture*) is the named, legitimate alternative for simple domains, which is the honest version of an anemic design.
 
 ## In an LLD interview
@@ -296,8 +296,8 @@ Yes, for simple CRUD applications or reporting, where there are few rules. Build
 **Q: How would you refactor an anemic model to a rich one?**
 Pick one rule, move it into a method on the entity with an intention-revealing name, change callers to use it, then remove the setters it made unnecessary. Repeat, adding tests at the entity level as you go. See [Refactoring to SOLID](#refactoring-to-solid) for the same incremental mindset.
 
-**Q: Do JPA or Spring force an anemic model?**
-No. JPA can use field access, so setters aren't needed, and entities can have business methods. Spring services can be thin coordinators. Anemic models are a habit, not a framework requirement.
+**Q: Do ORMs or DI containers force an anemic model?**
+No. JPA providers such as Hibernate can use field access, so setters aren't needed, and entities can have business methods. Services, whether wired by hand or by a container, can be thin coordinators. Anemic models are a habit, not a framework requirement.
 
 **Q: How do rich models make testing easier?**
 Business rules live in plain objects with no dependencies, so a test is just construction plus a method call plus an assertion. In anemic designs the same rule lives in a service that needs repositories and other collaborators mocked before you can exercise it.

@@ -40,7 +40,7 @@ Read a well-designed function top to bottom and every line should be the same ki
 
 ### Parameters, flags and absence
 
-- **Argument count.** Zero to two parameters are easy to call correctly; three is fine if they are of different types; beyond that, a parameter object (a record) names the values and gives validation a home.
+- **Argument count.** Zero to two parameters are easy to call correctly; three is fine if they are of different types; beyond that, a parameter object (a small immutable class) names the values and gives validation a home.
 - **Flags.** A boolean parameter means the function does two things. Replace it with two methods, or with an enum when there are more than two modes (`RenderMode.SUMMARY`, `RenderMode.FULL`), which also reads clearly at the call site.
 - **Absence.** Returning `null` puts nothing in the signature to warn callers. Return `Optional<T>` for a single maybe-value, an empty collection for "no results", or throw a specific exception when absence is an error. `Optional` is meant as a return type; using it for fields and parameters is generally discouraged.
 
@@ -59,7 +59,7 @@ import java.util.*;
 
 public class Main {
     public static void main(String[] args) {
-        List<String> rows = List.of("SKU-1,rice 5kg,4,20", "SKU-2,sugar 1kg,30,25",
+        List<String> rows = Arrays.asList("SKU-1,rice 5kg,4,20", "SKU-2,sugar 1kg,30,25",
                                     "bad row", "SKU-3,salt 1kg,0,10", "SKU-4,tea 250g,12,16");
         new Inventory().process(rows, false);
         System.out.println("---");
@@ -112,17 +112,20 @@ Problems in `process`:
 
 ```java
 import java.util.*;
+import java.util.stream.Collectors;
 
 public class Main {
     public static void main(String[] args) {
-        List<String> rows = List.of("SKU-1,rice 5kg,4,20", "SKU-2,sugar 1kg,30,25", "bad row",
+        List<String> rows = Arrays.asList("SKU-1,rice 5kg,4,20", "SKU-2,sugar 1kg,30,25", "bad row",
                 "SKU-3,salt 1kg,0,10", "SKU-4,tea 250g,12,16", "SKU-5,milk 1L,many,8");
         StockFileParser parser = new StockFileParser();
         RestockPlanner planner = new RestockPlanner();
 
         List<StockItem> items = new ArrayList<>();
         for (String row : rows) {
-            parser.parse(row).ifPresentOrElse(items::add, () -> System.out.println("skip: " + row));
+            Optional<StockItem> item = parser.parse(row);
+            if (item.isPresent()) items.add(item.get());
+            else System.out.println("skip: " + row);
         }
         planner.planAll(items).forEach(System.out::println);
         System.out.println("---");
@@ -130,13 +133,31 @@ public class Main {
     }
 }
 
-record StockItem(String sku, String name, int onHand, int reorderLevel) {
+final class StockItem {
+    private final String sku, name;
+    private final int onHand, reorderLevel;
+    StockItem(String sku, String name, int onHand, int reorderLevel) {
+        this.sku = sku; this.name = name; this.onHand = onHand; this.reorderLevel = reorderLevel;
+    }
+    String getSku() { return sku; }
+    String getName() { return name; }
+    int getOnHand() { return onHand; }
+    int getReorderLevel() { return reorderLevel; }
+
     boolean needsRestock() { return onHand < reorderLevel; }
     boolean isCritical()   { return onHand == 0 || onHand < reorderLevel / 4; }
 }
 
-record PurchaseOrder(String sku, String name, int quantity, boolean urgent) {
-    public String toString() {
+final class PurchaseOrder {
+    private final String sku, name;
+    private final int quantity;
+    private final boolean urgent;
+    PurchaseOrder(String sku, String name, int quantity, boolean urgent) {
+        this.sku = sku; this.name = name; this.quantity = quantity; this.urgent = urgent;
+    }
+    boolean isUrgent() { return urgent; }
+
+    @Override public String toString() {
         return "ORDER " + sku + " " + name + " x" + quantity + (urgent ? " URGENT" : "");
     }
 }
@@ -162,19 +183,19 @@ class RestockPlanner {
 
     // Two clearly named functions instead of one function with a boolean flag.
     List<PurchaseOrder> planAll(List<StockItem> items) {
-        return items.stream().filter(StockItem::needsRestock).map(this::orderFor).toList();
+        return items.stream().filter(StockItem::needsRestock).map(this::orderFor).collect(Collectors.toList());
     }
     List<PurchaseOrder> planCriticalOnly(List<StockItem> items) {
-        return planAll(items).stream().filter(PurchaseOrder::urgent).toList();
+        return planAll(items).stream().filter(PurchaseOrder::isUrgent).collect(Collectors.toList());
     }
 
     private PurchaseOrder orderFor(StockItem item) {
-        return new PurchaseOrder(item.sku(), item.name(), reorderQuantity(item), item.isCritical());
+        return new PurchaseOrder(item.getSku(), item.getName(), reorderQuantity(item), item.isCritical());
     }
 
     // Pure: same input, same output, no side effects. Trivial to test.
     static int reorderQuantity(StockItem item) {
-        return item.reorderLevel() * TARGET_MULTIPLE_OF_REORDER_LEVEL - item.onHand();
+        return item.getReorderLevel() * TARGET_MULTIPLE_OF_REORDER_LEVEL - item.getOnHand();
     }
 }
 ```
@@ -214,7 +235,7 @@ PurchaseOrder order(String sku, String name, int onHand, int reorderLevel, int l
 PurchaseOrder orderFor(StockItem item, SupplierTerms terms);
 ```
 
-Java records make parameter objects nearly free to write, and a compact constructor in the record (`if (onHand < 0) throw ...`) gives validation one home instead of repeating it at every call.
+In Java 8 a parameter object is a small final class with private final fields, and its constructor (`if (onHand < 0) throw ...`) gives validation one home instead of repeating it at every call. An IDE generates the constructor and getters in seconds, so the boilerplate is not an excuse. (Later Java versions add records, which shorten this further.)
 
 ## Diagram
 
@@ -270,7 +291,7 @@ Trade-off: splitting too far produces "ravioli code", dozens of two-line methods
 
 - **Boolean flag parameters.** `render(order, true)` gives no clue at the call site. Fix: two methods or an enum argument like `RenderMode.SUMMARY`.
 - **Hidden side effects.** A method named `checkStock()` that also reserves items surprises every caller. Fix: name commands as commands (`reserveStock`) and keep queries side-effect free.
-- **Long parameter lists of the same type.** `order(int, int, int, int)` invites swapped arguments that compile fine. Fix: use a record.
+- **Long parameter lists of the same type.** `order(int, int, int, int)` invites swapped arguments that compile fine. Fix: use a parameter object.
 - **Returning `null` to signal "nothing".** Callers forget to check and crash later. Fix: return `Optional`, an empty list, or throw a specific exception.
 - **Deep nesting.** Four nested `if`s hide the main path. Fix: guard clauses that return early.
 - **Output parameters.** `void plan(items, List<Order> out)` makes the data flow invisible. Fix: return the list.
@@ -288,7 +309,7 @@ They make one function do two different things and leave the call site unreadabl
 A rule from Bertrand Meyer: a method should either change state and return nothing meaningful (a command) or return a value without side effects (a query). It makes reads safe to call any number of times, including from logs and debuggers.
 
 **Q: How many parameters is too many?**
-There is no hard limit, but beyond three readers struggle, especially when several share a type. Group related values into a parameter object or record, which also gives them a name and a place for validation.
+There is no hard limit, but beyond three readers struggle, especially when several share a type. Group related values into a parameter object (an immutable value class), which also gives them a name and a place for validation.
 
 **Q: Why prefer pure functions for business calculations?**
 Pure functions depend only on their inputs and change nothing, so they are deterministic, easy to test, safe to call from multiple threads and easy to reuse. Side effects can then be pushed to the edges of the program.
@@ -321,8 +342,12 @@ import java.util.*;
 
 public class Main {
     public static void main(String[] args) {
-        CashCassette cassette = new CashCassette(Map.of(500, 2, 200, 3, 100, 1));
-        System.out.println("preview 1300: " + cassette.planNotes(1300).orElseThrow());
+        Map<Integer, Integer> initial = new HashMap<>();
+        initial.put(500, 2);
+        initial.put(200, 3);
+        initial.put(100, 1);
+        CashCassette cassette = new CashCassette(initial);
+        System.out.println("preview 1300: " + cassette.planNotes(1300).get());
         System.out.println("after preview: " + cassette.notesLeft());
 
         System.out.println("dispensed: " + cassette.dispense(1300));
@@ -343,7 +368,7 @@ class CashCassette {
     Optional<Map<Integer, Integer>> planNotes(int amount) {
         Map<Integer, Integer> plan = new LinkedHashMap<>();
         int remaining = amount;
-        for (var entry : notesByDenomination.entrySet()) {
+        for (Map.Entry<Integer, Integer> entry : notesByDenomination.entrySet()) {
             int count = Math.min(remaining / entry.getKey(), entry.getValue());
             if (count > 0) plan.put(entry.getKey(), count);
             remaining -= count * entry.getKey();
@@ -379,7 +404,7 @@ refused: cannot make 900 from {500=0, 200=2, 100=0}
 | Point | Remember |
 |---|---|
 | Size | One thing, one level of abstraction |
-| Parameters | 0 to 3; group the rest into a record |
+| Parameters | 0 to 3; group the rest into a parameter object |
 | Flags | Replace with two methods or an enum |
 | CQS | Commands change, queries return; combine only for atomicity |
 | Results | Return values, not output parameters or prints |

@@ -55,7 +55,7 @@ Most real systems start as transaction scripts and move rules onto entities as c
 
 - **Inputs** are plain values or command objects, never HTTP request objects or form widgets.
 - **Outputs** are domain results (a `Quote`) or domain exceptions (`CheckoutException`), never HTML, status codes or JSON.
-- **Data access** goes through objects such as `ProductDao` that return domain records. The BLL does not build SQL.
+- **Data access** goes through objects such as `ProductDao` that return domain objects. The BLL does not build SQL.
 - **Constants with business meaning** (`GST_PERCENT`, coupon thresholds) are named and live here, or in data the BLL reads, not as magic numbers in the UI.
 - **Transactions** are usually started at the BLL's use-case methods, because a business operation is the unit that must fully succeed or fully fail.
 
@@ -71,21 +71,21 @@ import java.util.*;
 public class Main {
     public static void main(String[] args) {
         // Data access layer (in memory)
-        ProductDao products = new ProductDao(List.of(
+        ProductDao products = new ProductDao(Arrays.asList(
                 new Product("kbd", "Keyboard", 2500, 5),
                 new Product("mouse", "Mouse", 800, 0),
                 new Product("cable", "USB-C cable", 300, 20)));
-        CouponDao coupons = new CouponDao(List.of(new Coupon("SAVE10", 10, 0), new Coupon("BIG20", 20, 4000)));
+        CouponDao coupons = new CouponDao(Arrays.asList(new Coupon("SAVE10", 10, 0), new Coupon("BIG20", 20, 4000)));
 
         // Business logic layer
         CheckoutService checkout = new CheckoutService(products, coupons);
 
         // Presentation layer: call the BLL and display what comes back
-        show(checkout, List.of(new Line("kbd", 1), new Line("cable", 2)), "SAVE10");
-        show(checkout, List.of(new Line("kbd", 2)), "BIG20");
-        show(checkout, List.of(new Line("cable", 1)), "BIG20");
-        show(checkout, List.of(new Line("mouse", 1)), null);
-        show(checkout, List.of(new Line("cable", 1)), "FREE100");
+        show(checkout, Arrays.asList(new Line("kbd", 1), new Line("cable", 2)), "SAVE10");
+        show(checkout, Arrays.asList(new Line("kbd", 2)), "BIG20");
+        show(checkout, Arrays.asList(new Line("cable", 1)), "BIG20");
+        show(checkout, Arrays.asList(new Line("mouse", 1)), null);
+        show(checkout, Arrays.asList(new Line("cable", 1)), "FREE100");
     }
     static void show(CheckoutService checkout, List<Line> cart, String coupon) {
         try { System.out.println(checkout.quote(cart, coupon)); }
@@ -93,10 +93,33 @@ public class Main {
     }
 }
 
-record Product(String sku, String name, int price, int stock) {}
-record Coupon(String code, int percentOff, int minSubtotal) {}
-record Line(String sku, int qty) {}
-record Quote(int subtotal, int discount, int gst, int total) {
+// Immutable value objects (plain final classes in Java 8).
+final class Product {
+    private final String sku, name; private final int price, stock;
+    Product(String sku, String name, int price, int stock) { this.sku = sku; this.name = name; this.price = price; this.stock = stock; }
+    String sku() { return sku; }
+    String name() { return name; }
+    int price() { return price; }
+    int stock() { return stock; }
+}
+final class Coupon {
+    private final String code; private final int percentOff, minSubtotal;
+    Coupon(String code, int percentOff, int minSubtotal) { this.code = code; this.percentOff = percentOff; this.minSubtotal = minSubtotal; }
+    String code() { return code; }
+    int percentOff() { return percentOff; }
+    int minSubtotal() { return minSubtotal; }
+}
+final class Line {
+    private final String sku; private final int qty;
+    Line(String sku, int qty) { this.sku = sku; this.qty = qty; }
+    String sku() { return sku; }
+    int qty() { return qty; }
+}
+final class Quote {
+    private final int subtotal, discount, gst, total;
+    Quote(int subtotal, int discount, int gst, int total) {
+        this.subtotal = subtotal; this.discount = discount; this.gst = gst; this.total = total;
+    }
     public String toString() {
         return "subtotal=" + subtotal + " discount=" + discount + " gst=" + gst + " total=" + total;
     }
@@ -215,14 +238,14 @@ The presentation code only calls `quote()` and displays the result or the domain
 | Several channels (web, mobile, batch, partner API) share the same rules | There is one channel and almost no rules, only forms over tables |
 | Rules change often and need fast unit tests | A prototype or hackathon where speed beats structure |
 | Rules are audited (finance, healthcare, insurance) | Reporting queries where the "logic" is just aggregation best done in SQL |
-| Several teams work on UI and storage separately | The framework already provides strong domain layering you can follow |
+| Several teams work on UI and storage separately | An existing codebase already has strong domain layering you can follow |
 
 Trade-offs: an explicit BLL adds classes, mapping and wiring, and a request may cross three objects to do something trivial. Pushing every rule into application code can also be wrong for correctness and performance: a uniqueness rule must also be a database unique constraint, because two concurrent requests can both pass an in-code check, and filtering millions of rows belongs in a query, not a Java loop. Use the BLL as the primary home for rules and the database as a safety net for invariants that must survive concurrency.
 
 ## Real-world usage
 
-- **Spring**: classes annotated `@Service` typically form the BLL, with `@Transactional` on use-case methods so each business operation commits or rolls back as a unit.
-- **Jakarta EE**: `@Stateless` session beans (Jakarta Enterprise Beans) were the classic home of business logic, with container-managed transactions by default.
+- **Plain-Java service classes over JDBC**: a service method that takes one `Connection`, calls `setAutoCommit(false)`, runs its rules and DAO calls, then `commit()`s or `rollback()`s makes each business operation succeed or fail as a unit, with no framework involved.
+- **`java.time`**: `LocalDate`, `Period` and `ChronoUnit.DAYS.between(...)` are the JDK tools for date rules such as refund windows, stay lengths and due dates, keeping that arithmetic inside the BLL instead of in SQL.
 - **Drools** (part of the KIE / Apache KIE project) is a rule engine used when business rules are numerous and change often enough to be externalized from Java code.
 - **Camunda** and other BPMN engines model long-running business workflows (approvals, claims) as diagrams executed by an engine, with Java delegates holding the step logic.
 - **`java.math.BigDecimal`** with `RoundingMode.HALF_UP` or `HALF_EVEN` is the standard JDK tool for money calculations in a BLL.
@@ -249,7 +272,7 @@ Almost every LLD problem is judged on whether the rules end up in the right clas
 - **Rules in the UI.** Front-end validation is for user experience. Fix: enforce the same rule in the BLL, which is the single source of truth.
 - **Rules in stored procedures or SQL.** Computing tax in `SELECT` hides business logic where it is harder to test and version. Fix: query raw data and calculate in the BLL, unless the volume truly requires SQL.
 - **Anemic everything.** Entities with only getters and setters, plus one giant service that knows every rule, eventually becomes a [God object](#avoiding-god-objects). Fix: move rules that belong to a concept onto that concept.
-- **Leaking presentation types.** A BLL method that returns `ResponseEntity` or takes `HttpSession` is tied to one channel. Fix: return domain results and throw domain exceptions.
+- **Leaking presentation types.** A BLL method that returns an HTTP status code or takes an `HttpExchange` is tied to one channel. Fix: return domain results and throw domain exceptions.
 - **Magic numbers.** `* 18 / 100` without a name, or `"BIG20"` hard-coded in an `if`, makes rules hard to find and easy to duplicate. Fix: named constants or configuration data.
 - **Using `double` for money.** Rounding errors accumulate. Fix: integer minor units or `BigDecimal` with an explicit rounding mode.
 

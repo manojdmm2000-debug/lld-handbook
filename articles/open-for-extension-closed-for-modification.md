@@ -40,10 +40,10 @@ The selection still has to happen somewhere. The goal is not to eliminate every 
 
 ### Edge cases worth knowing
 
-- **Closed sets are fine as `switch`.** If the variants are fixed by the domain (a `sealed` interface of `Approved`, `Declined`, `Pending`), an exhaustive pattern-matching `switch` is clearer than a registry, and the compiler forces every switch to be updated when a case is added. OCP aims at open-ended families.
-- **Registries are shared state.** Register at startup, then freeze the map (for example with `Map.copyOf`) so concurrent lookups need no locking and nothing re-registers mid-flight.
+- **Closed sets are fine as `switch`.** If the variants are fixed by the domain (an `enum` of `APPROVED`, `DECLINED`, `PENDING`), a `switch` over the enum, or an abstract method on each constant, is clearer than a registry. Java 8 does not check a `switch` for exhaustiveness, so add a `default` that throws, or prefer the abstract-method form, where the compiler does force every constant to implement it. OCP aims at open-ended families.
+- **Registries are shared state.** Register at startup, then freeze the map (for example with `Collections.unmodifiableMap(new HashMap<>(map))`) so concurrent lookups need no locking and nothing re-registers mid-flight.
 - **Discovery order is not a contract.** Do not depend on the order in which `ServiceLoader` or classpath scanning finds providers; if precedence matters, give each provider an explicit priority.
-- **Providers have rules.** A `ServiceLoader` provider needs a public no-argument constructor, or, in a named module, a public static `provider()` method.
+- **Providers have rules.** On Java 8 a `ServiceLoader` provider must be a public class with a public no-argument constructor. (The Java 9+ module system also allows a public static `provider()` method.)
 
 ## How it works in code
 
@@ -51,20 +51,24 @@ The selection still has to happen somewhere. The goal is not to eliminate every 
 
 ```java
 import java.util.Map;
+import java.util.TreeMap;
 
 class GradeReportExporter {
     // Adding PDF or XML means editing, recompiling and retesting this class.
     String export(String format, Map<String, Integer> grades) {
         StringBuilder sb = new StringBuilder();
         switch (format) {
-            case "csv" -> grades.forEach((s, g) -> sb.append(s).append(',').append(g).append('\n'));
-            case "json" -> {
+            case "csv":
+                grades.forEach((s, g) -> sb.append(s).append(',').append(g).append('\n'));
+                break;
+            case "json":
                 sb.append('{');
                 grades.forEach((s, g) -> sb.append('"').append(s).append("\":").append(g).append(','));
                 sb.setLength(sb.length() - 1);
                 sb.append("}\n");
-            }
-            default -> throw new IllegalArgumentException("unsupported format: " + format);
+                break;
+            default:
+                throw new IllegalArgumentException("unsupported format: " + format);
         }
         return sb.toString();
     }
@@ -72,7 +76,9 @@ class GradeReportExporter {
 
 public class Main {
     public static void main(String[] args) {
-        Map<String, Integer> grades = new java.util.TreeMap<>(Map.of("Anya", 91, "Ben", 78));
+        Map<String, Integer> grades = new TreeMap<>();
+        grades.put("Anya", 91);
+        grades.put("Ben", 78);
         GradeReportExporter exporter = new GradeReportExporter();
         System.out.print(exporter.export("csv", grades));
         System.out.print(exporter.export("json", grades));
@@ -101,7 +107,16 @@ import java.util.*;
 import java.util.function.Consumer;
 import java.util.stream.Collectors;
 
-record Report(String className, SortedMap<String, Integer> grades) {}
+final class Report {
+    private final String className;
+    private final SortedMap<String, Integer> grades;
+    Report(String className, SortedMap<String, Integer> grades) {
+        this.className = className;
+        this.grades = Collections.unmodifiableSortedMap(new TreeMap<>(grades));
+    }
+    String className() { return className; }
+    SortedMap<String, Integer> grades() { return grades; }
+}
 
 // 1. Extension point: a narrow interface
 interface Exporter {
@@ -161,7 +176,10 @@ public class Main {
         });
         registry.onBeforeExport(r -> System.out.println("[audit] exporting " + r.className()));
 
-        Report report = new Report("7B", new TreeMap<>(Map.of("Anya", 91, "Ben", 78)));
+        SortedMap<String, Integer> grades = new TreeMap<>();
+        grades.put("Anya", 91);
+        grades.put("Ben", 78);
+        Report report = new Report("7B", grades);
 
         // 4. Config-driven: which formats to produce is data, not code
         Properties config = new Properties();
@@ -216,7 +234,7 @@ public final class XmlExporter implements Exporter {
 // containing one line:
 //   com.school.plugins.XmlExporter
 //
-// Module style, in the plugin's module-info.java:
+// Module style (Java 9+ module system only; not needed on Java 8), in the plugin's module-info.java:
 //   provides com.school.export.Exporter with com.school.plugins.XmlExporter;
 // and in the core's module-info.java:
 //   uses com.school.export.Exporter;
@@ -252,7 +270,7 @@ Configuration chooses formats, the registry looks them up, hooks observe each ex
 | New variants arrive regularly (formats, providers, rules) | There are two variants and no sign of a third |
 | Variants are owned or shipped by other teams | The whole thing is one small class you own and can edit safely |
 | The core is critical and expensive to retest | The added registry and interface would outweigh the logic |
-| Operations needs to toggle behaviour without a deploy | The set of variants is closed by the domain; use a `sealed` type and `switch` |
+| Operations needs to toggle behaviour without a deploy | The set of variants is closed by the domain; use an `enum` and `switch` |
 
 Trade-off: registries and plugins move "what can happen" out of the code you read into what was registered at runtime. A reader can no longer open one file and see every format. Make discovery observable (log registered extensions at startup, as the practice solution does) and test the assembled application, not just the parts.
 
@@ -261,8 +279,8 @@ Trade-off: registries and plugins move "what can happen" out of the code you rea
 - **JDBC drivers:** since JDBC 4.0 (Java 6), `java.sql.DriverManager` finds drivers through `ServiceLoader` and the `META-INF/services/java.sql.Driver` file in the driver JAR, which is why `Class.forName("...Driver")` is no longer needed.
 - **JDK service-provider interfaces:** `java.nio.file.spi.FileSystemProvider` (the ZIP file system plugs in this way) and `java.nio.charset.spi.CharsetProvider` let new file systems and charsets be added without changing `java.nio`.
 - **SLF4J 2.x** locates its logging backend (Logback, Log4j adapter, and so on) through `ServiceLoader` and the `SLF4JServiceProvider` interface; swapping the backend is a dependency change, not a code change.
-- **Spring:** injecting `List<Exporter>` or `Map<String, Exporter>` gives you a registry of every bean of that type for free (the map is keyed by bean name). Spring Boot auto-configuration discovers configuration classes listed in `META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports` (Boot 2.7 and later).
-- **Servlet `Filter` and Spring `HandlerInterceptor`:** hooks around every request that add auth, logging, or metrics without editing controllers.
+- **`javax.script.ScriptEngineManager`:** since Java 6 it discovers scripting engines through `ServiceLoader` (`META-INF/services/javax.script.ScriptEngineFactory`) and keeps them in a registry keyed by name, extension, and MIME type; `getEngineByName("...")` is a lookup, not a `switch`.
+- **`ThreadPoolExecutor` hooks and policies:** `beforeExecute` and `afterExecute` are protected hook methods a subclass overrides to add timing or logging around every task, and the saturation behaviour is a pluggable `RejectedExecutionHandler`. The pool's scheduling code is never edited.
 
 ## In an LLD interview
 
@@ -287,7 +305,7 @@ The phrase "without changing existing code" is almost a direct request for these
 - **Unknown keys returning `null`** so the failure appears far away. Fix: fail fast with a message listing the known keys.
 - **Configuration that can name anything**, including class names loaded by reflection from untrusted input. Fix: restrict config to keys the registry already knows.
 - **Hooks without a failure policy**, so a faulty audit hook blocks every export. Fix: decide per hook whether it may abort the operation.
-- **A mutable registry used after startup**, so a late registration races with lookups on another thread. Fix: build it once, then freeze it with `Map.copyOf`.
+- **A mutable registry used after startup**, so a late registration races with lookups on another thread. Fix: build it once, then freeze it with `Collections.unmodifiableMap(new HashMap<>(map))` and publish it through a `final` field.
 - **Assuming OCP means never editing a file.** Fix: aim it at *new variants*; bug fixes and redesigns still modify code.
 
 ## Interview questions
@@ -296,7 +314,7 @@ The phrase "without changing existing code" is almost a direct request for these
 Define an `Exporter` interface, implement each format as its own class, and keep them in a registry keyed by format name. A new format is a new class plus one registration line in the composition root, or no line at all if it is discovered with `ServiceLoader`. The registry and existing exporters stay unchanged.
 
 **Q: What is `ServiceLoader` and when would you use it?**
-It is the JDK's mechanism for discovering implementations of an interface at runtime, declared in `META-INF/services` files or with `provides ... with` in `module-info.java`. Use it when extensions ship separately, as plugins or third-party JARs, and the core must not reference them at compile time. JDBC drivers are the classic example.
+It is the JDK's mechanism for discovering implementations of an interface at runtime, declared in `META-INF/services` files (and, on Java 9+ modules, with `provides ... with` in `module-info.java`). Use it when extensions ship separately, as plugins or third-party JARs, and the core must not reference them at compile time. JDBC drivers are the classic example.
 
 **Q: Does a registry violate OCP because you still have to register things?**
 No. Registration is composition, done once at startup or by discovery, and it does not change the behaviour of existing variants. The core lookup code is closed; only the wiring grows.
@@ -310,8 +328,8 @@ Hooks give defined points where other code can observe or augment the flow, such
 **Q: What are the risks of plugin architectures?**
 Behaviour depends on what is on the classpath at runtime, so environments can differ silently. Version mismatches between the core interface and plugins cause runtime errors. Logging discovered plugins, versioning the interface, and testing the assembled application reduce the risk.
 
-**Q: Follow-up: is a `switch` over a sealed interface an OCP violation?**
-Not when the set of cases is closed by the domain. With a `sealed` interface and an exhaustive pattern-matching `switch`, adding a case makes every incomplete `switch` a compile error, so nothing is forgotten silently. OCP is aimed at open-ended families where new variants keep arriving; for those, a registry or polymorphism is better.
+**Q: Follow-up: is a `switch` over a fixed enum an OCP violation?**
+Not when the set of cases is closed by the domain. With an `enum` whose constants each implement an abstract method, adding a constant is a compile error until it implements that method, so nothing is forgotten silently; a plain `switch` should end in a `default` that throws. (Newer Java versions add `sealed` interfaces with exhaustive `switch` for the same goal.) OCP is aimed at open-ended families where new variants keep arriving; for those, a registry or polymorphism is better.
 
 **Q: Follow-up: two plugin JARs both provide an exporter for "pdf". What should happen?**
 The registry must not silently keep whichever was found first, because discovery order is not guaranteed. Either fail at startup with a clear duplicate-key error, as `ExporterRegistry.register` does, or make precedence explicit with a priority on the provider. Logging which provider won makes the choice visible in every environment.
@@ -330,7 +348,13 @@ Design the payment part of a vending machine. It must accept coins and UPI today
 ```java
 import java.util.*;
 
-record Payment(String method, int amount) {}
+final class Payment {
+    private final String method;
+    private final int amount;
+    Payment(String method, int amount) { this.method = method; this.amount = amount; }
+    String method() { return method; }
+    int amount() { return amount; }
+}
 
 // Extension point
 interface PaymentMethod {
@@ -377,7 +401,7 @@ final class PaymentRegistry {
             if (m.putIfAbsent(p.key(), new LoggedPayment(p)) != null)
                 throw new IllegalStateException("duplicate payment method " + p.key());
         }
-        this.byKey = Map.copyOf(m);
+        this.byKey = Collections.unmodifiableMap(new TreeMap<>(m));
         System.out.println("enabled methods: " + new TreeSet<>(byKey.keySet()));
     }
 
@@ -402,7 +426,7 @@ public class Main {
             public String key() { return "card"; }
             public boolean pay(int amount) { return amount >= 20; }   // card minimum
         };
-        List<PaymentMethod> installed = List.of(new CoinPayment(30), new UpiPayment(), card);
+        List<PaymentMethod> installed = Arrays.asList(new CoinPayment(30), new UpiPayment(), card);
 
         PaymentRegistry vending = new PaymentRegistry(installed, enabled);
         vending.pay(new Payment("coins", 25));
@@ -411,7 +435,7 @@ public class Main {
         vending.pay(new Payment("upi", 40));
 
         System.out.println("night mode config:");
-        PaymentRegistry night = new PaymentRegistry(installed, Set.of("upi"));
+        PaymentRegistry night = new PaymentRegistry(installed, Collections.singleton("upi"));
         night.pay(new Payment("coins", 10));
     }
 }
@@ -441,7 +465,7 @@ enabled methods: [upi]
 | Real example | JDBC 4.0+ drivers auto-registered via `ServiceLoader` |
 | Registry hygiene | Reject duplicates, fail fast on unknown keys, freeze after startup |
 | Selection | Lookup that selects, never a `switch` that computes |
-| Closed sets | `sealed` + exhaustive `switch` is fine |
+| Closed sets | `enum` + `switch` (with a throwing `default`) is fine |
 
 ## Quiz
 
@@ -451,6 +475,6 @@ enabled methods: [upi]
   {"q": "What should a registry do when asked for an unknown key?", "options": ["Return null", "Return the first registered implementation", "Silently do nothing", "Fail fast with a clear error, ideally listing the known keys"], "answer": 3, "why": "Failing fast keeps the error close to its cause and easy to diagnose."},
   {"q": "In the 'after' example, how was Markdown support added?", "options": ["By registering a new Exporter implementation without editing existing classes", "By adding a case to a switch statement", "By subclassing JsonExporter", "By editing ExporterRegistry"], "answer": 0, "why": "A new implementation was registered; the registry and existing exporters were unchanged."},
   {"q": "In the vending-machine solution, how is logging added to every payment method?", "options": ["Each payment class prints its own log line", "The registry wraps each method in a LoggedPayment decorator", "A subclass of CoinPayment adds logging", "Configuration turns logging on inside UpiPayment"], "answer": 1, "why": "A decorator adds behaviour around any implementation without editing it."},
-  {"q": "Your payment results are a sealed interface with exactly three records. A teammate says the exhaustive switch over them violates OCP. Best reply?", "options": ["Agree and replace it with a ServiceLoader plugin", "Agree and add a default branch that throws", "Disagree: the set is closed by the domain, and the compiler flags every switch if a case is added", "Disagree: OCP only applies to abstract classes"], "answer": 2, "why": "OCP targets open-ended families; a closed, compiler-checked set is better served by an exhaustive switch."}
+  {"q": "Your payment results are an enum with exactly three constants. A teammate says the switch over them violates OCP. Best reply?", "options": ["Agree and replace it with a ServiceLoader plugin", "Agree and delete the enum", "Disagree: the set is closed by the domain, so a switch with a throwing default (or an abstract method per constant) is the clearer design", "Disagree: OCP only applies to abstract classes"], "answer": 2, "why": "OCP targets open-ended families; a closed set fixed by the domain is better served by a switch or per-constant methods."}
 ]
 ```

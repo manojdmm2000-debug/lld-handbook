@@ -147,7 +147,14 @@ class Notifier {
     void send(String user, String msg) { System.out.println("  sms to " + user + ": " + msg); }
 }
 
-record BookingResult(boolean ok, String detail) {}
+final class BookingResult {
+    private final boolean ok;
+    private final String detail;
+    BookingResult(boolean ok, String detail) { this.ok = ok; this.detail = detail; }
+    boolean ok() { return ok; }
+    String detail() { return detail; }
+    @Override public String toString() { return "BookingResult[ok=" + ok + ", detail=" + detail + "]"; }
+}
 
 // Facade: one simple entry point for the common use case.
 class TicketBookingFacade {
@@ -188,11 +195,11 @@ public class Main {
         TicketBookingFacade booking = new TicketBookingFacade(inventory, new PricingEngine(),
             new PaymentGateway(), new TicketIssuer(), new Notifier());
 
-        System.out.println(booking.book("neha", "Dune-7PM", List.of("A4")));
-        System.out.println(booking.book("arjun", "Dune-7PM", List.of("A4", "A5")));
-        System.out.println(booking.book("kabir", "Dune-7PM", List.of("A5", "A6", "A7")));
+        System.out.println(booking.book("neha", "Dune-7PM", Collections.singletonList("A4")));
+        System.out.println(booking.book("arjun", "Dune-7PM", Arrays.asList("A4", "A5")));
+        System.out.println(booking.book("kabir", "Dune-7PM", Arrays.asList("A5", "A6", "A7")));
         // A5 was released by the failed booking above, so it is free again.
-        System.out.println(booking.book("zoya", "Dune-7PM", List.of("A5", "B1")));
+        System.out.println(booking.book("zoya", "Dune-7PM", Arrays.asList("A5", "B1")));
     }
 }
 ```
@@ -266,9 +273,9 @@ Trade-offs: a facade is one more class to maintain, and it can grow into a [god 
 ## Real-world usage
 
 - **SLF4J** is literally the "Simple Logging Facade for Java": application code calls one small logging API regardless of the backend.
-- **Spring's `JdbcTemplate`** wraps the multi-step JDBC sequence (get connection, create statement, execute, iterate results, translate exceptions, close resources) behind methods like `query` and `update`.
-- **Spring's `RestTemplate` and `RestClient`** wrap request creation, message conversion, error handling and the underlying HTTP library behind calls like `getForObject` or `retrieve()`.
-- **`java.net.http.HttpClient`** (Java 11+) offers a small `send(request, handler)` API over connection management, HTTP/1.1 and HTTP/2 negotiation, redirects and body handling.
+- **`java.nio.file.Files`** (Java 7) turns "open a channel, wrap it in a stream, decode bytes with a charset, split lines, close everything" into one call such as `Files.readAllLines(path, StandardCharsets.UTF_8)`.
+- **`java.net.URL.openStream()`** hides protocol-handler lookup, `URLConnection` setup, socket handling and response decoding behind a single method that returns an `InputStream`.
+- **A hand-written `JdbcHelper`** in plain-Java projects is a classic home-grown facade: one `query(sql, rowMapper, params...)` method hides getting a `Connection`, preparing the `PreparedStatement`, iterating the `ResultSet`, translating `SQLException` and closing all three in `try-with-resources`.
 - **Microservices**: an API gateway or backend-for-frontend aggregates several services into the few calls a mobile app needs, a facade at system scale.
 
 ## In an LLD interview
@@ -307,7 +314,7 @@ Not necessarily. The classic intent is to provide a convenient default path whil
 With a facade, clients call the facade and the facade calls subsystem classes; the subsystem does not know the facade exists. With a mediator, the participating objects know the mediator and communicate through it in both directions.
 
 **Q: What is a real-world facade in the Java ecosystem?**
-SLF4J is explicitly a facade over logging backends. Spring's `JdbcTemplate` is a facade over the verbose JDBC workflow of connections, statements, result sets and exception translation.
+SLF4J is explicitly a facade over logging backends. In the JDK itself, `java.nio.file.Files` is a facade over channels, streams and charset decoding: `Files.readAllLines(path, charset)` replaces a dozen lines of stream plumbing and resource closing.
 
 **Q: How do you stop a facade from becoming a god object?**
 Give each facade one area of responsibility and keep domain rules in domain classes. If a facade keeps growing, split it by use case, such as booking, cancellation and reporting.
@@ -340,12 +347,14 @@ import java.util.*;
 
 // ----- Subsystem classes (unchanged, usable on their own) -----
 class CardAuthenticator {
-    private final Map<String, String> pins = Map.of("CARD-1", "1234", "CARD-2", "9999");
+    private final Map<String, String> pins = new HashMap<>();
+    { pins.put("CARD-1", "1234"); pins.put("CARD-2", "9999"); }
     boolean verify(String card, String pin) { return pin.equals(pins.get(card)); }
 }
 
 class AccountLedger {
-    private final Map<String, Integer> balance = new HashMap<>(Map.of("CARD-1", 5000, "CARD-2", 800));
+    private final Map<String, Integer> balance = new HashMap<>();
+    { balance.put("CARD-1", 5000); balance.put("CARD-2", 800); }
     void debit(String card, int amount) {
         if (balance.get(card) < amount) throw new IllegalStateException("insufficient balance");
         balance.merge(card, -amount, Integer::sum);
@@ -430,7 +439,7 @@ CARD-1 balance now: 3000
 | Not a wall | Subsystem stays usable directly |
 | Adds | Ordering and failure handling, not new capabilities |
 | Danger | God-object facade, pass-through facade |
-| Real uses | SLF4J, Spring `JdbcTemplate` |
+| Real uses | SLF4J, `java.nio.file.Files`, a JDBC helper class |
 | vs Adapter | Facade simplifies many; Adapter converts one |
 | Most valuable part | The failure and compensation path |
 

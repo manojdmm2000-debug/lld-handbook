@@ -60,11 +60,23 @@ First, the version written without drawing the flow. The checks are nested in wh
 ```java
 import java.util.*;
 
-record Member(String id, boolean active, int booksOut, int fineDue) {}
+final class Member {
+    private final String id;
+    private final boolean active;
+    private final int booksOut, fineDue;
+    Member(String id, boolean active, int booksOut, int fineDue) {
+        this.id = id; this.active = active; this.booksOut = booksOut; this.fineDue = fineDue;
+    }
+    String id() { return id; }
+    boolean active() { return active; }
+    int booksOut() { return booksOut; }
+    int fineDue() { return fineDue; }
+}
 
 class LibraryDesk {
     private static final int LIMIT = 3;
-    private final Map<String, Integer> copies = new HashMap<>(Map.of("Dune", 1, "Emma", 0));
+    private final Map<String, Integer> copies = new HashMap<>();
+    { copies.put("Dune", 1); copies.put("Emma", 0); }
     private final List<String> holds = new ArrayList<>();
 
     String checkout(Member m, String title) {
@@ -112,11 +124,23 @@ The fixed version follows the agreed diagram exactly. Each decision becomes a gu
 import java.util.*;
 import java.util.concurrent.*;
 
-record Member(String id, boolean active, int booksOut, int fineDue) {}
+final class Member {
+    private final String id;
+    private final boolean active;
+    private final int booksOut, fineDue;
+    Member(String id, boolean active, int booksOut, int fineDue) {
+        this.id = id; this.active = active; this.booksOut = booksOut; this.fineDue = fineDue;
+    }
+    String id() { return id; }
+    boolean active() { return active; }
+    int booksOut() { return booksOut; }
+    int fineDue() { return fineDue; }
+}
 
 class LibraryDesk {
     private static final int LIMIT = 3;
-    private final Map<String, Integer> copies = new HashMap<>(Map.of("Dune", 1, "Emma", 0));
+    private final Map<String, Integer> copies = new HashMap<>();
+    { copies.put("Dune", 1); copies.put("Emma", 0); }
     private final List<String> holds = new ArrayList<>();
 
     String checkout(Member m, String title) throws Exception {
@@ -128,10 +152,13 @@ class LibraryDesk {
             return "HOLD placed for " + title;
         }
         copies.merge(title, -1, Integer::sum);                            // issue copy
-        try (ExecutorService pool = Executors.newFixedThreadPool(2)) {    // fork
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {                                                             // fork
             Future<String> receipt = pool.submit(() -> printReceipt(title));
             Future<String> due = pool.submit(() -> setDueDate(14));
             return "ISSUED: " + receipt.get() + ", " + due.get();        // join
+        } finally {
+            pool.shutdown();
         }
     }
     private String printReceipt(String title) { return "receipt for " + title; }
@@ -161,7 +188,7 @@ REJECT: membership expired
 Holds: [m2:Emma]
 ```
 
-Each test member exercises a different outgoing edge, which is a good habit: one test per edge of each decision gives branch coverage straight from the picture. `ExecutorService` implements `AutoCloseable` since Java 19, so try-with-resources shuts the pool down and waits for submitted tasks. Calling `get()` on both futures is the join. The output is deterministic because the two results are combined in a fixed order after both finish, not printed from inside the threads.
+Each test member exercises a different outgoing edge, which is a good habit: one test per edge of each decision gives branch coverage straight from the picture. Calling `get()` on both futures is the join: each call blocks until its branch has finished. The `finally` block calls `shutdown()` so the pool's threads end once the work is done; in Java 8 an `ExecutorService` is not `AutoCloseable`, so this explicit shutdown is required, otherwise the non-daemon worker threads keep the JVM alive. The output is deterministic because the two results are combined in a fixed order after both finish, not printed from inside the threads.
 
 > **Watch out:** A fork is a promise that the branches are independent. `printReceipt` and `setDueDate` share no mutable state, so running them in parallel is safe. If both branches wrote to the same `Map`, the diagram would need a note about the lock, and the code would need `ConcurrentHashMap` or synchronisation.
 
@@ -203,7 +230,7 @@ Trade-off: activity diagrams are easy to read but slide toward pseudocode. Past 
 
 - **Workflow engines** use the same concepts under other names. BPMN, used by engines such as Camunda and Flowable, has exclusive gateways (decision/merge) and parallel gateways (fork/join), which map one to one onto activity diagram nodes.
 - **AWS Step Functions** state machines have a `Choice` state for branching and a `Parallel` state that runs branches concurrently and waits for all of them, exactly a fork plus join.
-- **Spring Batch** job flows support conditional transitions with a `JobExecutionDecider` and parallel flows with `split(...)` given a `TaskExecutor`.
+- **The JDK's fork/join framework** maps directly onto fork and join bars: a `RecursiveTask` calls `fork()` on subtasks, which a `ForkJoinPool` may run in parallel, and `join()` waits for each result before combining them.
 - **CI pipelines** are activity diagrams in YAML: in GitHub Actions, jobs run in parallel by default and a job with `needs: [build, test]` acts as a join.
 - **Diagram tools:** PlantUML has dedicated activity syntax (`start`, `:action;`, `if (...) then`, `fork` / `fork again` / `end fork`, and `|Lane|` for swimlanes). Mermaid offers only flowcharts, without fork bars or partitions. draw.io, Visual Paradigm and Enterprise Architect support full UML activity notation.
 - **In Java code**, the join bar is usually `CompletableFuture.allOf(...).join()` or `invokeAll` on an `ExecutorService`.
@@ -296,7 +323,16 @@ flowchart TD
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Predicate;
 
-record RefundRequest(String orderId, int amount, int ageHours) {}
+final class RefundRequest {
+    private final String orderId;
+    private final int amount, ageHours;
+    RefundRequest(String orderId, int amount, int ageHours) {
+        this.orderId = orderId; this.amount = amount; this.ageHours = ageHours;
+    }
+    String orderId() { return orderId; }
+    int amount() { return amount; }
+    int ageHours() { return ageHours; }
+}
 
 class RefundWorkflow {
     private final Predicate<RefundRequest> agentReview;

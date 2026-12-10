@@ -46,16 +46,16 @@ Java has more than one flavour of class, and interviewers sometimes probe whethe
 | Static nested class | Declared inside another class with `static`; no link to an outer instance | Helpers tightly tied to one class, such as a `Builder` |
 | Inner class | Non-static nested class; every instance holds a hidden reference to an outer instance | Iterators that read the outer collection's fields |
 | Local and anonymous class | Declared inside a method | One-off callbacks (mostly replaced by lambdas) |
-| `record` | Final, immutable data carrier (standard since Java 16) | Values like `Isbn`, `Money`, DTOs |
+| Immutable value class | A `final` class with `private final` fields set in the constructor and no setters | Values like `Isbn`, `Money`, DTOs |
 | `enum` | A class with a fixed set of instances | Statuses, types, small strategies |
 
 A file may contain at most one `public` top-level class, and its name must match the file name. That is why the runnable examples on this site put helper classes in the same file without the `public` keyword.
 
 > **Watch out:** An inner (non-static) class silently keeps its outer object alive because it holds a reference to it. If the nested class does not need the outer instance, declare it `static`. This is a classic memory-leak question.
 
-### Classes versus records
+### Stateful classes versus immutable value classes
 
-A `record` auto-generates the canonical constructor, accessors, `equals`, `hashCode` and `toString`, and its fields are `private final`. A record is implicitly `final`, cannot extend another class (it already extends `java.lang.Record`), but can implement interfaces and add methods and validation in a compact constructor. Use records for data with no lifecycle (a `Money` amount, an `Isbn`); use a regular class when the object changes state over time or has behaviour to protect. More on this split in [Value Objects vs Entities](#value-objects-vs-entities).
+An immutable value class is still an ordinary class, written with a few rules: declare it `final` so nobody can subclass it and add mutable state, make every field `private final`, validate and assign everything in the constructor, offer getters but no setters, and override `equals`, `hashCode` and `toString` when two instances with the same values should count as equal. Use value classes for data with no lifecycle (a `Money` amount, an `Isbn`); use a regular stateful class when the object changes state over time or has behaviour to protect. (Newer Java versions add `record` as a one-line shorthand for this pattern; in Java 8 you write it by hand, and an IDE can generate the boilerplate.) More on this split in [Value Objects vs Entities](#value-objects-vs-entities).
 
 > **Interview tip:** When you name a class, say its responsibility out loud in one sentence. "ParkingSpot knows its size and whether it is occupied, and decides if a vehicle fits." Interviewers reward the habit because it shows you are designing, not just typing.
 
@@ -111,6 +111,7 @@ The fine is wrong because the "returned" path forgot one map, and any code anywh
 
 ```java
 import java.util.*;
+import java.util.stream.Collectors;
 
 class Book {
     private final String id;
@@ -118,7 +119,7 @@ class Book {
     private Integer dueDay; // null means on the shelf
 
     Book(String id, String title) {
-        if (id == null || id.isBlank()) throw new IllegalArgumentException("id required");
+        if (id == null || id.trim().isEmpty()) throw new IllegalArgumentException("id required");
         this.id = id;
         this.title = title;
     }
@@ -155,7 +156,7 @@ class Library {
     }
 
     List<Book> overdue(int today) {
-        return books.values().stream().filter(b -> b.overdueDays(today) > 0).toList();
+        return books.values().stream().filter(b -> b.overdueDays(today) > 0).collect(Collectors.toList());
     }
 }
 
@@ -220,10 +221,10 @@ The diagram shows `Book` with private state and public behaviour, and `Library` 
 
 | Use a class when | Prefer something else when |
 |---|---|
-| State changes over time and must stay consistent (a seat moving from free to held to booked) | The data never changes after creation: use a `record` |
+| State changes over time and must stay consistent (a seat moving from free to held to booked) | The data never changes after creation: use an immutable value class |
 | Several values must be updated together (balance and transaction list) | It is a pure calculation with no state, such as a tax formula: a static method is fine |
 | A noun in the requirements has its own rules (Book, Seat, Order) | It is only a fixed set of named constants: use an [enum](#enums) |
-| You want to hide how something is stored so you can change it later | You are only shipping data across a boundary: a DTO record is enough |
+| You want to hide how something is stored so you can change it later | You are only shipping data across a boundary: a plain immutable DTO is enough |
 
 Trade-off: every class is a new name a reader must learn and a new file to navigate. Splitting too eagerly produces dozens of tiny classes with one getter each, which is as hard to follow as one giant class. A good rule in interviews is to create a class when a concept has *both* state and at least one rule; otherwise keep it as a field or a value.
 
@@ -232,8 +233,8 @@ Trade-off: every class is a new name a reader must learn and a new file to navig
 - **`java.util.ArrayList`** keeps its backing array (`elementData`) and `size` private; `add` grows the array when needed, so callers can never see a list whose size disagrees with its contents.
 - **`java.lang.String`** is a `final` class whose internal storage has changed over time (a `byte[]` with a coder flag since the compact strings work in Java 9) without breaking any caller, because the representation was never exposed.
 - **`java.time.LocalDate`** is an immutable class whose factory methods (`LocalDate.of`) reject invalid dates such as February 30 by throwing `DateTimeException`.
-- **Spring** builds applications from ordinary classes annotated `@Service`, `@Repository` or `@Component`; the container creates and wires the instances, but the class design is still yours.
-- **JPA / Hibernate** maps `@Entity` classes to tables; Hibernate needs a no-argument constructor (it may be `protected`), which is why entity classes often look slightly different from pure domain classes.
+- **`java.util.concurrent.atomic.AtomicInteger`** wraps a single `volatile int` and exposes only operations such as `incrementAndGet` and `compareAndSet`, so the class, not its callers, guarantees that updates are atomic.
+- **`java.util.Optional`** is a `final` class with a private constructor and static factories (`of`, `ofNullable`, `empty`); `Optional.of(null)` throws at once, so an `Optional` built with `of` always holds a value.
 
 ## In an LLD interview
 
@@ -243,7 +244,7 @@ Classes are the first thing you draw in every problem:
 - **Library management:** `Book` (title, author) versus `BookCopy` (one physical copy with loan state) is a classic split interviewers look for, because one title can have many copies.
 - **Elevator system:** `Elevator` owns current floor, direction and its request queue; a separate `Dispatcher` decides which elevator serves a call. Putting dispatching inside `Elevator` is a common cohesion slip.
 
-**What to say:** "I start from the nouns in the requirements and keep the ones that have both state and rules. Each class gets one responsibility I can state in a sentence, private fields, and methods that are the only way to change those fields. The constructor validates input so no invalid object can exist. Plain data with no behaviour becomes a record, and fixed sets of values become enums."
+**What to say:** "I start from the nouns in the requirements and keep the ones that have both state and rules. Each class gets one responsibility I can state in a sentence, private fields, and methods that are the only way to change those fields. The constructor validates input so no invalid object can exist. Plain data with no behaviour becomes a small immutable value class, and fixed sets of values become enums."
 
 **Red flags interviewers notice:**
 
@@ -273,8 +274,8 @@ Start with the nouns in the requirements and keep those that have their own stat
 **Q: Why should fields usually be private?**
 Private fields let the class guarantee its invariants because only its own methods can change them. They also let you change the internal representation later without breaking callers. Public fields turn every caller into a co-owner of the rules.
 
-**Q: When would you use a Java record instead of a class?**
-When the type is an immutable carrier of values with no lifecycle, such as a coordinate, a money amount or an API response. Records give you value-based `equals` and `hashCode` and a concise declaration. If the object needs to change state or hide its representation, use a regular class.
+**Q: When would you write an immutable value class instead of a stateful class?**
+When the type is a carrier of values with no lifecycle, such as a coordinate, a money amount or an API response. Make it `final` with `private final` fields, validate in the constructor, and override `equals` and `hashCode` so two instances with the same values are equal. If the object needs to change state over time, use a regular class that guards its transitions.
 
 **Q: What makes a class cohesive?**
 Its fields and methods all serve one concept, and most methods use most of the fields. Low cohesion shows up as groups of methods that touch disjoint sets of fields, a sign that two classes are hiding inside one.
@@ -300,12 +301,18 @@ Design a `ParkingSpot` class for a parking lot. A spot has an ID and a size (`SM
 <details>
 <summary>Show solution</summary>
 
-The spot owns both pieces of occupancy state and the fit rule, so no caller can create a spot that is "occupied" without a vehicle, and the fee is computed from data the spot already holds. Vehicle size is a small enum, and the vehicle itself is an immutable record.
+The spot owns both pieces of occupancy state and the fit rule, so no caller can create a spot that is "occupied" without a vehicle, and the fee is computed from data the spot already holds. Vehicle size is a small enum, and the vehicle itself is an immutable value class.
 
 ```java
 enum Size { SMALL, LARGE }
 
-record Vehicle(String plate, Size needs) {}
+final class Vehicle {
+    private final String plate;
+    private final Size needs;
+    Vehicle(String plate, Size needs) { this.plate = plate; this.needs = needs; }
+    String plate() { return plate; }
+    Size needs() { return needs; }
+}
 
 class ParkingSpot {
     private final String id;
@@ -381,7 +388,7 @@ S1 free again? true
 | Invariants | Rules the class keeps true after every public method |
 | Fields | Private by default; expose behaviour, not data |
 | Derived state | Compute it instead of storing a second copy |
-| Records | Final, immutable data carriers with value equality |
+| Value classes | `final`, `private final` fields, no setters, value equality |
 | Nested classes | Make them `static` unless they need the outer instance |
 | Cohesion test | One-sentence description without a chain of "and" |
 | Constructor | Reject invalid input so no invalid object ever exists |
@@ -392,7 +399,7 @@ S1 free again? true
 [
   {"q": "Which is the strongest reason to make a class's fields private?", "options": ["It makes the code run faster", "It lets the class enforce its own invariants", "Java requires it for compilation", "It reduces memory usage"], "answer": 1, "why": "Only the class's own methods can change private state, so it alone controls whether the rules hold."},
   {"q": "A Book stores both a boolean borrowed and a nullable dueDate. What is the main risk?", "options": ["Higher memory use", "Slower lookups", "Books cannot be serialized", "The two fields can disagree"], "answer": 3, "why": "Storing derived state twice lets the copies drift apart; deriving borrowed from dueDate removes the risk."},
-  {"q": "Which type is the best fit for a Java record?", "options": ["An immutable ISBN value", "A shopping cart that items are added to", "A seat that moves from free to held to booked", "A connection pool"], "answer": 0, "why": "Records suit immutable value carriers; the others change state over time."},
+  {"q": "Which type is the best fit for an immutable value class?", "options": ["An immutable ISBN value", "A shopping cart that items are added to", "A seat that moves from free to held to booked", "A connection pool"], "answer": 0, "why": "Immutable value classes suit values that never change; the others change state over time."},
   {"q": "A nested Iterator class never reads the outer list's fields. How should it be declared?", "options": ["As a public top-level class in the same file", "As a static nested class", "As an inner (non-static) class", "As an anonymous class"], "answer": 1, "why": "A static nested class avoids holding a hidden reference to the outer object, which can keep it alive unnecessarily."},
   {"q": "In a parking lot design, where does the rule 'a truck needs a large spot' belong?", "options": ["In a ParkingUtils static helper", "In the Main method", "In ParkingSpot, which knows its own size", "In the Ticket class"], "answer": 2, "why": "The rule depends on the spot's size, so the class that owns that data should decide whether a vehicle fits."}
 ]

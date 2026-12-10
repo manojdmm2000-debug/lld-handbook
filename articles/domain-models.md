@@ -103,12 +103,26 @@ The overlap rule and the pricing rule exist only in people's heads, so a double 
 ```java
 import java.util.*;
 
-record RentalPeriod(int startDay, int endDay) {           // value object
-    RentalPeriod {
+final class RentalPeriod {                                // value object
+    private final int startDay;
+    private final int endDay;
+
+    RentalPeriod(int startDay, int endDay) {
         if (endDay <= startDay) throw new IllegalArgumentException("end must be after start");
+        this.startDay = startDay;
+        this.endDay = endDay;
     }
+    int startDay() { return startDay; }
+    int endDay() { return endDay; }
     int days() { return endDay - startDay; }
     boolean overlaps(RentalPeriod o) { return startDay < o.endDay && o.startDay < endDay; }
+
+    @Override public boolean equals(Object o) {
+        if (!(o instanceof RentalPeriod)) return false;
+        RentalPeriod p = (RentalPeriod) o;
+        return p.startDay == startDay && p.endDay == endDay;
+    }
+    @Override public int hashCode() { return 31 * startDay + endDay; }
 }
 
 final class Rental {                                       // entity inside the Car aggregate
@@ -205,8 +219,10 @@ classDiagram
     }
     class RentalPeriod {
         <<ValueObject>>
-        +int startDay
-        +int endDay
+        -int startDay
+        -int endDay
+        +startDay() int
+        +endDay() int
         +overlaps(o) boolean
         +days() int
     }
@@ -241,11 +257,11 @@ Trade-off: a domain model takes design effort and mapping work between objects a
 
 ## Real-world usage
 
-- **Jakarta Persistence (JPA) / Hibernate** map entities (`@Entity`), value objects (`@Embeddable`) and aggregate-owned collections (`@OneToMany` with cascade and `orphanRemoval`) onto tables, which is how many Java domain models are persisted.
-- **Spring Data repositories** are typically declared per aggregate root (`CrudRepository<Car, String>`), matching the DDD rule that only roots are loaded and saved directly.
-- **Spring Data's `AbstractAggregateRoot`** lets an aggregate register domain events with `registerEvent(...)`; they are published when the aggregate is saved through a repository.
+- **Hand-written JDBC repositories**: one repository per aggregate root (`CarRepository` with `findByPlate` and `save`, built on `PreparedStatement`) loads and saves the root together with the rows it owns, matching the DDD rule that only roots are loaded and saved directly.
+- **ORMs such as Hibernate** map entities, embedded value objects and aggregate-owned collections (with cascading deletes) onto tables, which is how many Java domain models are persisted.
+- **`java.util.EventListener` and `EventObject`**: the JDK's listener convention is the plain-Java way to publish domain events; an aggregate collects events in a list and an application service passes them to registered listeners after saving.
 - **Axon Framework** is a Java framework built around DDD aggregates, commands and events, with annotations such as `@Aggregate` and `@CommandHandler`.
-- **Java records and sealed interfaces** are widely used for value objects and domain events because they make immutability and closed sets of event types cheap to express.
+- **`java.time.LocalDate` and `java.math.BigDecimal`**: immutable JDK value types that domain models use for dates and amounts instead of raw `int` days or `double` money.
 
 ## In an LLD interview
 
@@ -255,7 +271,7 @@ Every LLD problem is secretly a domain modelling exercise:
 - **Library management:** `Member` can be the aggregate enforcing "at most N active loans and no borrowing with unpaid fines", while `BookCopy` owns its availability. A `LendingService` application service coordinates both.
 - **Splitwise:** `Group` (or a `Ledger`) is the aggregate whose invariant is that balances sum to zero; `Expense` and `Money` are inside or referenced by ID, and settlement simplification is a domain service.
 
-**What to say:** "I start from the business rules and write them as invariants. Each invariant gets an aggregate root that owns the data the rule needs and is the only way to change it. Values like Money and DateRange are immutable records; rules that span aggregates or depend on changing policy go into domain services; repositories load and save whole aggregates. Application services just orchestrate, and nothing in the model knows about HTTP or SQL."
+**What to say:** "I start from the business rules and write them as invariants. Each invariant gets an aggregate root that owns the data the rule needs and is the only way to change it. Values like Money and DateRange are immutable final classes; rules that span aggregates or depend on changing policy go into domain services; repositories load and save whole aggregates. Application services just orchestrate, and nothing in the model knows about HTTP or SQL."
 
 **Red flags interviewers notice:**
 
@@ -269,7 +285,7 @@ Every LLD problem is secretly a domain modelling exercise:
 - **Deriving the model from the schema.** Tables-as-classes produce data holders with no behaviour. Fix: start from the rules and verbs.
 - **Huge aggregates.** Putting every rental, customer and invoice under one root causes contention and slow loads. Fix: one aggregate per invariant.
 - **Holding object references across aggregates.** `Rental` holding a full `Customer` drags in another aggregate. Fix: refer by ID.
-- **Leaking infrastructure into the model.** JPA annotations are a pragmatic compromise many teams accept, but SQL strings, HTTP clients or JSON in domain classes are not. Fix: keep those in adapters and repositories.
+- **Leaking infrastructure into the model.** ORM mapping annotations are a pragmatic compromise many teams accept, but SQL strings, HTTP clients or JSON in domain classes are not. Fix: keep those in adapters and repositories.
 - **Turning everything into a domain service.** If every rule is in a service, the entities become anemic. Fix: services only for rules that truly span objects.
 - **Ignoring the business vocabulary.** Calling it `processRecord()` when the business says "reserve" makes code and conversation drift apart. Fix: name classes and methods with the ubiquitous language.
 
@@ -316,7 +332,13 @@ Both rules depend only on the member's own loans and fines, so `Member` is the a
 ```java
 import java.util.*;
 
-record Loan(String copyId, int dueDay) {}
+final class Loan {                                         // value object inside Member
+    private final String copyId;
+    private final int dueDay;
+    Loan(String copyId, int dueDay) { this.copyId = copyId; this.dueDay = dueDay; }
+    String copyId() { return copyId; }
+    int dueDay() { return dueDay; }
+}
 
 class FinePolicy {                                         // domain service
     long fineFor(Loan loan, int returnDay) { return Math.max(0, returnDay - loan.dueDay()) * 10L; }

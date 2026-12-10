@@ -23,10 +23,10 @@ A constructor has the class's name, no return type, and runs once when `new` cre
 | Overloading | Several constructors with different parameter lists |
 | `this(...)` | Calls another constructor of the same class |
 | `super(...)` | Calls a parent constructor; implicit `super()` if omitted |
-| Canonical constructor | The one "real" constructor others delegate to (for records, the one matching the components) |
-| Compact constructor | Records only: validation without repeating the parameter list |
+| Canonical constructor | The one "real" constructor, usually the one with every parameter, that others delegate to |
+| Private constructor | Blocks `new` from outside the class; used with static factories and utility classes |
 
-**Chaining.** Overloaded constructors should delegate to one canonical constructor with `this(...)`, so validation happens in exactly one place. A subclass constructor runs the parent's constructor through `super(...)`, all the way up to `Object`. For most of Java's history `this(...)` or `super(...)` had to be the very first statement. Java 25 finalised *flexible constructor bodies* (JEP 513): statements may now appear before that call, such as argument validation, as long as they do not read `this` (assigning the class's own fields is allowed).
+**Chaining.** Overloaded constructors should delegate to one canonical constructor with `this(...)`, so validation happens in exactly one place. A subclass constructor runs the parent's constructor through `super(...)`, all the way up to `Object`. In Java 8, `this(...)` or `super(...)` must be the very first statement, so you cannot run a check before the parent constructor in the usual way. The standard workaround is to validate inside a static helper called in the argument list, as in `super(requireName(patient))`: the helper runs before the parent constructor and cannot touch `this`. (Much later, Java 25 relaxed the rule with flexible constructor bodies.)
 
 > **Key insight:** If an object can be constructed in an invalid state, every method has to defend against that state forever. A constructor that validates once lets every other method assume validity, which is why "the constructor's job is to establish invariants" is the most important sentence in this topic.
 
@@ -36,7 +36,7 @@ A constructor has the class's name, no return type, and runs once when `new` cre
 
 ### Constructors versus factories and builders
 
-A constructor's name is fixed and it must return a new instance of exactly that class. A static factory method (`Appointment.followUp(...)`, `List.of(...)`) can have a descriptive name, return a cached instance or a subtype, and replace confusing boolean flags. When constructors get long parameter lists or many optional values, switch to the [Builder](#builder) pattern. A good rule: two or three constructors at most, all delegating to one canonical constructor.
+A constructor's name is fixed and it must return a new instance of exactly that class. A static factory method (`Appointment.followUp(...)`, `Integer.valueOf(...)`) can have a descriptive name, return a cached instance or a subtype, and replace confusing boolean flags. When constructors get long parameter lists or many optional values, switch to the [Builder](#builder) pattern. A good rule: two or three constructors at most, all delegating to one canonical constructor.
 
 ### Destructors, and why Java doesn't have them
 
@@ -47,9 +47,9 @@ Java has garbage collection, so memory is freed for you, at a time the JVM choos
 - Implement `AutoCloseable` (or `Closeable`) and put the release logic in `close()`.
 - Use `try (Resource r = ...) { ... }`. The compiler generates a `finally` that calls `close()`, in reverse order of declaration, even if the body throws. If `close()` also throws, that exception is attached to the original as a *suppressed* exception rather than hiding it.
 
-**What about `finalize()`?** `Object.finalize()` was Java's attempt at a destructor. It was deprecated in Java 9 and deprecated for removal by JEP 421 in Java 18, because it may run late or never, runs on an unspecified thread, can resurrect objects, and slows down garbage collection. `java.lang.ref.Cleaner` (Java 9) is the modern safety net for native resources if a caller forgets to close, but it is a backstop, not a replacement for `close()`.
+**What about `finalize()`?** `Object.finalize()` was Java's attempt at a destructor, and even in Java 8 it is a known anti-pattern: it may run late or never, runs on an unspecified thread, can resurrect objects, and slows down garbage collection. (Later Java versions deprecated it and then marked it for removal.) In Java 8 the safety net for native resources, in case a caller forgets to close, is a `java.lang.ref.PhantomReference` registered with a `ReferenceQueue` that a background thread drains; newer versions package that pattern as `java.lang.ref.Cleaner`. Either way it is a backstop, not a replacement for `close()`.
 
-> **Interview tip:** If asked "does Java have destructors?", give the three-part answer: no, because memory is managed by the GC; non-memory resources use `AutoCloseable` with try-with-resources, which is Java's RAII; and `finalize()` is deprecated for removal, with `Cleaner` only as a safety net.
+> **Interview tip:** If asked "does Java have destructors?", give the three-part answer: no, because memory is managed by the GC; non-memory resources use `AutoCloseable` with try-with-resources, which is Java's RAII; and `finalize()` is unreliable and should never be used, with a phantom-reference cleaner only as a safety net.
 
 ## How it works in code
 
@@ -92,7 +92,7 @@ The follow-up constructor forgot the check, so an 11 pm slot was accepted.
 class Visit {
     protected final String patient;
     Visit(String patient) {
-        if (patient == null || patient.isBlank()) throw new IllegalArgumentException("patient required");
+        if (patient == null || patient.trim().isEmpty()) throw new IllegalArgumentException("patient required");
         this.patient = patient;
         System.out.println("  1. Visit constructor");
     }
@@ -149,7 +149,7 @@ WALK_IN Arjun with ANY at 10:00
 Rejected: clinic closed at 23:00
 ```
 
-Every path funnels into the canonical constructor, so the clinic-hours rule cannot be skipped. The printed steps show Java's order: parent constructor, then the child's field initialisers, then the child's constructor body. `followUp` is a static factory method, which gives a meaningful name where a boolean flag parameter used to be. Notice that for the rejected follow-up the parent constructor and field initialisers still ran before the hour check; with Java 25 you could move the check above `super(patient)` to fail even earlier.
+Every path funnels into the canonical constructor, so the clinic-hours rule cannot be skipped. The printed steps show Java's order: parent constructor, then the child's field initialisers, then the child's constructor body. `followUp` is a static factory method, which gives a meaningful name where a boolean flag parameter used to be. Notice that for the rejected follow-up the parent constructor and field initialisers still ran before the hour check. Java 8 requires `super(patient)` to come first, so to fail even earlier you would move the hour check into a static helper called inside that argument list.
 
 ### Cleanup: AutoCloseable and try-with-resources
 
@@ -226,7 +226,7 @@ Try-with-resources in `book` opens `AuditLog` then `SlotLock`, and closes them i
 | Overloaded constructors with `this(...)` | Two or three common ways to build an object | Many optional parameters: use a Builder |
 | Static factory methods | You want names (`followUp`), caching or subtype choice | Frameworks need a public no-arg constructor |
 | try-with-resources | Anything holding files, sockets, locks, connections | Plain objects with no external resources |
-| `Cleaner` | Safety net for native resources if `close` is forgotten | As the primary cleanup mechanism |
+| `PhantomReference` cleaner | Safety net for native resources if `close` is forgotten | As the primary cleanup mechanism |
 | `finalize()` | Never in new code | Always |
 
 Trade-off: constructor validation makes objects safe but can make tests verbose, since every test must build a valid object. That is usually the right cost; test data builders or factory helpers in the test code fix the verbosity without weakening production rules.
@@ -234,10 +234,10 @@ Trade-off: constructor validation makes objects safe but can make tests verbose,
 ## Real-world usage
 
 - **JDBC**: `Connection`, `Statement` and `ResultSet` all implement `AutoCloseable`, so the standard pattern is a single try-with-resources that closes them in reverse order.
-- **`java.util.concurrent.ExecutorService`** implements `AutoCloseable` since Java 19; `close()` shuts down the executor and waits for submitted tasks to finish.
+- **`java.util.concurrent.ExecutorService`** is not `AutoCloseable` in Java 8, so the idiom is `shutdown()` in a `finally` block followed by `awaitTermination(...)`; forgetting it leaves non-daemon worker threads that keep the JVM running.
 - **`java.nio.file.Files.lines(path)`** returns a `Stream` backed by an open file, and its documentation says to use it in try-with-resources so the file is closed.
 - **`java.util.concurrent.locks.Lock`** is *not* `AutoCloseable`, so the idiom is `lock.lock(); try { ... } finally { lock.unlock(); }`.
-- **Jakarta `@PreDestroy`** (and Spring's `DisposableBean`) lets a container-managed bean release resources when the container shuts down, the framework-level counterpart of `close()`.
+- **`Runtime.getRuntime().addShutdownHook(thread)`** lets an application release resources when the JVM shuts down normally, the process-level counterpart of `close()`; like `finalize()`, it is not guaranteed to run if the process is killed hard.
 
 ## In an LLD interview
 
@@ -245,7 +245,7 @@ Construction and cleanup show up in quieter parts of most designs:
 
 - **Hotel booking / BookMyShow:** a `Booking` constructor validates dates, guest count and room or seat IDs so no invalid booking can exist; a static factory such as `Booking.hold(...)` names the creation path.
 - **Parking lot:** a `Ticket` is created with an entry time and spot in its constructor and never changes those fields; `ParkingLot` creates tickets only through one method that also occupies the spot.
-- **Rate limiter / connection pool:** a pooled connection or lease implements `AutoCloseable`, so `try (var lease = pool.acquire())` guarantees it is returned even when the caller fails.
+- **Rate limiter / connection pool:** a pooled connection or lease implements `AutoCloseable`, so `try (Lease lease = pool.acquire())` guarantees it is returned even when the caller fails.
 
 **What to say:** "Every entity validates its invariants in one canonical constructor, and other constructors or named factories delegate to it, so there is no way to build an invalid object. For many optional fields I use a builder. Anything that holds a lock, connection or file implements AutoCloseable and is used with try-with-resources; I never rely on the garbage collector or finalize for cleanup."
 
@@ -269,10 +269,10 @@ Construction and cleanup show up in quieter parts of most designs:
 ## Interview questions
 
 **Q: Does Java have destructors?**
-No. Memory is reclaimed by the garbage collector at an unpredictable time, so Java uses explicit cleanup: implement `AutoCloseable` and use try-with-resources. `finalize()` once played that role but is deprecated for removal.
+No. Memory is reclaimed by the garbage collector at an unpredictable time, so Java uses explicit cleanup: implement `AutoCloseable` and use try-with-resources. `finalize()` was meant to play that role but is unreliable, and later Java versions deprecated it.
 
-**Q: Why was `finalize()` deprecated?**
-There is no guarantee when or whether it runs, it runs on an arbitrary thread, it can resurrect objects, and it adds GC overhead and security risks. JEP 421 in Java 18 deprecated it for removal.
+**Q: Why should you not rely on `finalize()`?**
+There is no guarantee when or whether it runs, it runs on an arbitrary thread, it can resurrect objects, and it adds GC overhead and security risks. Those problems are why later Java versions deprecated it and marked it for removal.
 
 **Q: What is constructor chaining?**
 One constructor calling another with `this(...)` in the same class, or a parent constructor with `super(...)`. It lets all paths share one place for validation and initialisation.
@@ -284,35 +284,42 @@ Static initialisers of parent then child run once when the classes initialise. F
 When the body of a try-with-resources throws and `close()` also throws, the close exception is attached to the primary one via `addSuppressed`. You can read them with `getSuppressed()`, so no error is lost.
 
 **Q: Constructor or static factory method?**
-Factories can have descriptive names, return cached instances or subtypes, and avoid confusing overloads. Constructors are simpler and needed by some frameworks. `List.of`, `Optional.of` and `Integer.valueOf` are standard factories.
+Factories can have descriptive names, return cached instances or subtypes, and avoid confusing overloads. Constructors are simpler and are what subclasses must call. `Optional.of`, `Integer.valueOf` and `EnumSet.of` are standard factories.
 
-**Q: What is a compact constructor?**
-A record-only form that omits the parameter list: `record Stay(int nights) { Stay { if (nights <= 0) throw ...; } }`. It runs before the fields are assigned automatically, so it is the place for validation and normalisation without repeating every parameter.
+**Q: What is a private constructor for?**
+It stops code outside the class from calling `new`. Utility classes such as `java.util.Collections` use one so they can never be instantiated, and classes with static factories use one so every instance goes through a named, validated creation path.
 
-**Q: Follow-up: must `super(...)` still be the first statement in a constructor?**
-Not since Java 25. JEP 513 lets you write statements before `super(...)` or `this(...)`, such as validating or computing arguments, provided they do not read `this`; assigning the class's own fields there is allowed. On older Java versions the call had to come first, and validation was usually done in a static helper passed as an argument.
+**Q: Follow-up: must `super(...)` be the first statement in a constructor?**
+Yes in Java 8: an explicit `this(...)` or `super(...)` call must be the first statement, and the compiler inserts `super()` there if you write none. To validate or compute an argument first, call a static helper inside the argument list, such as `super(requirePositive(nights))`; a static method cannot touch the half-built `this`, which is exactly why it is allowed there. (Java 25 later relaxed this rule.)
 
 **Q: Follow-up: why doesn't `java.util.concurrent.locks.ReentrantLock` work in try-with-resources?**
 `Lock` does not implement `AutoCloseable`, so it cannot be declared as a resource. The idiom is `lock.lock()` followed by `try { ... } finally { lock.unlock(); }`. Some teams wrap it in a tiny `AutoCloseable` adapter to get try-with-resources syntax.
 
 ## Practice
 
-A hotel issues digital key cards. Model a `Stay` record whose compact constructor rejects non-positive nights and blank room numbers, and a static factory `Stay.weekend(room)` for a 2-night stay. Then write a `KeyCard` class implementing `AutoCloseable` that prints when it is activated and deactivated. Show that a key card is deactivated even if the guest's checkout throws an exception.
+A hotel issues digital key cards. Model an immutable `Stay` class whose constructor rejects non-positive nights and blank room numbers, and a static factory `Stay.weekend(room)` for a 2-night stay. Then write a `KeyCard` class implementing `AutoCloseable` that prints when it is activated and deactivated. Show that a key card is deactivated even if the guest's checkout throws an exception.
 
 **Hint:** Activate in the `KeyCard` constructor and deactivate in `close()`; wrap usage in try-with-resources and catch the exception outside it.
 
 <details>
 <summary>Show solution</summary>
 
-The record's compact constructor guarantees no invalid `Stay` exists, and the named factory reads better than `new Stay(room, 2)`. `KeyCard` follows the RAII idea: it acquires access in its constructor and try-with-resources guarantees `close()` releases it.
+The `Stay` constructor guarantees no invalid `Stay` exists, and the named factory reads better than `new Stay(room, 2)`. `KeyCard` follows the RAII idea: it acquires access in its constructor and try-with-resources guarantees `close()` releases it.
 
 ```java
-record Stay(String room, int nights) {
-    Stay {
-        if (room == null || room.isBlank()) throw new IllegalArgumentException("room required");
+final class Stay {
+    private final String room;
+    private final int nights;
+
+    Stay(String room, int nights) {
+        if (room == null || room.trim().isEmpty()) throw new IllegalArgumentException("room required");
         if (nights <= 0) throw new IllegalArgumentException("nights must be positive");
+        this.room = room;
+        this.nights = nights;
     }
     static Stay weekend(String room) { return new Stay(room, 2); }
+    String room() { return room; }
+    int nights() { return nights; }
 }
 
 class KeyCard implements AutoCloseable {
@@ -370,12 +377,12 @@ Rejected: nights must be positive
 |---|---|
 | Constructor job | Establish invariants, nothing else heavy |
 | Chaining | Delegate with `this(...)` or `super(...)` to one canonical constructor |
-| Java 25 | Statements allowed before `super(...)` if they don't read `this` |
+| First statement | `this(...)`/`super(...)` must come first; validate early via a static helper in the argument list |
 | Init order | Defaults, parent constructor, child fields, child body |
 | Destructors | Not in Java; C++ has deterministic ones (RAII) |
 | Cleanup | `AutoCloseable` plus try-with-resources |
 | Close order | Reverse of declaration, errors become suppressed |
-| finalize | Deprecated for removal; `Cleaner` only as backstop |
+| finalize | Never use it; a phantom-reference cleaner only as backstop |
 
 ## Quiz
 
@@ -385,6 +392,6 @@ Rejected: nights must be positive
   {"q": "In try (A a = new A(); B b = new B()) { ... }, in which order are resources closed?", "options": ["a then b", "Random order", "Only the one that threw", "b then a"], "answer": 3, "why": "Resources are closed in reverse order of declaration."},
   {"q": "What is the recommended way to release a file handle in Java?", "options": ["Implement AutoCloseable and use try-with-resources", "Override finalize()", "Call System.gc()", "Set the reference to null"], "answer": 0, "why": "try-with-resources guarantees close() runs deterministically, even on exceptions."},
   {"q": "A parent constructor calls describe(), which the child overrides to print its own final field `name` set in the child constructor. What is printed?", "options": ["The child's name", "null", "A compile error", "The parent's name"], "answer": 1, "why": "The parent constructor runs before the child's fields are assigned, but dynamic dispatch still calls the child's override."},
-  {"q": "Which statement is allowed before super(...) under Java 25's flexible constructor bodies?", "options": ["Calling an instance method of this", "Reading a field of this", "Validating a constructor argument and throwing if invalid", "Passing this to another object"], "answer": 2, "why": "The prologue may not read this, but it can validate arguments, compute values and assign the class's own fields."}
+  {"q": "In Java 8, how can a subclass validate an argument before the parent constructor runs?", "options": ["Put an if statement before super(...)", "Call an instance method of this before super(...)", "Pass the argument through a static helper inside super(...), such as super(requireValid(x))", "It cannot; validation must wait until after super(...)"], "answer": 2, "why": "super(...) must be the first statement, but its arguments are evaluated first, and a static helper there cannot touch the half-built this."}
 ]
 ```

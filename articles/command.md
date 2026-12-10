@@ -42,7 +42,7 @@ Command converts a **method call into an object**. Once a request is an object, 
 - **Smart vs thin commands.** A thin command delegates to a receiver (`light.on()`); a smart command contains the logic itself. Prefer thin commands so receiver logic stays reusable.
 - **Undoable vs fire-and-forget.** Fire-and-forget commands are just `Runnable`s. Undoable ones add `undo()` and capture the state they need when they execute.
 - **Macro (composite) command.** A command made of commands, which is [Composite](#composite) applied to Command. Undo runs the steps in reverse.
-- **Command as data.** For queues and event-sourced systems, a command is a serialisable record (`TransferMoney(from, to, amount, requestId)`) and a separate handler executes it. This is the "command bus" style used in CQRS systems.
+- **Command as data.** For queues and event-sourced systems, a command is a serialisable, immutable data object (`TransferMoney(from, to, amount, requestId)`) and a separate handler executes it. This is the "command bus" style used in CQRS systems.
 - **Transactional batch.** Run a list of commands; if one fails, undo the ones that already succeeded.
 
 ### Confusable patterns
@@ -76,10 +76,10 @@ class Remote {
 
     void press(String button) {
         switch (button) {
-            case "HALL_ON" -> hall.on();
-            case "HALL_OFF" -> hall.off();
-            case "COOL" -> thermo.set(20);
-            default -> System.out.println("Unknown button " + button);
+            case "HALL_ON":  hall.on();      break;
+            case "HALL_OFF": hall.off();     break;
+            case "COOL":     thermo.set(20); break;
+            default: System.out.println("Unknown button " + button);
         }
     }
 }
@@ -106,6 +106,9 @@ The remote holds devices, maps buttons to calls, and has nowhere to remember wha
 
 ```java
 import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.Deque;
 import java.util.List;
 
@@ -129,7 +132,9 @@ interface Command {
     void undo();
 }
 
-record LightOn(Light light) implements Command {
+final class LightOn implements Command {
+    private final Light light;
+    LightOn(Light light) { this.light = light; }
     public void execute() { light.on(); }
     public void undo() { light.off(); }
 }
@@ -143,9 +148,15 @@ class SetTemperature implements Command {
     public void undo() { t.set(previous); }
 }
 
-record Macro(List<Command> steps) implements Command {
+final class Macro implements Command {
+    private final List<Command> steps;
+    Macro(List<Command> steps) { this.steps = new ArrayList<>(steps); }   // defensive copy
     public void execute() { steps.forEach(Command::execute); }
-    public void undo() { steps.reversed().forEach(Command::undo); }
+    public void undo() {
+        List<Command> backwards = new ArrayList<>(steps);
+        Collections.reverse(backwards);                                 // undo in reverse order
+        backwards.forEach(Command::undo);
+    }
 }
 
 // Invoker: runs commands and keeps history; knows no devices
@@ -170,7 +181,7 @@ public class Main {
         remote.press(new LightOn(hall));
         remote.undo();
 
-        Command arriveHome = new Macro(List.of(new LightOn(porch), new SetTemperature(thermo, 22)));
+        Command arriveHome = new Macro(Arrays.<Command>asList(new LightOn(porch), new SetTemperature(thermo, 22)));
         remote.press(arriveHome);
         System.out.println("-- undo macro --");
         remote.undo();
@@ -193,7 +204,7 @@ UNDO: Thermostat -> 24C
 Nothing to undo
 ```
 
-Follow the undo trail. The first undo reverses only the last command (hall light). The macro undo reverses its steps **in reverse order**: thermostat back to 20, then porch off. `SetTemperature` remembers the previous value at execution time, which is what makes undo correct: it restores the temperature that was really there, not a guess. The final undo restores the original 24, and then the history is empty. `List.reversed()` comes from `SequencedCollection`, added in Java 21.
+Follow the undo trail. The first undo reverses only the last command (hall light). The macro undo reverses its steps **in reverse order**: thermostat back to 20, then porch off. `SetTemperature` remembers the previous value at execution time, which is what makes undo correct: it restores the temperature that was really there, not a guess. The final undo restores the original 24, and then the history is empty. `Macro.undo` copies its steps and calls `Collections.reverse` on the copy, so the stored order is never disturbed.
 
 `Remote` never mentions `Light` or `Thermostat`. New devices mean new command classes, not edits to the invoker.
 
@@ -316,7 +327,7 @@ Strategy varies how a context computes something and is usually called synchrono
 `Runnable` and `Callable` passed to an `ExecutorService` are commands executed by a thread pool. Swing's `Action` and the `javax.swing.undo` package are command-style frameworks, the latter for undo and redo.
 
 **Q: Is a lambda a valid command?**
-Yes, for simple actions without undo, a `Runnable` lambda is exactly a command. Once you need undo, a name for logging, or parameters to persist, a small class or record is clearer.
+Yes, for simple actions without undo, a `Runnable` lambda is exactly a command. Once you need undo, a name for logging, or parameters to persist, a small named class is clearer.
 
 **Q: Why should a new command clear the redo stack?**
 Redo entries were computed against a state that no longer exists once a new action changes things. Replaying them could apply edits at the wrong positions or to values that changed. Every mainstream editor discards the redo history when you make a new edit for this reason.
@@ -363,13 +374,19 @@ interface Command {
     String describe();
 }
 
-record Transfer(Account from, Account to, int amount) implements Command {
+final class Transfer implements Command {
+    private final Account from, to;
+    private final int amount;
+    Transfer(Account from, Account to, int amount) { this.from = from; this.to = to; this.amount = amount; }
     public void execute() { from.withdraw(amount); to.deposit(amount); }
     public void undo() { to.withdraw(amount); from.deposit(amount); }
     public String describe() { return "transfer " + amount; }
 }
 
-record Deposit(Account account, int amount) implements Command {
+final class Deposit implements Command {
+    private final Account account;
+    private final int amount;
+    Deposit(Account account, int amount) { this.account = account; this.amount = amount; }
     public void execute() { account.deposit(amount); }
     public void undo() { account.withdraw(amount); }
     public String describe() { return "deposit " + amount; }

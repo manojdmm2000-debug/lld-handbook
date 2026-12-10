@@ -50,7 +50,7 @@ A good low level design has a few recognisable properties:
 
 ### The toolbox
 
-LLD is mostly built from object-oriented tools: [Encapsulation](#encapsulation) to protect rules behind methods, interfaces to isolate variation, and principles such as SOLID to keep classes small and focused. Design patterns like [Strategy](#strategy) are named solutions you reach for once you have spotted a specific kind of change; they are tools, not goals. Functional techniques (immutable records, pure functions, streams) belong in the toolbox too, especially for calculations.
+LLD is mostly built from object-oriented tools: [Encapsulation](#encapsulation) to protect rules behind methods, interfaces to isolate variation, and principles such as SOLID to keep classes small and focused. Design patterns like [Strategy](#strategy) are named solutions you reach for once you have spotted a specific kind of change; they are tools, not goals. Functional techniques (immutable value objects, pure functions, streams) belong in the toolbox too, especially for calculations.
 
 ### Terms interviewers expect you to use precisely
 
@@ -81,7 +81,7 @@ public class Main {
 
     static void placeOrder(String restaurant, Map<String, Integer> items, Map<String, Integer> prices) {
         int total = 0;
-        for (var e : items.entrySet()) total += prices.get(e.getKey()) * e.getValue();
+        for (Map.Entry<String, Integer> e : items.entrySet()) total += prices.get(e.getKey()) * e.getValue();
         if (total < 200) total += 30; // small order fee, buried here
         order.put("restaurant", restaurant);
         order.put("total", total);
@@ -89,8 +89,10 @@ public class Main {
     }
 
     public static void main(String[] args) {
-        Map<String, Integer> prices = Map.of("Paneer Roll", 120, "Lassi", 60);
-        placeOrder("Spice Hub", Map.of("Paneer Roll", 1), prices);
+        Map<String, Integer> prices = new HashMap<>();
+        prices.put("Paneer Roll", 120);
+        prices.put("Lassi", 60);
+        placeOrder("Spice Hub", Collections.singletonMap("Paneer Roll", 1), prices);
         System.out.println("Total: " + order.get("total"));
         order.put("status", "DELIVERED");   // nothing stops skipping states
         order.put("status", "PREPARING");   // or going backwards
@@ -116,15 +118,35 @@ import java.util.*;
 
 enum OrderStatus { PLACED, PREPARING, PICKED_UP, DELIVERED, CANCELLED }
 
-record MenuItem(String name, int price) {}
-record OrderLine(MenuItem item, int qty) { int amount() { return item.price() * qty; } }
-record Rider(String name, int distanceMeters) {}
+final class MenuItem {
+    private final String name;
+    private final int price;
+    MenuItem(String name, int price) { this.name = name; this.price = price; }
+    String name() { return name; }
+    int price() { return price; }
+}
+
+final class OrderLine {
+    private final MenuItem item;
+    private final int qty;
+    OrderLine(MenuItem item, int qty) { this.item = item; this.qty = qty; }
+    int amount() { return item.price() * qty; }
+}
+
+final class Rider {
+    private final String name;
+    private final int distanceMeters;
+    Rider(String name, int distanceMeters) { this.name = name; this.distanceMeters = distanceMeters; }
+    String name() { return name; }
+    int distanceMeters() { return distanceMeters; }
+}
 
 interface RiderAssigner { Rider assign(List<Rider> available); }
 
 class NearestRiderAssigner implements RiderAssigner {
     public Rider assign(List<Rider> available) {
-        return available.stream().min(Comparator.comparingInt(Rider::distanceMeters)).orElseThrow();
+        return available.stream().min(Comparator.comparingInt(Rider::distanceMeters))
+                .orElseThrow(() -> new IllegalStateException("No rider available"));
     }
 }
 
@@ -165,7 +187,7 @@ public class Main {
 
         RiderAssigner assigner = new NearestRiderAssigner();
         order.startPreparing();
-        order.pickUp(assigner.assign(List.of(new Rider("Asha", 900), new Rider("Ravi", 400))));
+        order.pickUp(assigner.assign(Arrays.asList(new Rider("Asha", 900), new Rider("Ravi", 400))));
         order.deliver();
         System.out.println("Status: " + order.status() + ", rider: " + order.rider().name());
 
@@ -243,7 +265,7 @@ The trade-off is upfront time and a few extra types against cheaper changes late
 - **JDBC:** application code talks to `java.sql.Connection`, `PreparedStatement` and `ResultSet` interfaces, while each database vendor ships the implementing driver.
 - **`java.util.concurrent.ExecutorService`:** separates "submit a task" from "how tasks are scheduled on threads", so the pool policy can change without touching callers.
 - **`java.time`:** `LocalDate`, `Instant` and `Duration` are immutable value classes with static factories such as `LocalDate.of(...)`, a deliberate design choice made after the mutable `java.util.Date` caused years of bugs.
-- **Spring's `PlatformTransactionManager`:** one interface with implementations such as `DataSourceTransactionManager` and `JpaTransactionManager`, so service code declares transactions without depending on the persistence technology.
+- **`java.util.logging`:** a `Logger` hands records to pluggable `Handler` subclasses (`ConsoleHandler`, `FileHandler`) that each use a `Formatter`, so where and how log lines are written can change without touching the code that logs.
 
 ## In an LLD interview
 
@@ -313,6 +335,7 @@ Each rule sits with the data it needs: the member knows its loans, the copy know
 
 ```java
 import java.util.*;
+import java.util.stream.Collectors;
 
 class BookCopy {
     private final String id;
@@ -336,7 +359,7 @@ class Member {
     boolean canBorrow() { return loans.size() < MAX_LOANS; }
     void addLoan(BookCopy c) { loans.add(c); }
     void removeLoan(BookCopy c) { loans.remove(c); }
-    List<String> loanIds() { return loans.stream().map(BookCopy::id).toList(); }
+    List<String> loanIds() { return loans.stream().map(BookCopy::id).collect(Collectors.toList()); }
 }
 
 class Library {
@@ -401,7 +424,7 @@ Meera has [B2], Arjun has [B1]
 [
   {"q": "Which question belongs to low level design rather than high level design?", "options": ["How many database replicas do we need?", "Which class decides whether an order can be cancelled?", "Should we use a message queue between services?", "Which cloud region hosts the service?"], "answer": 1, "why": "Assigning a business rule to a class is a class-level decision, which is the heart of LLD."},
   {"q": "Why is a public setStatus(String) method a design smell for an Order?", "options": ["Strings are slow", "Setters cannot be unit tested", "Java does not allow setters on entities", "It lets callers skip or reverse state transitions"], "answer": 3, "why": "The class can no longer enforce its own transition rules if anyone can write any status."},
-  {"q": "In the food delivery example, why is RiderAssigner an interface?", "options": ["Rider selection is a known variation point the business expects to change", "Every class should have an interface", "Interfaces run faster than classes", "Records cannot be passed to classes"], "answer": 0, "why": "An interface earns its place where behaviour is expected to vary, so new policies plug in without editing Order."},
+  {"q": "In the food delivery example, why is RiderAssigner an interface?", "options": ["Rider selection is a known variation point the business expects to change", "Every class should have an interface", "Interfaces run faster than classes", "Final classes cannot implement interfaces"], "answer": 0, "why": "An interface earns its place where behaviour is expected to vary, so new policies plug in without editing Order."},
   {"q": "A candidate's design has OrderService with 40 methods and Order with only getters and setters. What is the main problem?", "options": ["Too few interfaces", "Rules are far from the data they protect, so invariants are easy to break", "Services should never exist", "Getters are deprecated in modern Java"], "answer": 1, "why": "An anemic entity plus a god service lets any caller bypass rules, which is the same weakness as the map-of-strings version."},
   {"q": "Which is the best first step when given 'Design a parking lot' in an LLD round?", "options": ["Draw the Singleton ParkingLot class", "Choose a database for spot data", "Clarify use cases and list the entities they mention", "Write the pricing algorithm"], "answer": 2, "why": "Classes should follow from requirements; clarifying use cases first is what interviewers look for."}
 ]

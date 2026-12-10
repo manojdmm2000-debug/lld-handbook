@@ -5,7 +5,7 @@ minutes: 16
 summary: Capture an object's internal state as an opaque snapshot so it can be restored later, for undo or checkpoints, without breaking encapsulation.
 ---
 
-> **In one line:** Memento lets an object produce a sealed snapshot of its own state that others can store and hand back for restoring, without ever seeing or changing what is inside.
+> **In one line:** Memento lets an object produce an opaque snapshot of its own state that others can store and hand back for restoring, without ever seeing or changing what is inside.
 
 > **Analogy:** A coat check gives you a numbered ticket. You keep the ticket and hand it back later, but you cannot see what is on the hanger or swap the coat; only the cloakroom knows what the ticket means. The analogy breaks in one place: a coat-check ticket points at the coat, while a good memento is a frozen copy, so later changes to the live object never leak into it.
 
@@ -244,7 +244,7 @@ Concrete trade-off: a 50-step undo history of a 200 KB document is about 10 MB o
 
 - **Swing undo support:** `javax.swing.undo.StateEditable` declares `storeState` and `restoreState`, and `javax.swing.undo.StateEdit` uses them to capture an object's state before and after an edit so `UndoManager` can undo it. The object itself decides what goes into the state table.
 - **JDBC savepoints:** `Connection.setSavepoint()` returns an opaque `java.sql.Savepoint`, and `Connection.rollback(savepoint)` restores the transaction to that point. The caller holds a token and never sees the database's internal state.
-- **Spring Batch restartability:** `ItemStream.update(ExecutionContext)` lets a reader or writer save its position (for example, the last line read), and `open(ExecutionContext)` restores it when a failed job restarts.
+- **Java serialization:** a `Serializable` class can define private `writeObject` and `readObject` methods to decide exactly which fields go into its serialized form and how they are restored, so the class controls its snapshot while everyone else handles only opaque bytes.
 - **Apache Flink checkpoints and savepoints:** the runtime snapshots operator state so a job can resume after failure or be restarted from a savepoint after an upgrade.
 - **Editors and games:** undo history in design tools and save points in games store snapshots of document or world state, often as a versioned file.
 

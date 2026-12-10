@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>LLD handbook</title>
-<meta name="claude:search" content="A study handbook for Low Level Design interviews: 143 original articles in 16 sections, from OOP and SOLID to design patterns, concurrency and the interview approach, each with runnable Java code, a diagram, analogies, interview questions with hidden answers, a practice exercise and a five-question quiz. Readers follow sections in order, save topics, revise from cheat sheets and track progress on a grid. It looks like an architect's monograph: white pages, black type, concrete grey and one safety-yellow marker.">
+<meta name="claude:search" content="A study handbook for Low Level Design interviews: 152 original articles in 17 sections, including worked LLD problems like parking lot, ATM and elevator, from OOP and SOLID to design patterns, concurrency and the interview approach, each with runnable Java 8 code (no frameworks), a diagram, analogies, interview questions with hidden answers, a practice exercise and a five-question quiz. Readers follow sections in order, save topics, revise from cheat sheets and track progress on a grid. It looks like an architect's monograph: white pages, black type, concrete grey and one safety-yellow marker.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
 <style>
@@ -225,7 +225,7 @@ article details:not(.q-card)>:not(summary){margin-left:16px;margin-right:16px}
   <button class="menu" id="menu" aria-label="Open sections" aria-expanded="false">Sections</button>
   <a class="brand" href="#"><span class="mark"></span><b>LLD handbook</b></a>
   <nav class="nav" id="nav"><a href="#" data-n="home">Topics</a><a href="#saved" data-n="saved">Saved</a></nav>
-  <div class="search"><input id="q" type="search" placeholder="Search 143 topics" autocomplete="off" aria-label="Search topics"><span class="kbd">/</span><div class="results" id="res" role="listbox"></div></div>
+  <div class="search"><input id="q" type="search" placeholder="Search topics" autocomplete="off" aria-label="Search topics"><span class="kbd">/</span><div class="results" id="res" role="listbox"></div></div>
 </header>
 <div class="wrap">
   <nav class="rail" id="rail" aria-label="Sections"></nav>
@@ -264,7 +264,7 @@ function rail(curSec,curSlug){
 }
 function navOn(n){document.querySelectorAll('#nav a').forEach(a=>a.classList.toggle('on',a.dataset.n===n))}
 function plate(curSec){
-  return `<div class="plate" aria-label="Progress by section">${C.map(s=>`<a class="col ${s.id===curSec?'cur':''}" href="#${s.id}" title="${esc(s.title)}: ${nDone(s.topics)}/${s.topics.length}">${s.topics.map(t=>`<i class="cell ${done[t.slug]?'done':''}"></i>`).join('')}</a>`).join('')}</div>`;
+  return `<div class="plate" style="grid-template-columns:repeat(${C.length},minmax(0,1fr))" aria-label="Progress by section">${C.map(s=>`<a class="col ${s.id===curSec?'cur':''}" href="#${s.id}" title="${esc(s.title)}: ${nDone(s.topics)}/${s.topics.length}">${s.topics.map(t=>`<i class="cell ${done[t.slug]?'done':''}"></i>`).join('')}</a>`).join('')}</div>`;
 }
 function rows(list,showSec){
   if(!list.length)return `<div class="empty">No topics match this filter.</div>`;
@@ -285,7 +285,7 @@ function home(secId){
   const sd=nDone(s.topics),mins=T.reduce((a,t)=>a+(+t.minutes||0),0);
   const nextTodo=T.find(t=>!done[t.slug]);const cont=last&&bySlug[last]?bySlug[last]:nextTodo;
   $('#view').innerHTML=`<section class="hero"><div><h1>Master low level design</h1>
-    <p class="lede">143 topics in 16 sections, from first principles to the interview room. Each article has runnable Java, a diagram, interview questions with hidden answers, a practice problem and a quiz.</p>
+    <p class="lede">${T.length} topics in ${C.length} sections, from first principles to the interview room. Each article has runnable Java 8 code, a diagram, interview questions with hidden answers, a practice problem and a quiz.</p>
     <div class="stats"><div class="stat"><b>${nDone(T)}/${T.length}</b><span>topics done</span></div><div class="stat"><b>${C.filter(x=>x.topics.every(t=>done[t.slug])).length}/${C.length}</b><span>sections done</span></div><div class="stat"><b>${Math.round(mins/60)} h</b><span>total reading</span></div></div>
     <div class="cta">${cont?`<a class="btn pri" href="#${cont.slug}">${last&&bySlug[last]?'Continue':'Start'}: <small>${esc(cont.title)}</small></a>`:''}<a class="btn" href="#revise-${s.id}">Revise ${esc(s.title)}</a></div></div>
     <div>${plate(s.id)}<div class="plate-cap">Each column is a section, each bar a topic. Filled bars are done; the outlined column is the section shown below.</div></div></section>

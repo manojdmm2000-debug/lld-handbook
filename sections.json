@@ -155,7 +155,7 @@
   "topics": [
    {
     "slug": "dry-dont-repeat-yourself",
-    "title": "DRY (Don’t Repeat Yourself)"
+    "title": "DRY (Don\u2019t Repeat Yourself)"
    },
    {
     "slug": "kiss-keep-it-simple-stupid",
@@ -163,7 +163,7 @@
    },
    {
     "slug": "yagni-you-arent-gonna-need-it",
-    "title": "YAGNI (You Aren’t Gonna Need It)"
+    "title": "YAGNI (You Aren\u2019t Gonna Need It)"
    },
    {
     "slug": "separation-of-concerns",
@@ -680,6 +680,49 @@
    {
     "slug": "handling-follow-up-questions",
     "title": "Handling Follow-up Questions"
+   }
+  ]
+ },
+ {
+  "id": "lld-problems",
+  "title": "LLD Problems",
+  "desc": "Worked object-oriented design problems, walked through the way you would in a real interview: requirements, entities, UML, patterns, working Java and follow-ups.",
+  "topics": [
+   {
+    "slug": "object-oriented-design-interview",
+    "title": "Object-Oriented Design Interview"
+   },
+   {
+    "slug": "framework-for-the-ood-interview",
+    "title": "Framework for the OOD Interview"
+   },
+   {
+    "slug": "design-parking-lot",
+    "title": "Design a Parking Lot"
+   },
+   {
+    "slug": "design-vending-machine",
+    "title": "Design a Vending Machine"
+   },
+   {
+    "slug": "design-atm",
+    "title": "Design an ATM"
+   },
+   {
+    "slug": "design-elevator-system",
+    "title": "Design an Elevator System"
+   },
+   {
+    "slug": "design-chess",
+    "title": "Design Chess"
+   },
+   {
+    "slug": "design-snake-and-ladder",
+    "title": "Design Snake and Ladder"
+   },
+   {
+    "slug": "design-splitwise",
+    "title": "Design Splitwise"
    }
   ]
  }

@@ -83,9 +83,9 @@ class BookingService {
         for (String s : seats) {
             int price = s.startsWith("A") ? 300 : 200;
             switch (pricingType) {
-                case "WEEKEND" -> price += 50;
-                case "STUDENT" -> price -= 40;
-                default -> { }                       // typos fall through silently
+                case "WEEKEND": price += 50; break;
+                case "STUDENT": price -= 40; break;
+                default: break;                       // typos fall through silently
             }
             amount += price;
         }
@@ -99,9 +99,9 @@ class BookingService {
 public class Main {
     public static void main(String[] args) {
         BookingService service = new BookingService();
-        System.out.println(service.book("ana", List.of("A1", "A2"), "WEEKEND"));
-        System.out.println(service.book("raj", List.of("B5"), "WEEKNED"));
-        System.out.println(service.book("li", List.of("A2"), "STUDENT"));
+        System.out.println(service.book("ana", Arrays.asList("A1", "A2"), "WEEKEND"));
+        System.out.println(service.book("raj", Arrays.asList("B5"), "WEEKNED"));
+        System.out.println(service.book("li", Arrays.asList("A2"), "STUDENT"));
     }
 }
 ```
@@ -136,7 +136,10 @@ interface PricingStrategy {
 class StandardPricing implements PricingStrategy {
     public int price(String seat) { return seat.startsWith("A") ? 300 : 200; }   // row A is premium
 }
-record WeekendPricing(PricingStrategy base, int surcharge) implements PricingStrategy {
+final class WeekendPricing implements PricingStrategy {       // decorates another strategy
+    private final PricingStrategy base;
+    private final int surcharge;
+    WeekendPricing(PricingStrategy base, int surcharge) { this.base = base; this.surcharge = surcharge; }
     public int price(String seat) { return base.price(seat) + surcharge; }
 }
 
@@ -174,13 +177,13 @@ public class Main {
         show.subscribe((u, seats, amt) -> System.out.println("  email to " + u + ": " + seats + " for " + amt));
         show.subscribe((u, seats, amt) -> System.out.println("  loyalty: +" + amt / 10 + " points for " + u));
 
-        System.out.println("ana holds A1,A2: " + show.hold("ana", List.of("A1", "A2")));
-        System.out.println("raj holds A2,A3: " + show.hold("raj", List.of("A2", "A3")));
-        System.out.println("raj holds B5: " + show.hold("raj", List.of("B5")));
-        show.confirm("ana", List.of("A1", "A2"));
-        show.confirm("raj", List.of("B5"));
+        System.out.println("ana holds A1,A2: " + show.hold("ana", Arrays.asList("A1", "A2")));
+        System.out.println("raj holds A2,A3: " + show.hold("raj", Arrays.asList("A2", "A3")));
+        System.out.println("raj holds B5: " + show.hold("raj", Arrays.asList("B5")));
+        show.confirm("ana", Arrays.asList("A1", "A2"));
+        show.confirm("raj", Arrays.asList("B5"));
         try {
-            show.confirm("li", List.of("A3"));
+            show.confirm("li", Arrays.asList("A3"));
         } catch (IllegalStateException e) {
             System.out.println("rejected: " + e.getMessage());
         }
@@ -255,12 +258,12 @@ Each pattern adds types and indirection in exchange for cheap change in one dire
 
 ## Real-world usage
 
-- **Strategy**: `java.util.Comparator` passed to `List.sort` or `TreeMap`; Spring Security's `PasswordEncoder` with interchangeable implementations such as `BCryptPasswordEncoder`.
-- **Observer**: Spring's `ApplicationEventPublisher` with `@EventListener` methods, and `@TransactionalEventListener` to react only after a transaction commits. In the JDK, `java.beans.PropertyChangeListener`; `java.util.Observer` exists but has been deprecated since Java 9.
-- **Builder**: `HttpRequest.newBuilder()` in `java.net.http` (Java 11+) and `StringBuilder`, both for objects with many optional parts.
+- **Strategy**: `java.util.Comparator` passed to `List.sort` or `TreeMap`; `java.util.concurrent.ThreadPoolExecutor` with an interchangeable `RejectedExecutionHandler` (`AbortPolicy`, `CallerRunsPolicy`, `DiscardPolicy`).
+- **Observer**: in the JDK, `java.beans.PropertyChangeSupport` with `PropertyChangeListener`, and Swing's listener interfaces such as `ActionListener`. `java.util.Observer` and `Observable` also exist in Java 8, but they force you to extend a class and were deprecated in later versions.
+- **Builder**: `StringBuilder`, `java.util.stream.Stream.builder()` and `Locale.Builder` (Java 7), for building a value step by step or with many optional parts.
 - **Decorator**: `java.io` streams, such as `new BufferedInputStream(new FileInputStream(file))`, and `Collections.unmodifiableList` wrapping another list.
-- **Simple factory**: static methods like `List.of`, `EnumSet.of` and `Executors.newFixedThreadPool`, which hide the concrete class they return.
-- **Chain of Responsibility**: the Servlet `FilterChain` and Spring Security's `SecurityFilterChain`, where each filter handles a request or passes it on.
+- **Simple factory**: static methods like `Collections.unmodifiableList`, `EnumSet.of` and `Executors.newFixedThreadPool`, which hide the concrete class they return.
+- **Chain of Responsibility**: `java.util.logging`, where a `Logger` handles a record with its own handlers and then passes it to its parent logger (unless `setUseParentHandlers(false)`), and `ClassLoader` delegation, where each loader asks its parent before trying itself.
 
 ## In an LLD interview
 
@@ -281,7 +284,7 @@ Each pattern adds types and indirection in exchange for cheap change in one dire
 
 - **Pattern-first design.** Listing patterns, then forcing them in. Fix: write the force sentence first; no sentence, no pattern.
 - **Singleton for reachability.** Fix: create one instance in `main` or the DI container and pass it in.
-- **Builder for two or three required fields.** Fix: use a constructor or a record; keep Builder for many optional parameters.
+- **Builder for two or three required fields.** Fix: use a constructor (with final fields); keep Builder for many optional parameters.
 - **Solving concurrency with a pattern.** Fix: atomic check-and-hold with a lock or a database unique constraint.
 - **Full State pattern for a trivial lifecycle.** Fix: an enum plus a transition check until states gain distinct behaviour.
 - **Calling observers inside a critical section.** One slow listener then blocks the core operation. Fix: notify after releasing the lock, or publish to a queue.
@@ -296,7 +299,7 @@ Start from the requirements, not the catalogue. Identify forces such as intercha
 Pricing has several interchangeable variants (standard, weekend, premium rows, promotions) and new ones are added regularly. Strategy makes each scheme its own class chosen per show, so adding one does not touch booking code, and each scheme can be tested alone.
 
 **Q: Why Observer for post-booking actions?**
-Confirmation triggers several independent reactions and the list grows over time. Observer lets `Show` publish one event without knowing who consumes it. In production the same idea usually becomes a message queue or Spring application events, which add retries and isolation.
+Confirmation triggers several independent reactions and the list grows over time. Observer lets `Show` publish one event without knowing who consumes it. In production the same idea usually becomes a message queue or an in-process event bus with its own executor, which add retries and isolation.
 
 **Q: Is Singleton a good choice for a `BookingService`?**
 Usually not. You often want exactly one instance, but a DI container or manual wiring in `main` gives you that without global state, and the service stays easy to replace with a fake in tests. A classic Singleton hides dependencies and shares state between tests.
@@ -308,10 +311,10 @@ None by itself. Double booking is a concurrency problem solved by making check-a
 Intent and who switches. In Strategy the client chooses an algorithm, usually once, and the strategies do not know about each other. In State the context changes its own state object as events occur, and each state decides the transition to the next.
 
 **Q: Follow-up: the interviewer says pricing now depends on both the day and the seat row and a promo code. Does Strategy still work?**
-Yes, but the interface needs a richer input: pass a small context such as a `PriceRequest` record with seat, show time and promo code, rather than adding parameters one by one. Combining rules (weekend surcharge plus promo discount) is then done by wrapping strategies, which is the Decorator pattern working alongside Strategy.
+Yes, but the interface needs a richer input: pass a small context such as an immutable `PriceRequest` object with seat, show time and promo code, rather than adding parameters one by one. Combining rules (weekend surcharge plus promo discount) is then done by wrapping strategies, which is the Decorator pattern working alongside Strategy.
 
 **Q: Follow-up: one of your listeners, the email sender, throws an exception. What happens to the booking?**
-In the code above the seats are already sold when listeners run, so the booking stands, but the exception would stop later listeners from running. Fix it by catching per listener and logging, or better, by publishing the event to a queue so each consumer retries independently. Spring's `@TransactionalEventListener` serves a similar purpose: it fires only after the booking transaction has committed.
+In the code above the seats are already sold when listeners run, so the booking stands, but the exception would stop later listeners from running. Fix it by catching per listener and logging, or better, by publishing the event to a queue so each consumer retries independently. A related rule: publish the event only after the booking is durably saved (for example after the JDBC transaction commits), so listeners never react to a booking that was rolled back.
 
 **Q: How many patterns should a 45-minute LLD solution use?**
 There is no target. Most good solutions use one to three, each clearly justified. Six patterns in a parking lot usually signals pattern-driven design rather than problem-driven design.
@@ -430,7 +433,7 @@ public class Main {
 [
   {"q": "\"When an order ships, notify the customer, update inventory and log analytics, and more consumers will be added.\" Which pattern fits?", "options": ["Builder", "Singleton", "Observer", "Adapter"], "answer": 2, "why": "Several independent parties reacting to one event is the force Observer resolves."},
   {"q": "Two users can click the same seat at once. What is the right fix?", "options": ["Make the check and hold atomic with a lock or a database constraint", "Use the Strategy pattern", "Use a Builder for seats", "Make Show a Singleton"], "answer": 0, "why": "This is a concurrency problem; atomicity, not a pattern, prevents double booking."},
-  {"q": "A Show has four required fields and no optional ones. Should you use Builder?", "options": ["Yes, always for domain objects", "Yes, because it has more than three fields", "Only if it is immutable", "No, a constructor or record is clearer"], "answer": 3, "why": "Builder pays off with many optional parameters; with only required ones it adds ceremony."},
+  {"q": "A Show has four required fields and no optional ones. Should you use Builder?", "options": ["Yes, always for domain objects", "Yes, because it has more than three fields", "Only if it is immutable", "No, a plain constructor is clearer"], "answer": 3, "why": "Builder pays off with many optional parameters; with only required ones it adds ceremony."},
   {"q": "A class wraps a PricingStrategy and adds 50 to every price, keeping the same interface. Which pattern is this, by intent?", "options": ["Proxy", "Decorator", "Adapter", "Facade"], "answer": 1, "why": "It adds behaviour while keeping the interface, which is Decorator; a Proxy would control access instead."},
   {"q": "In which case is the State pattern justified rather than an enum with an if check?", "options": ["When each operation behaves differently depending on the current state and states decide the next transition", "Whenever an object has a status field", "When there are exactly two states", "When the object must be a Singleton"], "answer": 0, "why": "State pays off when behaviour, not just a label, varies per state across several operations."}
 ]

@@ -41,7 +41,7 @@ This is the Java-idiomatic Builder, popularised by Joshua Bloch's *Effective Jav
 | Telescoping constructors | No | Yes | Partly | Medium |
 | JavaBeans (no-arg + setters) | Yes | No | No, object is usable half-built | Low |
 | Builder | Yes | Yes | Yes, in `build()` | Higher |
-| Record with few fields | Yes if few params | Yes | In compact constructor | Lowest |
+| Immutable class with one constructor (few fields) | Yes if few params | Yes | In the constructor | Lowest |
 
 > **Interview tip:** Say which Builder you mean. "I'll use a Bloch-style builder: required fields in the entry point, optional ones chained, validation in `build()`" is precise. Interviewers who know the GoF version may ask about the director next, so have the one-sentence explanation ready.
 
@@ -50,8 +50,8 @@ This is the Java-idiomatic Builder, popularised by Joshua Bloch's *Effective Jav
 - **Bloch builder (static nested class).** The form in this article; the default in Java codebases.
 - **GoF builder with a director.** A `Builder` interface with several implementations, and a director that calls the steps in a fixed order. Same steps, different representations (an SMS text and an HTML email from one booking).
 - **Step builder.** Each step returns a different interface (`PickupStep` then `DropStep` then `OptionalSteps`), so the compiler forces required fields in order. Strongest safety, most types.
-- **Copy builder (`toBuilder()`).** Starts a builder pre-filled from an existing immutable object, so you can derive a modified copy. Lombok supports it with `@Builder(toBuilder = true)`.
-- **Generated builders.** Lombok `@Builder`, Immutables or AutoValue generate the boilerplate at compile time.
+- **Copy builder (`toBuilder()`).** Starts a builder pre-filled from an existing immutable object, so you can derive a modified copy; it is one extra method on the product that copies every field into a new builder.
+- **Generated builders.** IDEs can generate a Bloch builder from a class's fields, and annotation-processing tools can generate one at compile time; either way the result is the same plain Java shown here.
 
 ### Builder vs look-alikes
 
@@ -232,20 +232,20 @@ The builder is a nested class that collects values through chained calls and is 
 
 | Use it when | Skip it when |
 |---|---|
-| Four or more parameters, many optional | Two or three required parameters: a constructor or record is clearer |
+| Four or more parameters, many optional | Two or three required parameters: a plain constructor on an immutable class is clearer |
 | You want an immutable result but stepwise setup | The object is a mutable DTO that is fine with setters |
 | Cross-field validation matters | There are no invalid combinations to guard |
 | The same construction steps produce different representations (GoF form) | You would be writing a builder "just in case" |
 
-Trade-offs: every field is declared twice (product and builder), so adding a field means touching both. Lombok or IDE generation reduces the typing but not the conceptual size. A builder also allocates one extra object per build, which only matters in very hot loops.
+Trade-offs: every field is declared twice (product and builder), so adding a field means touching both. IDE or annotation-processor generation reduces the typing but not the conceptual size. A builder also allocates one extra object per build, which only matters in very hot loops.
 
 ## Real-world usage
 
-- **`java.net.http.HttpClient.newBuilder()`** and **`HttpRequest.newBuilder()`** (Java 11+): chained configuration ending in `build()`, producing immutable client and request objects.
-- **`Thread.Builder`** (Java 21): `Thread.ofVirtual().name("worker-", 0).start(task)` configures and creates threads fluently.
+- **`java.util.Calendar.Builder`** (added in Java 8): `new Calendar.Builder().setDate(2024, Calendar.MARCH, 15).setTimeOfDay(9, 30, 0).build()` collects fields in any order and creates the `Calendar` only when `build()` is called (with `setLenient(false)`, `build()` rejects invalid field values).
+- **`java.lang.ProcessBuilder`**: `new ProcessBuilder("git", "status").directory(dir).redirectErrorStream(true).start()` configures a process step by step and then launches it.
 - **`java.util.Locale.Builder`** and **`java.util.stream.Stream.builder()`** in the JDK.
 - **Guava immutable collections**: `ImmutableList.builder().add(...).build()` collects elements and then freezes them.
-- **Spring**: `UriComponentsBuilder` for URLs and `ResponseEntity.ok().header(...).body(...)` for HTTP responses; Lombok's `@Builder` generates builders for your own classes.
+- **`java.lang.StringBuilder`**: appends pieces step by step into a mutable buffer and produces the immutable `String` with `toString()`, the same scratch-pad-then-freeze idea in its simplest form.
 
 ## In an LLD interview
 
@@ -253,7 +253,7 @@ Trade-offs: every field is declared twice (product and builder), so adding a fie
 - **Pizza or burger ordering, vending-machine product configuration**: a classic "build a customised item" question; the builder validates combinations (no more than five toppings, size required).
 - **BookMyShow / notification service**: the GoF director form fits rendering one `Booking` into SMS, email and PDF confirmations.
 
-**What to say:** "`RideRequest` has two required fields and seven optional ones, and several are booleans, so I'll use a builder. Pickup and drop go into `RideRequest.from(...)`, the optional ones are named methods with defaults, and `build()` checks combinations like wheelchair needing an XL car. The product has a private constructor and final fields, so it's immutable and can't exist in an invalid state. If it only had three fields I'd just use a record."
+**What to say:** "`RideRequest` has two required fields and seven optional ones, and several are booleans, so I'll use a builder. Pickup and drop go into `RideRequest.from(...)`, the optional ones are named methods with defaults, and `build()` checks combinations like wheelchair needing an XL car. The product has a private constructor and final fields, so it's immutable and can't exist in an invalid state. If it only had three fields I'd just use a constructor on an immutable class."
 
 **Red flags interviewers notice:**
 
@@ -268,8 +268,8 @@ Trade-offs: every field is declared twice (product and builder), so adding a fie
 - **Validating in each setter instead of in `build()`.** Single-field checks are fine there, but rules that span fields (wheelchair needs an XL vehicle) can only be checked once all values are known.
 - **Exposing setters on the product as well.** Then it is not immutable and the builder's validation can be bypassed after construction.
 - **Sharing a builder between threads** or reusing one builder for several products without resetting it. Builders are mutable scratch pads.
-- **Copying mutable inputs by reference.** If the builder accepts a `List`, copy it (for example `List.copyOf`) in the product, or callers can mutate the product later.
-- **Using Builder for a three-field value.** A record with a compact constructor is simpler and just as safe.
+- **Copying mutable inputs by reference.** If the builder accepts a `List`, copy it (for example `Collections.unmodifiableList(new ArrayList<>(list))`) in the product, or callers can mutate the product later.
+- **Using Builder for a three-field value.** An immutable final class whose constructor validates its arguments is simpler and just as safe.
 
 ## Interview questions
 
@@ -289,13 +289,13 @@ Pass them to the builder's constructor or static entry method, such as `RideRequ
 Normally not, and it does not need to be. It is used by one thread to configure and build. The immutable product it returns is the thing you share.
 
 **Q: Follow-up: the builder accepts `List<String> stops`, and the caller mutates the list after `build()`. What happens and how do you prevent it?**
-If the product stores the same list reference, the "immutable" ride silently changes. Copy defensively in the product constructor with `List.copyOf(b.stops)`, which also rejects nulls and returns an unmodifiable list. The same applies to any mutable input such as arrays or dates from older APIs.
+If the product stores the same list reference, the "immutable" ride silently changes. Copy defensively in the product constructor with `Collections.unmodifiableList(new ArrayList<>(b.stops))`: the new `ArrayList` breaks the link to the caller's list, and the unmodifiable wrapper stops anyone mutating the copy through the getter. (Unlike some newer copy methods, this allows null elements, so reject them explicitly if they are invalid.) The same applies to any mutable input such as arrays or dates from older APIs.
 
 **Q: Follow-up: you need a slightly different copy of an existing `RideRequest`, say with a new drop location. How?**
-Add a `toBuilder()` method that returns a builder pre-filled from the existing object, change the one field, and call `build()` again. Validation runs again on the new combination, and the original stays untouched. For records, a small `withDrop(...)` method that returns a new record is a lighter alternative.
+Add a `toBuilder()` method that returns a builder pre-filled from the existing object, change the one field, and call `build()` again. Validation runs again on the new combination, and the original stays untouched. For a small immutable class, a `withDrop(...)` method that returns a new instance with one field changed is a lighter alternative.
 
-**Q: How does a record compare to a builder?**
-A record gives an immutable carrier with a canonical constructor, accessors, `equals` and `hashCode`, and a compact constructor for validation. It is ideal for a few required fields. Once there are many optional fields, call sites with a record become positional again, and a builder (possibly nested inside the record) restores readability.
+**Q: How does a plain immutable class with one constructor compare to a builder?**
+A final class with `private final` fields, a validating constructor, getters, `equals` and `hashCode` is ideal for a few required fields, and it has the least code. Once there are many optional fields, its call sites become positional again, and a builder (nested inside the class) restores readability. Newer Java versions add records, which generate that small immutable class for you, but the trade-off against a builder is the same.
 
 **Q: Builder vs [Abstract Factory](#abstract-factory)?**
 Abstract Factory creates families of different objects, each in a single call. Builder creates one complex object in several steps. Builder is about how one object is assembled; Abstract Factory is about which family of objects you get.
@@ -309,12 +309,26 @@ A movie-ticket app must send each booking confirmation in two formats: a compact
 <details>
 <summary>Show solution</summary>
 
-`ConfirmationBuilder` declares the steps; `SmsConfirmationBuilder` and `HtmlConfirmationBuilder` produce different representations. `ConfirmationDirector` owns the recipes (`compose` and `composeShort`) and works with any builder, so a PDF builder would be one new class. The `Booking` is a record because it has few required fields.
+`ConfirmationBuilder` declares the steps; `SmsConfirmationBuilder` and `HtmlConfirmationBuilder` produce different representations. `ConfirmationDirector` owns the recipes (`compose` and `composeShort`) and works with any builder, so a PDF builder would be one new class. The `Booking` is a small immutable class with one constructor because it has few required fields and no optional ones.
 
 ```java
 import java.util.*;
 
-record Booking(String movie, String theatre, String showTime, List<String> seats, int totalRupees) {}
+final class Booking {
+    private final String movie, theatre, showTime;
+    private final List<String> seats;
+    private final int totalRupees;
+    Booking(String movie, String theatre, String showTime, List<String> seats, int totalRupees) {
+        this.movie = movie; this.theatre = theatre; this.showTime = showTime;
+        this.seats = Collections.unmodifiableList(new ArrayList<>(seats));
+        this.totalRupees = totalRupees;
+    }
+    String movie() { return movie; }
+    String theatre() { return theatre; }
+    String showTime() { return showTime; }
+    List<String> seats() { return seats; }
+    int totalRupees() { return totalRupees; }
+}
 
 // Builder interface: the steps every representation supports
 interface ConfirmationBuilder {
@@ -364,7 +378,7 @@ class ConfirmationDirector {
 
 public class Main {
     public static void main(String[] args) {
-        Booking booking = new Booking("Midnight Orbit", "Galaxy Screen 3", "21:30", List.of("F7", "F8"), 640);
+        Booking booking = new Booking("Midnight Orbit", "Galaxy Screen 3", "21:30", Arrays.asList("F7", "F8"), 640);
         ConfirmationDirector director = new ConfirmationDirector();
 
         System.out.println(director.compose(booking, new SmsConfirmationBuilder()));
@@ -394,8 +408,8 @@ MIDNIGHT ORBIT Seats:F7,F8
 | Required fields | Take them in the builder's entry point |
 | Validation | Cross-field rules in `build()` |
 | Product | Private constructor, final fields, no setters |
-| Real uses | `HttpRequest.newBuilder()`, `Locale.Builder`, Lombok `@Builder` |
-| Skip when | Few fields; use a record |
+| Real uses | `Calendar.Builder`, `Locale.Builder`, `ProcessBuilder`, `StringBuilder` |
+| Skip when | Few fields; use a constructor on an immutable class |
 | GoF form | Director runs steps; builders produce different representations |
 
 ## Quiz
@@ -405,7 +419,7 @@ MIDNIGHT ORBIT Seats:F7,F8
   {"q": "Where should a rule like 'wheelchair rides need an XL vehicle' be checked?", "options": ["In the wheelchair() setter", "In build(), once all fields are known", "In the product's toString()", "In the client before calling the builder"], "answer": 1, "why": "Cross-field rules need every value, which is only guaranteed at build time."},
   {"q": "What is the main advantage of Builder over a no-arg constructor plus setters?", "options": ["The product can be immutable and is never visible half-configured", "It uses less memory", "It needs no validation", "It is automatically thread-safe to share the builder"], "answer": 0, "why": "The product is only created after all steps and validation complete."},
   {"q": "In the GoF version of Builder, what does the director do?", "options": ["Validates the product", "Caches built products", "Runs a fixed sequence of build steps on any builder", "Clones existing products"], "answer": 2, "why": "The director encodes the construction recipe so different builders can produce different representations."},
-  {"q": "A builder takes a List of stops and the product stores that same reference. What is the risk?", "options": ["The caller can mutate the product after build()", "build() will throw ConcurrentModificationException", "The list will be garbage collected", "None, final fields make the list immutable"], "answer": 0, "why": "final freezes the reference, not the list contents; copy it with List.copyOf."},
+  {"q": "A builder takes a List of stops and the product stores that same reference. What is the risk?", "options": ["The caller can mutate the product after build()", "build() will throw ConcurrentModificationException", "The list will be garbage collected", "None, final fields make the list immutable"], "answer": 0, "why": "final freezes the reference, not the list contents; copy it into a new ArrayList and wrap it with Collections.unmodifiableList."},
   {"q": "Which design forces at compile time that pickup and drop are set before build() is available?", "options": ["JavaBeans setters", "A step builder where each step returns a different interface", "A telescoping constructor", "A director class"], "answer": 1, "why": "Each interface exposes only the next legal step, so build() is unreachable until required steps are done."}
 ]
 ```

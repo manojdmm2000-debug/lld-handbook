@@ -3,9 +3,12 @@ const fs = require('fs'), path = require('path');
 const dir = __dirname, S = JSON.parse(fs.readFileSync(path.join(dir, 'sections.json'), 'utf8'));
 const slugs = new Set(S.flatMap(s => s.topics.map(t => t.slug)));
 S.forEach(s => { if (slugs.has(s.id)) console.log('HASH CLASH', s.id); });
-const problems = [], need = ['**Analogy:**', '## The idea', '## How it works in code', '## Diagram', '## When to use it and when not to', '## Real-world usage', '## In an LLD interview', '## Common mistakes', '## Interview questions', '## Practice', '<summary>Show solution</summary>', '## Quick revision', '## Quiz'];
+const problems = [], needConcept = ['**Analogy:**', '## The idea', '## How it works in code', '## Diagram', '## When to use it and when not to', '## Real-world usage', '## In an LLD interview', '## Common mistakes', '## Interview questions', '## Practice', '<summary>Show solution</summary>', '## Quick revision', '## Quiz'];
+// Worked problems ("design-*") use the interview-walkthrough format instead of the concept format.
+const needProblem = ['**Analogy:**', '## Requirements', '## Entities and responsibilities', '## Class diagram', '## Patterns and why', '## Key flow', '## Code', '## Concurrency and edge cases', '## Follow-ups interviewers ask', '## Common mistakes', '## Interview questions', '## Practice', '<summary>Show solution</summary>', '## Quick revision', '## Quiz'];
 let ok = 0, words = 0;
 for (const s of S) for (const t of s.topics) {
+  const need = t.slug.startsWith('design-') ? needProblem : needConcept;
   const f = path.join(dir, 'articles', t.slug + '.md');
   if (!fs.existsSync(f)) { problems.push(`${t.slug}: MISSING`); continue; }
   const md = fs.readFileSync(f, 'utf8');

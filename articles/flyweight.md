@@ -149,7 +149,14 @@ class PinStyleFactory {
 }
 
 // Context: the per-pin data plus a reference to the shared style.
-record RestaurantPin(String name, double lat, double lng, PinStyle style) {
+final class RestaurantPin {
+    private final String name;
+    private final double lat, lng;
+    private final PinStyle style;
+    RestaurantPin(String name, double lat, double lng, PinStyle style) {
+        this.name = name; this.lat = lat; this.lng = lng; this.style = style;
+    }
+    PinStyle style() { return style; }
     String render() { return style.draw(name, lat, lng); }
 }
 
@@ -186,7 +193,7 @@ What changed:
 
 - `PinStyle` is the flyweight. Its fields are `final` and private, and it never stores a pin's location or name. `draw` receives those as parameters.
 - `PinStyleFactory.get` uses `computeIfAbsent` so each cuisine's style is created once and reused.
-- `RestaurantPin` is now a small record: coordinates, name, and one reference.
+- `RestaurantPin` is now a small immutable class: coordinates, name, and one reference.
 - Icon memory dropped from about 117 MB to 12 KB. The pins themselves still exist, but each is a few dozen bytes instead of over 4 KB.
 
 > **Watch out:** `byte[]` inside `PinStyle` is private and never exposed, which is what keeps the flyweight immutable. If a getter returned that array, any caller could overwrite the icon for every pin of that cuisine. Return a copy or expose only operations.
@@ -321,11 +328,29 @@ final class PieceType {
     PieceType(Kind kind, Color color) {
         this.kind = kind;
         this.color = color;
-        char c = switch (kind) { case KING -> 'k'; case QUEEN -> 'q'; case ROOK -> 'r';
-                                 case BISHOP -> 'b'; case KNIGHT -> 'n'; case PAWN -> 'p'; };
+        char c = letterOf(kind);
         this.symbol = color == Color.WHITE ? Character.toUpperCase(c) : c;
-        this.value = switch (kind) { case KING -> 0; case QUEEN -> 9; case ROOK -> 5;
-                                     case BISHOP, KNIGHT -> 3; case PAWN -> 1; };
+        this.value = pointsOf(kind);
+    }
+    private static char letterOf(Kind kind) {
+        switch (kind) {
+            case KING:   return 'k';
+            case QUEEN:  return 'q';
+            case ROOK:   return 'r';
+            case BISHOP: return 'b';
+            case KNIGHT: return 'n';
+            default:     return 'p';
+        }
+    }
+    private static int pointsOf(Kind kind) {
+        switch (kind) {
+            case KING:   return 0;
+            case QUEEN:  return 9;
+            case ROOK:   return 5;
+            case BISHOP:
+            case KNIGHT: return 3;
+            default:     return 1;
+        }
     }
     char symbol() { return symbol; }
     int value() { return value; }

@@ -35,7 +35,7 @@ Fail fast means checking assumptions at the boundary where data enters a compone
 
 ### Which exception to throw
 
-Java has conventions that make failures readable. `IllegalArgumentException` means a caller passed a bad value. `IllegalStateException` means the arguments may be fine but the object is in the wrong state for the call. `NullPointerException` from `Objects.requireNonNull` is the accepted signal for a null that is not allowed, and helpful NPE messages (JEP 358, on by default since Java 15) name the null expression in other cases. `IndexOutOfBoundsException`, often via `Objects.checkIndex`, covers bad positions. These are unchecked, which fits: they signal programming or input errors that the immediate caller usually cannot recover from, as discussed in [Checked vs Unchecked Exceptions](#checked-vs-unchecked-exceptions).
+Java has conventions that make failures readable. `IllegalArgumentException` means a caller passed a bad value. `IllegalStateException` means the arguments may be fine but the object is in the wrong state for the call. `NullPointerException` from `Objects.requireNonNull` is the accepted signal for a null that is not allowed, and passing a message makes it name the missing value. `IndexOutOfBoundsException`, thrown by `List.get` or by an explicit range check, covers bad positions. These are unchecked, which fits: they signal programming or input errors that the immediate caller usually cannot recover from, as discussed in [Checked vs Unchecked Exceptions](#checked-vs-unchecked-exceptions).
 
 > **Interview tip:** When you write a constructor in an LLD round, add one or two guard lines such as `if (capacity <= 0) throw new IllegalArgumentException(...)`. It costs ten seconds and signals that you think about invariants without being asked.
 
@@ -43,8 +43,8 @@ Java has conventions that make failures readable. `IllegalArgumentException` mea
 
 - `Objects.requireNonNull(x, "message")` throws immediately with your message.
 - The iterators of `ArrayList` and `HashMap` are documented as **fail-fast**: if the collection is structurally modified during iteration (other than through the iterator), they throw `ConcurrentModificationException` on a best-effort basis.
-- `List.of(...)` and `Map.of(...)` reject `null` elements at creation, and `Map.of` rejects duplicate keys.
-- Spring fails application startup if a required bean cannot be found or a constructor dependency cannot be satisfied, rather than injecting nothing.
+- `Optional.of(null)` throws immediately, and `ConcurrentHashMap` and `Hashtable` reject `null` keys and values at `put` rather than storing something ambiguous.
+- A hand-written composition root in `main` that builds every service with `Objects.requireNonNull` on its dependencies stops the application at startup if something is missing, rather than wiring in `null` and failing on the first request.
 
 Failing fast does not mean crashing the whole program. It means the *operation* fails clearly. A web controller can turn the exception into a 400 response, and the server keeps running.
 
@@ -177,11 +177,11 @@ import java.util.concurrent.CopyOnWriteArrayList;
 
 public class Main {
     public static void main(String[] args) {
-        removeDuringLoop(new ArrayList<>(List.of("P-101", "P-102", "P-103")), "P-101");
-        removeDuringLoop(new ArrayList<>(List.of("P-101", "P-102", "P-103")), "P-102");
-        removeDuringLoop(new CopyOnWriteArrayList<>(List.of("P-101", "P-102", "P-103")), "P-101");
+        removeDuringLoop(new ArrayList<>(Arrays.asList("P-101", "P-102", "P-103")), "P-101");
+        removeDuringLoop(new ArrayList<>(Arrays.asList("P-101", "P-102", "P-103")), "P-102");
+        removeDuringLoop(new CopyOnWriteArrayList<>(Arrays.asList("P-101", "P-102", "P-103")), "P-101");
 
-        List<String> safe = new ArrayList<>(List.of("P-101", "P-102", "P-103"));
+        List<String> safe = new ArrayList<>(Arrays.asList("P-101", "P-102", "P-103"));
         safe.removeIf(p -> p.equals("P-101"));                // the correct way
         System.out.println("ArrayList with removeIf: " + safe);
     }
@@ -233,12 +233,12 @@ Trade-off: failing fast surfaces more errors to users and operators early. That 
 
 ## Real-world usage
 
-- **`java.util.Objects`:** `requireNonNull`, `requireNonNullElse` (Java 9) and `checkIndex` (Java 9) are standard one-line guards used throughout the JDK itself.
+- **`java.util.Objects`:** `requireNonNull(obj)`, `requireNonNull(obj, message)` and `requireNonNull(obj, messageSupplier)` are standard one-line guards used throughout the JDK itself.
 - **`ArrayList` and `HashMap` iterators:** documented as fail-fast, throwing `ConcurrentModificationException` on structural modification during iteration, on a best-effort basis.
 - **Guava `Preconditions`:** `checkArgument`, `checkState` and `checkNotNull` throw `IllegalArgumentException`, `IllegalStateException` and `NullPointerException` with formatted messages.
-- **Jakarta Bean Validation (Hibernate Validator):** annotations such as `@NotNull`, `@Positive` and `@Size` let Spring reject an invalid request body with a 400 before the service runs, when the parameter is marked `@Valid`.
-- **Spring Boot `@ConfigurationProperties` with `@Validated`:** constraint violations on configuration properties make the application fail at startup instead of at first use.
-- **Java records:** a compact constructor runs on every instantiation, so validation there guards every record ever created.
+- **`ThreadPoolExecutor` constructor:** throws `IllegalArgumentException` if the core size is negative, the maximum size is not positive or smaller than the core size, or the keep-alive time is negative, and `NullPointerException` for a null queue, thread factory or handler, so a misconfigured pool never starts.
+- **`java.time`:** `LocalDate.of(2026, 2, 30)` throws `DateTimeException` at once, while a lenient `Calendar` silently rolls the same date over into March.
+- **`Integer.parseInt` and `new BigDecimal(String)`:** throw `NumberFormatException` on malformed text at the parse point instead of returning a default such as 0.
 
 ## In an LLD interview
 
@@ -285,7 +285,7 @@ No. The failing operation stops, but the system handles the exception at a suita
 Fail fast is about detecting problems early and loudly. Fail safe is about defaulting to a safe outcome when something does fail. They work together: detect early, then respond safely.
 
 **Q: What tools help write fail-fast checks in Java?**
-`Objects.requireNonNull`, `Objects.checkIndex`, explicit `IllegalArgumentException` and `IllegalStateException`, Bean Validation annotations such as `@NotNull` with a validator, and Guava's `Preconditions`. Records can validate in a compact constructor.
+`Objects.requireNonNull`, explicit `IllegalArgumentException` and `IllegalStateException`, Bean Validation annotations such as `@NotNull` with a validator, and Guava's `Preconditions`. Immutable value classes validate once in their constructor, so every instance is valid.
 
 **Q: When would you choose `IllegalStateException` over `IllegalArgumentException`?**
 Use `IllegalArgumentException` when the passed value is wrong regardless of the object's state, such as a negative amount. Use `IllegalStateException` when the value could be fine but the object is not ready, such as withdrawing from a frozen account or calling `next()` on an exhausted iterator.
@@ -300,12 +300,12 @@ Usually not for the whole batch. Validate every row, collect the errors, and eit
 
 You are building the transfer module of a banking app. A `Transfer` must reject a missing account, a transfer to the same account, a non-positive amount and an amount with more than two decimal places. `Account.withdraw` must refuse to overdraw. The service reads a required `dailyLimit` property, and the app must refuse to start if it is missing. Write it so that every failure is reported with a clear message before any balance changes.
 
-**Hint:** Put value checks in the record's compact constructor, state checks in `withdraw`, and config checks in a static factory called at startup.
+**Hint:** Put value checks in the `Transfer` constructor, state checks in `withdraw`, and config checks in a static factory called at startup.
 
 <details>
 <summary>Show solution</summary>
 
-Value rules live in the `Transfer` compact constructor, so an invalid transfer cannot exist. `TransferConfig.from` runs once at boot and aborts if a required property is missing. `TransferService.execute` checks the limit and `Account.withdraw` checks the balance, both before mutating anything, so a rejected transfer leaves the balance untouched.
+Value rules live in the `Transfer` constructor, so an invalid transfer cannot exist. `TransferConfig.from` runs once at boot and aborts if a required property is missing. `TransferService.execute` checks the limit and `Account.withdraw` checks the balance, both before mutating anything, so a rejected transfer leaves the balance untouched.
 
 ```java
 import java.math.BigDecimal;
@@ -314,11 +314,11 @@ import java.util.*;
 public class Main {
     public static void main(String[] args) {
         try {
-            TransferConfig.from(Map.of("currency", "INR"));
+            TransferConfig.from(props("currency", "INR"));
         } catch (IllegalStateException e) {
             System.out.println("Startup aborted: " + e.getMessage());
         }
-        TransferConfig config = TransferConfig.from(Map.of("currency", "INR", "dailyLimit", "50000"));
+        TransferConfig config = TransferConfig.from(props("currency", "INR", "dailyLimit", "50000"));
         Account savings = new Account("AC-1", new BigDecimal("12000.00"));
         TransferService service = new TransferService(config);
 
@@ -331,13 +331,24 @@ public class Main {
         System.out.println("Balance: " + savings.balance());
     }
 
+    static Map<String, String> props(String... keyValues) {         // tiny helper: key, value, key, value
+        Map<String, String> m = new HashMap<>();
+        for (int i = 0; i < keyValues.length; i += 2) m.put(keyValues[i], keyValues[i + 1]);
+        return m;
+    }
+
     static void attempt(Runnable action) {
         try { action.run(); }
         catch (IllegalArgumentException | IllegalStateException e) { System.out.println("Rejected: " + e.getMessage()); }
     }
 }
 
-record TransferConfig(String currency, BigDecimal dailyLimit) {
+final class TransferConfig {
+    private final String currency; private final BigDecimal dailyLimit;
+    private TransferConfig(String currency, BigDecimal dailyLimit) { this.currency = currency; this.dailyLimit = dailyLimit; }
+    String currency() { return currency; }
+    BigDecimal dailyLimit() { return dailyLimit; }
+
     static TransferConfig from(Map<String, String> props) {        // validated once, at boot
         String limit = props.get("dailyLimit");
         if (limit == null) throw new IllegalStateException("missing property dailyLimit");
@@ -345,14 +356,19 @@ record TransferConfig(String currency, BigDecimal dailyLimit) {
     }
 }
 
-record Transfer(String from, String to, BigDecimal amount) {
-    Transfer {                                                       // compact constructor guards
+final class Transfer {
+    private final String from, to; private final BigDecimal amount;
+    Transfer(String from, String to, BigDecimal amount) {             // constructor guards
         Objects.requireNonNull(from, "from"); Objects.requireNonNull(to, "to");
         Objects.requireNonNull(amount, "amount");
         if (from.equals(to)) throw new IllegalArgumentException("cannot transfer to the same account " + from);
         if (amount.signum() <= 0) throw new IllegalArgumentException("amount must be positive, was " + amount);
         if (amount.scale() > 2) throw new IllegalArgumentException("amount has more than 2 decimals: " + amount);
+        this.from = from; this.to = to; this.amount = amount;
     }
+    String from() { return from; }
+    String to() { return to; }
+    BigDecimal amount() { return amount; }
 }
 
 class Account {
@@ -400,7 +416,7 @@ Balance: 9499.50
 | Best place | Constructors, public method entry, startup config |
 | Exceptions | `IllegalArgumentException` for values, `IllegalStateException` for state |
 | Message | Name the value and the rule broken |
-| JDK examples | `requireNonNull`, fail-fast iterators, `List.of` rejecting null |
+| JDK examples | `requireNonNull`, fail-fast iterators, `ConcurrentHashMap` rejecting null |
 | Iterator caveat | Best-effort only; use `removeIf` or `Iterator.remove` |
 | Not the same as | Crashing the whole app |
 | Partner idea | Fail safe at the system edge |
@@ -413,6 +429,6 @@ Balance: 9499.50
   {"q": "What does ArrayList's iterator do if the list is structurally modified during iteration by other code?", "options": ["Throws ConcurrentModificationException on a best-effort basis", "Silently skips the new element", "Blocks until modification finishes", "Returns null"], "answer": 0, "why": "ArrayList iterators are documented as fail-fast, but detection is not guaranteed."},
   {"q": "Which is an example of failing silently?", "options": ["Objects.requireNonNull(id, \"id is required\")", "Throwing IllegalStateException when a config value is missing", "Replacing a missing doctor ID with the text UNKNOWN", "Returning HTTP 400 for invalid input"], "answer": 2, "why": "A made-up default hides the error and corrupts downstream data."},
   {"q": "A withdraw call arrives for an account that has been frozen. Which exception fits best?", "options": ["IllegalArgumentException", "IllegalStateException", "UnsupportedOperationException", "ArithmeticException"], "answer": 1, "why": "The amount may be valid; it is the object's state that forbids the operation."},
-  {"q": "Why are Java assert statements a poor choice for validating public method arguments?", "options": ["They are disabled by default at runtime", "They only work on primitives", "They throw checked exceptions", "They are deprecated since Java 17"], "answer": 0, "why": "Without the -ea flag the checks never run, so invalid input passes."}
+  {"q": "Why are Java assert statements a poor choice for validating public method arguments?", "options": ["They are disabled by default at runtime", "They only work on primitives", "They throw checked exceptions", "They are deprecated"], "answer": 0, "why": "Without the -ea flag the checks never run, so invalid input passes."}
 ]
 ```

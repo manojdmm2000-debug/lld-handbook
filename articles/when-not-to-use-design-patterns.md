@@ -27,20 +27,20 @@ The informal name for this failure is "patternitis", or pattern-driven design: s
 | The "variation" is a number or string | Configuration or a constant is enough; you do not need a class per value |
 | The logic fits in a short method | Splitting five lines across four files makes it harder to read, not easier |
 | The code is a prototype, script or one-off migration | It will be deleted before the flexibility is ever used |
-| The language already solves it | Lambdas replace one-method Strategy or Command classes; `enum` gives a safe Singleton and simple state tables; records replace hand-written value classes |
+| The language already solves it | Lambdas replace one-method Strategy or Command classes; `enum` gives a safe Singleton and simple state tables; `Comparator.comparing` and `java.util.function` types replace many hand-written helper classes |
 | You cannot name the force the pattern resolves | If you cannot say what would hurt without it, it is decoration |
 
 ### Patterns that are frequently overused
 
 - **[Singleton](#singleton):** used as a convenient global variable. It hides dependencies and makes tests share state. Usually a single instance created at startup and passed in is better.
 - **[Factory Method](#factory-method) / Abstract Factory:** a factory that only ever does `new X()` adds nothing; call the constructor.
-- **[Builder](#builder):** worth it for many optional parameters; noise for a class with two required fields, where a record or constructor is clearer.
-- **Visitor:** powerful for stable class hierarchies with many operations, but heavy and confusing for small trees; a sealed interface with a pattern-matching `switch` often reads better in Java 21.
+- **[Builder](#builder):** worth it for many optional parameters; noise for a class with two required fields, where a plain constructor on an immutable final class is clearer.
+- **Visitor:** powerful for stable class hierarchies with many operations, but heavy and confusing for small trees; an abstract method on each node class (plain polymorphism), or an `enum` of node kinds with a `switch`, often reads better.
 - **Observer:** for one listener that never changes, a direct method call is clearer and easier to trace.
 
 ### A quick decision flow
 
-Before adding a pattern, ask in order. Can I name the force it resolves? If not, write plain code. Are there two or more real variants now, or stated in the requirements? If not, write plain code. Does a language feature (lambda, `enum`, record, sealed type) solve it? If yes, use that. Only then apply the full pattern. Whatever you choose, refactor toward a pattern later when variants appear.
+Before adding a pattern, ask in order. Can I name the force it resolves? If not, write plain code. Are there two or more real variants now, or stated in the requirements? If not, write plain code. Does a Java 8 language feature (lambda, method reference, `enum`, default method) solve it? If yes, use that. Only then apply the full pattern. Whatever you choose, refactor toward a pattern later when variants appear.
 
 ### Refactor toward patterns, not away from them
 
@@ -187,10 +187,10 @@ The trade-off: waiting risks a slightly bigger refactor later; building early ri
 ## Real-world usage
 
 - **Enum singletons:** *Effective Java* recommends a single-element `enum` as the simplest correct singleton, avoiding hand-written double-checked locking.
-- **Spring singleton scope:** Spring beans are single instances by default, managed by the container and injected, so application code rarely needs GoF Singleton code at all.
+- **Composition roots:** applications that create each shared service once in `main` (or a small bootstrap class) and pass it through constructors get single instances without any GoF Singleton code; dependency injection containers automate the same idea.
 - **`Comparator.comparing(...)`:** composes ordering logic with lambdas and method references, replacing hand-written strategy classes for most sorting needs.
-- **Records (JEP 395, Java 16):** replace hand-written value classes and, for small types, the Builders people wrote to avoid long constructors.
-- **Pattern matching for `switch` (JEP 441, Java 21):** combined with sealed interfaces, it gives exhaustive type-based dispatch that often replaces Visitor in new code.
+- **`java.util.function` interfaces:** `Function`, `Predicate`, `Supplier` and `Consumer` (Java 8) let a method accept behaviour directly, so many one-method Strategy, Command and Factory interfaces never need to be declared.
+- **`java.util.EnumMap` and enums with constant-specific bodies:** a fixed set of rules becomes one enum, each constant overriding an abstract method, which replaces a Strategy hierarchy plus a factory for small closed sets.
 
 ## In an LLD interview
 
@@ -230,8 +230,8 @@ I design clear seams, such as small classes and injected dependencies, which are
 **Q: An interviewer says your design is over-engineered. How do you respond?**
 I would ask which part they think is unnecessary, then check whether I can name the force behind it. If I cannot, I collapse it to plain code and say so. Being willing to simplify is itself a positive signal.
 
-**Q: Can modern Java replace some patterns?**
-Yes. One-method Strategy or Command classes become lambdas, `enum` gives a serialization-safe singleton and simple state machines, records remove boilerplate value classes, and sealed interfaces with pattern-matching `switch` cover many cases where Visitor was used.
+**Q: Can Java 8 language features replace some patterns?**
+Yes. One-method Strategy or Command classes become lambdas or method references, `enum` gives a serialization-safe singleton and simple state machines, `Supplier` replaces many tiny factory interfaces, and default methods let an interface grow without an abstract base class. (Newer Java versions add records and sealed types that remove even more boilerplate, but none of that is needed to apply this restraint.)
 
 **Q: What does "refactor toward patterns" mean?**
 Start with the simplest working code and introduce a pattern only when duplication or change pressure appears. The pattern then fits real variants instead of imagined ones.
@@ -301,7 +301,7 @@ Error: negative duration: -5
 |---|---|
 | Rule | No named force, no pattern |
 | One implementor | Usually no interface needed yet |
-| Language first | Lambda, enum, record, sealed type before a full pattern |
+| Language first | Lambda, method reference, enum, `Supplier` before a full pattern |
 | Overused | Singleton, needless factories, tiny builders |
 | Default path | Simple code first, refactor when variants arrive |
 | Exception | Public APIs and plug-in points justify early design |
@@ -313,7 +313,7 @@ Error: negative duration: -5
 ```quiz
 [
   {"q": "Which is the strongest sign that a factory is unnecessary?", "options": ["It is used in tests", "It only ever calls one constructor with no decision", "It returns an interface type", "It lives in its own package"], "answer": 1, "why": "A factory that never chooses between types adds a hop with no benefit."},
-  {"q": "Which modern Java feature most directly replaces a one-method Strategy class?", "options": ["Records", "Text blocks", "Lambdas", "var"], "answer": 2, "why": "A single-method interface is a functional interface, so a lambda can implement it."},
+  {"q": "Which Java 8 feature most directly replaces a one-method Strategy class?", "options": ["Optional", "Default methods", "Lambdas", "java.time"], "answer": 2, "why": "A single-method interface is a functional interface, so a lambda can implement it."},
   {"q": "A requirement explicitly lists three payment providers coming next quarter. What should you do?", "options": ["Design the variation point now since the need is real", "Ignore it because of YAGNI", "Use a Singleton for each provider", "Wait for the first bug"], "answer": 0, "why": "YAGNI targets imagined needs; stated requirements are real needs."},
   {"q": "Where is early abstraction most justified even before a second variant exists?", "options": ["A private helper method", "A one-off data migration script", "A unit test", "A public library API used by other teams"], "answer": 3, "why": "Changing a published contract later is expensive, so a little up-front design pays off there."},
   {"q": "A second fixed tariff (weekend) is added to a single parking rate. What is usually the lightest correct design?", "options": ["Abstract Factory of tariff strategies", "An enum with a rate per constant", "A Singleton TariffContext", "A Visitor over tariffs"], "answer": 1, "why": "A small closed set of variants with the same behaviour shape fits an enum with no extra wiring."}

@@ -54,9 +54,9 @@ A thread trying to enter a monitor held by someone else is in state `BLOCKED`. A
 
 `java.util.concurrent` offers richer synchronizers: `ReentrantLock` with `Condition` objects (timeouts, interruptible waits, fairness, several wait sets per lock), `Semaphore`, `CountDownLatch`, `CyclicBarrier` and `Phaser`. They solve the same two problems, exclusion and waiting, with more control. See [Locks vs Semaphores](#locks-vs-semaphores) and, for the classic wait/notify use case, the [Producer Consumer Problem](#producer-consumer-problem).
 
-### synchronized and virtual threads
+### How expensive is synchronized?
 
-Before JDK 24, a virtual thread that blocked while inside `synchronized` (or in `wait()`) **pinned** its carrier platform thread, so heavy use could exhaust carriers. JDK 24 (JEP 491) reworked monitors so virtual threads can unmount while blocked on or inside a monitor in most cases. On current JDKs, `synchronized` is fine with virtual threads; the advice to "replace every synchronized with ReentrantLock" is outdated.
+Less than its reputation suggests when there is no contention. In Java 8, HotSpot uses several tricks: **biased locking** (on by default in Java 8) lets the first thread to lock an object re-enter it almost for free; **thin locks** use a single compare-and-swap when a second thread takes an uncontended monitor; and only under real contention is the monitor **inflated** to a heavyweight OS-backed lock that parks threads. The JIT can also remove locks entirely (**lock elision**) when escape analysis proves an object never leaves one thread, and merge adjacent `synchronized` blocks on the same object (**lock coarsening**). The real cost of `synchronized` is contention: many threads queuing for one monitor. Shorten critical sections or split locks before blaming the keyword.
 
 ## How it works in code
 
@@ -206,7 +206,7 @@ Trade-offs: one lock is easy to reason about but serialises all callers, so a ha
 - `Collections.synchronizedList` and `synchronizedMap` wrap a collection with a monitor and document that callers must `synchronized (list)` while iterating.
 - `Object.wait/notifyAll` underpins classic monitor-style code; modern JDK classes such as `ArrayBlockingQueue` use the explicit equivalent, a `ReentrantLock` with `notEmpty` and `notFull` `Condition` objects.
 - `jstack` and `jcmd <pid> Thread.print` show `BLOCKED (on object monitor)` and "waiting to lock" lines, and report Java-level deadlocks found among monitors.
-- JEP 491 (JDK 24) made `synchronized` cooperate with virtual threads, removing the main reason frameworks had been replacing it with `ReentrantLock`.
+- HotSpot in Java 8 optimises uncontended monitors with biased and thin locking, and elides locks on objects that never escape a thread, which is why a `StringBuffer` used only inside one method often costs little more than a `StringBuilder` once the JIT has compiled it.
 
 ## In an LLD interview
 
@@ -290,12 +290,19 @@ class TokenCounter {
 }
 
 public class Main {
+    // Java 8 helper: create and start a platform thread.
+    static Thread startThread(Runnable task) {
+        Thread t = new Thread(task);
+        t.start();
+        return t;
+    }
+
     public static void main(String[] args) throws InterruptedException {
         TokenCounter counter = new TokenCounter();
         List<Thread> customers = new ArrayList<>();
         for (int token = 5; token >= 1; token--) {          // arrive in reverse order
             int t = token;
-            customers.add(Thread.ofPlatform().start(() -> {
+            customers.add(startThread(() -> {
                 try {
                     counter.serve(t, () -> System.out.println("serving token " + t));
                 } catch (InterruptedException e) {
@@ -331,7 +338,7 @@ all customers served in token order
 | wait/notify | Hold the monitor; wait in a `while` loop; prefer `notifyAll` |
 | sleep vs wait | sleep keeps the lock, wait releases it |
 | Keep it short | No I/O or callbacks inside the lock |
-| Virtual threads | JDK 24+ no longer pins on synchronized in most cases |
+| Cost | Cheap when uncontended (biased and thin locks); contention is what hurts |
 
 ## Quiz
 

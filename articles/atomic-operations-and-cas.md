@@ -46,13 +46,13 @@ All in `java.util.concurrent.atomic`:
 | `AtomicIntegerArray` and friends | Per-slot atomic counters |
 | `LongAdder`, `LongAccumulator` | High-contention counters and statistics; `sum()` is not an atomic snapshot |
 | `AtomicStampedReference` | CAS on a reference plus a version stamp, to defeat ABA |
-| `VarHandle` (Java 9+, `java.lang.invoke`) | CAS and memory-ordering modes on ordinary fields and array elements |
+| `AtomicIntegerFieldUpdater`, `AtomicLongFieldUpdater`, `AtomicReferenceFieldUpdater` | CAS on a `volatile` field of an ordinary class, without allocating an atomic object per instance |
 
 Useful methods: `incrementAndGet`, `getAndAdd`, `compareAndSet`, `updateAndGet(fn)`, `accumulateAndGet(x, fn)`. The functional ones run the CAS loop for you, so the function **must be side-effect free**: it may run several times.
 
 ### Memory semantics
 
-`get()` and `set()` on atomic classes have `volatile` semantics, and a successful `compareAndSet` acts as both a volatile read and a volatile write, so updates are visible to other threads ([Memory Visibility](#memory-visibility)). Java 9 added weaker modes, such as `getAcquire`, `setRelease`, `getPlain` and `weakCompareAndSetPlain`, for specialists tuning lock-free code; ordinary application code should stick to the default volatile-strength methods.
+`get()` and `set()` on atomic classes have `volatile` semantics, and a successful `compareAndSet` acts as both a volatile read and a volatile write, so updates are visible to other threads ([Memory Visibility](#memory-visibility)). Java 8 also has `lazySet`, a cheaper write that becomes visible to other threads slightly later, and `weakCompareAndSet`, which may fail spuriously; both are for specialists tuning lock-free code (later JDKs added more such modes). Ordinary application code should stick to the default volatile-strength methods.
 
 > **Watch out:** `AtomicReference.compareAndSet` compares with `==`, reference identity, not `equals`. It works with enum constants and with the exact object you read earlier, but `new String("REQUESTED")` or a boxed `Integer` outside the small-value cache will not match an equal value. Model statuses as enums or immutable objects you read from the reference itself.
 
@@ -101,8 +101,9 @@ public class Main {
         Runnable pause = () -> {
             try { bothChecked.await(2, TimeUnit.SECONDS); } catch (Exception e) { throw new IllegalStateException(e); }
         };
-        Thread a = Thread.ofPlatform().start(() -> code.redeem(pause));
-        Thread b = Thread.ofPlatform().start(() -> code.redeem(pause));
+        Thread a = new Thread(() -> code.redeem(pause));
+        Thread b = new Thread(() -> code.redeem(pause));
+        a.start(); b.start();
         a.join(); b.join();
         System.out.println("limit: 1, redeemed: " + code.redeemed());
     }
@@ -172,10 +173,12 @@ public class Main {
         List<Thread> drivers = new ArrayList<>();
         for (int d = 1; d <= 5; d++) {
             String accepted = "ACCEPTED_BY_DRIVER_" + d;
-            drivers.add(Thread.ofPlatform().start(() -> {
+            Thread worker = new Thread(() -> {
                 try { go.await(2, TimeUnit.SECONDS); } catch (InterruptedException e) { return; }
                 if (rideStatus.compareAndSet(REQUESTED, accepted)) winners.incrementAndGet();
-            }));
+            });
+            worker.start();
+            drivers.add(worker);
         }
         go.countDown();
         for (Thread d : drivers) d.join();
@@ -333,9 +336,11 @@ public class Main {
         List<Thread> shoppers = new ArrayList<>();
         for (int t = 0; t < 20; t++) {
             int qty = t % 3 + 1;
-            shoppers.add(Thread.ofPlatform().start(() -> {
+            Thread worker = new Thread(() -> {
                 for (int i = 0; i < 50; i++) if (phones.tryReserve(qty)) successfulOrders.incrementAndGet();
-            }));
+            });
+            worker.start();
+            shoppers.add(worker);
         }
         for (Thread s : shoppers) s.join(5_000);
 

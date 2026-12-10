@@ -24,7 +24,7 @@ People sometimes ask why they should learn patterns at all when they could just 
 | Localised change | New behaviour arrives as a new class instead of an edit to tested code, which supports the [Open/Closed Principle (OCP)](#open-closed-principle-ocp) |
 | Testability | Small, focused objects behind interfaces can be tested and faked one at a time |
 | Faster reading | A reader who spots a familiar shape can guess how the rest of the code behaves |
-| Framework literacy | Spring, Hibernate, JDK I/O and collections are built from patterns; knowing them makes those tools less magical |
+| Framework literacy | JDK I/O, collections, JDBC and dependency injection containers are built from patterns; knowing them makes those tools less magical |
 
 > **Key insight:** The biggest benefit is not reuse of code but reuse of *thinking*. A pattern carries the problem, the solution and the consequences together, so you inherit the lessons of people who already paid for the mistakes.
 
@@ -46,7 +46,7 @@ A pattern's payoff arrives with the second, third and fourth variant. On the day
 
 ### Patterns as a map of frameworks
 
-Most of what feels like magic in frameworks is a pattern you can name. Spring's `@Transactional` works through proxies; `JdbcTemplate` follows the template-and-callback idea; servlet filters form a chain of responsibility. Knowing the pattern tells you what can go wrong: a `@Transactional` method called from inside the same class bypasses the proxy, so no transaction starts. Pattern literacy turns such surprises into expectations.
+Most of what feels like magic in frameworks and in the JDK is a pattern you can name. A wrapper built with `java.lang.reflect.Proxy` adds logging or a transaction around every interface call; `java.util.AbstractList` is a template method that gives you iteration and `indexOf` once you write `get` and `size`; `java.io` streams stack as decorators. Knowing the pattern tells you what can go wrong: when a proxied object calls one of its own methods through `this`, the call never passes through the proxy, so the wrapper's logging or transaction does not run. Pattern literacy turns such surprises into expectations.
 
 ## How it works in code
 
@@ -144,7 +144,7 @@ Three concrete benefits show up in the output:
 2. **Testing is focused.** The last line tests the BNPL rule alone, with no checkout, no map and no other methods involved.
 3. **The design has a name.** A reviewer who reads `FeePolicy` and sees it injected recognises Strategy and knows where to add the next rule.
 
-In real Java you would often express the same Strategy with lambdas, for example `Map.of("UPI", a -> a)`, because `FeePolicy` has one method. The pattern is the same; only the syntax shrinks. Spring users see this often: injecting a `List` or `Map` of `FeePolicy` beans is Strategy wired by [Dependency Injection (DI)](#dependency-injection-di).
+In real Java 8 code you would often express the same Strategy with lambdas, for example `policies.put("UPI", a -> a)`, because `FeePolicy` has one method and is therefore a functional interface. The pattern is the same; only the syntax shrinks. Passing the filled `Map` of policies into the `CheckoutService` constructor from `main` is Strategy wired by [Dependency Injection (DI)](#dependency-injection-di), with no container needed.
 
 > **Watch out:** The "after" version moves the risk rather than removing it: a typo in a registration key ("UPl" instead of "UPI") now fails at runtime. Using an `enum PaymentMethod` as the map key, or an `EnumMap`, turns that mistake back into a compile error.
 
@@ -188,9 +188,9 @@ In the checkout example the trade was clear: four fee rules, more coming, and a 
 ## Real-world usage
 
 - **SLF4J:** its name, Simple Logging Facade for Java, states the pattern: one small API in front of interchangeable logging back ends.
-- **Servlet filters:** `jakarta.servlet.Filter` and `FilterChain` implement a chain of responsibility, so security, logging and compression are separate, ordered classes.
-- **Spring `@Transactional`:** implemented with proxies around beans; knowing it is Proxy explains why self-invocation inside the same class skips the transaction.
-- **Spring `JdbcTemplate`:** fixes the connection, statement and exception-handling skeleton while you supply callbacks such as `RowMapper`, a template-and-callback design.
+- **`java.util.logging`:** a `Logger` passes each `LogRecord` to its own `Handler`s and then on to its parent logger's handlers unless `setUseParentHandlers(false)` is called, a chain-like pipeline where each link decides what to do with the record.
+- **`java.lang.reflect.Proxy`:** creates an object that implements given interfaces and forwards each call to an `InvocationHandler`; knowing it is Proxy explains why a call made through `this` inside the real object skips the wrapper.
+- **`java.util.AbstractList`:** fixes the skeleton of a list (iteration, `contains`, `indexOf`, `equals`, `hashCode`) while you supply only `get(int)` and `size()`, a Template Method design.
 - **`java.util.concurrent.Executor`:** a `Runnable` handed to an executor is a command object, decoupling what to run from how and when it runs.
 
 ## In an LLD interview
@@ -214,7 +214,7 @@ In the checkout example the trade was clear: four fee rules, more coming, and a 
 - **Learning patterns as UML pictures only.** Fix: learn the problem, forces and consequences; interviewers ask why and when.
 - **Applying a pattern on day one** for flexibility nobody asked for. Fix: wait for real variation, then refactor.
 - **Hiding simple logic behind interfaces** so a reader opens five files to find a two-line rule. Fix: keep stable logic inline.
-- **Ignoring modern Java.** Lambdas, records, sealed interfaces and switch expressions often deliver the same benefit with less ceremony. Fix: choose the lightest expression of the pattern.
+- **Ignoring what the language already gives you.** In Java 8, lambdas, method references, enums and default methods often deliver the same benefit with less ceremony. Fix: choose the lightest expression of the pattern.
 - **Claiming a pattern "improves performance".** Fix: say it improves maintainability; only a few, like Flyweight or Object Pool, target resource use.
 
 ## Interview questions
@@ -240,8 +240,8 @@ They act as a shared vocabulary. Saying "this is a Decorator around the reposito
 **Q: What is the "rule of three" and how does it relate to patterns?**
 It suggests waiting until a kind of duplication or variation appears about three times before abstracting it. By then the real shape of the variation is clear, so the pattern fits the actual need instead of a guess.
 
-**Q: Follow-up: why does a `@Transactional` method called from another method in the same Spring bean not start a transaction?**
-Spring applies transactions through a proxy wrapped around the bean. A call from inside the bean uses `this`, not the proxy, so the transactional advice never runs. Knowing the Proxy pattern makes this behaviour predictable rather than mysterious.
+**Q: Follow-up: you wrap a service in a `java.lang.reflect.Proxy` that opens a transaction around every call. Why does a method called from another method of the same service run without a transaction?**
+The transaction logic lives in the proxy's `InvocationHandler`, not in the service. A call from inside the service uses `this`, the real object, not the proxy, so the handler never sees it. Knowing the Proxy pattern makes this behaviour predictable rather than mysterious; the fix is to call through the proxy or move the inner method to another object.
 
 **Q: Follow-up: your Strategy map is keyed by strings and someone registers "UPl" by mistake. How would you prevent it?**
 Key the map by an `enum` such as `PaymentMethod`, ideally in an `EnumMap`, so an unknown key cannot compile. You can also validate at startup that every enum constant has a policy, which turns a missing registration into an immediate failure instead of a checkout-time error.
@@ -331,7 +331,7 @@ Masking test: true
 | Value rule | Worth it when change is frequent and painful |
 | Timing | Benefits grow with each variant; rule of three |
 | Interview | Name the force first, then the pattern, then the cost |
-| Modern Java | Lambdas, enums and records express patterns with less code |
+| Java 8 features | Lambdas, method references and enums express patterns with less code |
 
 ## Quiz
 
@@ -340,7 +340,7 @@ Masking test: true
   {"q": "What is the most commonly cited cost of applying a design pattern?", "options": ["Slower compilation", "Extra indirection that makes code harder to read", "It prevents unit testing", "It forces use of inheritance"], "answer": 1, "why": "Most patterns add interfaces and classes, so behaviour is spread out and harder to trace."},
   {"q": "In the checkout example, why did adding BNPL not risk breaking card fees?", "options": ["Because card fees were cached", "Because BNPL used a different currency", "Because BNPL was a new class and CheckoutService was not edited", "Because the switch had a default branch"], "answer": 2, "why": "Strategy let the new rule arrive as new code, leaving tested code untouched."},
   {"q": "Which situation is the strongest reason to introduce a pattern?", "options": ["The same kind of variation has already appeared several times", "The class is under 20 lines", "You might need flexibility someday", "A blog post recommended it"], "answer": 0, "why": "Repeated, real variation is the evidence that the indirection will pay off."},
-  {"q": "A @Transactional method is called from another method of the same Spring bean and no transaction starts. Which pattern explains why?", "options": ["Singleton", "Builder", "Observer", "Proxy"], "answer": 3, "why": "Transactions are applied by a proxy around the bean, and internal calls through this bypass it."},
+  {"q": "A transaction wrapper built with java.lang.reflect.Proxy does not run when one method of the real object calls another of its methods. Which pattern explains why?", "options": ["Singleton", "Builder", "Observer", "Proxy"], "answer": 3, "why": "The wrapper logic lives in the proxy; internal calls go through this, the real object, and bypass it."},
   {"q": "In the logging practice, how is a new 'add hostname' feature added?", "options": ["Edit ConsoleSink and every existing wrapper", "Write one new LogSink wrapper and include it where needed", "Subclass each existing combination", "Add a boolean flag to MaskCards"], "answer": 1, "why": "With Decorator, each feature is one wrapper that composes with all the others."}
 ]
 ```

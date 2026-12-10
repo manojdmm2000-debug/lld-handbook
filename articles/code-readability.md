@@ -44,7 +44,7 @@ A method is easiest to read when every line sits at the same level of detail. `c
 
 - **Shorter is not the goal.** Fewer lines can mean more decoding. Ten clear lines beat three cryptic ones, but padding with trivial wrappers is not readable either.
 - **Familiar idioms are allowed.** `for (int i = 0; i < n; i++)` with `i` is fine because every Java developer reads it instantly. The rule is about the reader's expected vocabulary, not about banning short names.
-- **`var` is a readability tool, both ways.** Local variable type inference (Java 10) removes noise in `var orders = new ArrayList<Order>()`, but `var x = service.process()` hides a type the reader needs. Use it when the right-hand side already shows the type.
+- **Explicit types are part of the explanation.** In Java 8 every local variable states its type, so `List<Order> pendingOrders = ...` documents an intermediate result for free. Remove the repetitive part instead: the diamond operator (`new ArrayList<>()`) and lambda parameter inference (`orders.forEach(o -> ...)`) keep declarations short. What hurts is a vague declaration such as `Object x = service.process()`, where neither the type nor the name helps. (Java 10 later added `var`; the same rule applies there.)
 - **Positive conditions read faster.** `if (ticket.isPaid())` is easier than `if (!ticket.isUnpaid())`; double negatives are a common source of bugs.
 
 > **Interview tip:** In a machine coding round, readability is part of the score. Interviewers skim your code in a few minutes. Enums instead of strings for states, guard clauses at the top of methods and well-named constants make your design visible at a glance, even if you run out of time.
@@ -117,11 +117,16 @@ class ParkingFeeCalculator {
     int feeFor(VehicleType vehicle, int minutesParked, boolean isWeekend) {
         if (minutesParked <= 0) return 0;
 
-        int billableHours = Math.ceilDiv(minutesParked, MINUTES_PER_HOUR);  // any part hour counts
+        int billableHours = ceilDiv(minutesParked, MINUTES_PER_HOUR);  // any part hour counts
         int hourlyRate = isWeekend ? vehicle.weekendHourlyRate : vehicle.weekdayHourlyRate;
         int dailyCap = isWeekend ? vehicle.weekendDailyCap : vehicle.weekdayDailyCap;
 
         return Math.min(billableHours * hourlyRate, dailyCap);
+    }
+
+    // Rounds a positive division up: 130 minutes / 60 = 3 billable hours.
+    private static int ceilDiv(int dividend, int divisor) {
+        return (dividend + divisor - 1) / divisor;
     }
 }
 ```
@@ -136,7 +141,7 @@ The four results match the first four from the old version. Each change removed 
 - **Enum instead of an int code.** `VehicleType.CAR` is self-explanatory, and the old `-1` for an unknown vehicle cannot happen any more because the compiler rejects anything that is not a `VehicleType`. The fifth call from the old version (`t == 3`) simply cannot be written.
 - **Data in one table.** All rates and caps sit in the enum, aligned in columns with a comment naming them. Adding a `TRUCK` is one line, and comparing bikes and cars is a glance down a column.
 - **Explaining variables.** `billableHours`, `hourlyRate` and `dailyCap` name each step. The final line, `Math.min(billableHours * hourlyRate, dailyCap)`, reads almost like the business rule.
-- **Library over idiom.** `Math.ceilDiv` (added in Java 18) states the intent "round up" directly; the short comment explains the business reason.
+- **Name the idiom.** The trick `(m + 59) / 60` appeared four times in the old code. Java 8 has no built-in "divide and round up" for ints (`Math.ceilDiv` only arrived in Java 18), so a three-line private helper called `ceilDiv` states the intent once; the comment at the call site explains the business reason.
 - **Names carry meaning.** `minutesParked` and `isWeekend` replace `m` and `w`, following [Naming Conventions](#naming-conventions).
 
 Adding "first 15 minutes free" is now an obvious one-line guard: `if (minutesParked <= FREE_MINUTES) return 0;`.
@@ -149,21 +154,24 @@ Adding "first 15 minutes free" is now an obvious one-line guard: `if (minutesPar
 // Positive conditions read faster than negative ones
 if (ticket.isPaid()) { exit(); }               // instead of: if (!ticket.isUnpaid())
 
-// One idea per line in streams
+// One idea per line in streams (with: import static java.util.stream.Collectors.toList;)
 List<String> overstayed = tickets.stream()
         .filter(Ticket::isActive)
         .filter(t -> t.minutesParked() > MAX_MINUTES)
         .map(Ticket::plateNumber)
-        .toList();
+        .collect(toList());
 
-// Avoid nested ternaries; use a switch expression
-int lanes = switch (vehicle) {
-    case BIKE -> 1;
-    case CAR -> 2;
-};
+// Avoid nested ternaries; let the enum carry the value
+enum VehicleType {
+    BIKE(1), CAR(2);
+    private final int lanes;
+    VehicleType(int lanes) { this.lanes = lanes; }
+    int lanes() { return lanes; }
+}
+int lanes = vehicle.lanes();
 ```
 
-Switch expressions (standard since Java 14) over an enum must be exhaustive, so the compiler rejects the code above if someone adds `TRUCK` without handling it. A classic `switch` statement gives no such check.
+A Java 8 `switch` statement over an enum is not checked for completeness: if someone adds `TRUCK` and forgets a `case`, it silently falls to `default` or does nothing. Putting the value on the enum constant fixes that, because `TRUCK` cannot compile without supplying its lanes. When a `switch` is still the clearest form, end it with `default: throw new IllegalStateException("unhandled " + vehicle);` so a missing case fails loudly.
 
 ## Diagram
 
@@ -171,7 +179,7 @@ Switch expressions (standard since Java 14) over an enum must be exhaustive, so 
 flowchart TD
     A["feeFor(vehicle, minutesParked, isWeekend)"] --> B{"minutesParked <= 0?"}
     B -->|Yes| C[return 0]
-    B -->|No| D["billableHours = Math.ceilDiv(minutesParked, MINUTES_PER_HOUR)"]
+    B -->|No| D["billableHours = ceilDiv(minutesParked, MINUTES_PER_HOUR)"]
     D --> E["hourlyRate and dailyCap from VehicleType by isWeekend"]
     E --> F["return Math.min(billableHours * hourlyRate, dailyCap)"]
 ```
@@ -191,11 +199,11 @@ Concrete trade-offs: the readable parking calculator is longer than the cryptic 
 
 ## Real-world usage
 
-- **`Math.ceilDiv`, `Math.floorMod` and `Math.clamp`** (Java 18, 8 and 21 respectively) exist so that common arithmetic idioms can be named instead of hand-rolled.
+- **`Math.floorMod`, `Math.addExact` and `Math.toIntExact`** (all Java 8) exist so that common arithmetic idioms, and their overflow checks, can be named instead of hand-rolled.
 - **`java.util.Objects.requireNonNull`** turns a null-check guard clause into one readable line at the top of constructors, and it is used throughout the JDK.
 - **Google Java Format** and the **Eclipse/IntelliJ formatters** enforce one layout automatically, removing style debates from code review.
 - **Checkstyle** and **PMD** flag readability problems such as magic numbers (`MagicNumber` check), excessive nesting and overly long methods.
-- **Records** (Java 16) and **switch expressions** (Java 14) were added largely to remove boilerplate and make data and branching code easier to read.
+- **`Comparator.comparing(...).thenComparing(...)`** (Java 8) turns a hand-written `compare` method full of `if` statements into a sort order that reads like its specification: `Comparator.comparing(Ticket::entryTime).thenComparing(Ticket::plateNumber)`.
 
 ## In an LLD interview
 
@@ -203,9 +211,9 @@ Readability is graded in every machine coding round, but some problems expose it
 
 - **Parking lot:** fee calculation is a magnet for magic numbers and nested `if`s on vehicle type and time. An enum with rates, or a pricing strategy per vehicle type, plus guard clauses, keeps it clear.
 - **ATM:** withdrawal checks (note multiples, balance, daily limit) are often written as one long condition returning integer codes. Guard clauses returning a `WithdrawalResult` enum make each rule a single readable line.
-- **Elevator or vending machine:** state handling written as `if (state == 2 && dir == 1)` is unreadable; an enum for states and directions, with a switch expression, makes the state machine reviewable.
+- **Elevator or vending machine:** state handling written as `if (state == 2 && dir == 1)` is unreadable; an enum for states and directions, with a `switch` statement or a method on each state constant, makes the state machine reviewable.
 
-**What to say:** "I keep methods at one level of abstraction and handle special cases with guard clauses at the top. States and categories are enums, not strings or ints, so invalid values cannot compile and switches are checked for exhaustiveness. Numbers that carry business meaning get named constants. If I need a comment to explain what a line does, I rename or extract instead and keep comments for the why."
+**What to say:** "I keep methods at one level of abstraction and handle special cases with guard clauses at the top. States and categories are enums, not strings or ints, so invalid values cannot compile, and each constant carries its own data so a new one cannot be half-defined. Numbers that carry business meaning get named constants. If I need a comment to explain what a line does, I rename or extract instead and keep comments for the why."
 
 **Red flags interviewers notice:**
 
@@ -218,7 +226,7 @@ Readability is graded in every machine coding round, but some problems expose it
 
 - **Magic numbers and codes.** `if (status == 3)` and `* 1.18` force readers to look elsewhere. Fix: named constants or enums.
 - **Deep nesting.** Four levels of `if` inside loops hide the main path. Fix: guard clauses and early `continue` or `return`.
-- **Nested ternaries.** `a ? b ? x : y : z` is a classic misread. Fix: `if` statements or a switch expression.
+- **Nested ternaries.** `a ? b ? x : y : z` is a classic misread. Fix: `if` statements or a `switch` statement.
 - **Inconsistent formatting.** Mixed brace styles and spacing make similar code look different. Fix: one automatic formatter, run in CI.
 - **Overlong stream pipelines with side effects.** A stream that filters, maps, logs and mutates external lists is harder to follow than a loop. Fix: keep lambdas pure, or use a loop.
 - **Abbreviations and single letters** in anything wider than a tiny scope. Fix: spell out the domain word (`minutesParked`, not `mp`).
@@ -233,7 +241,7 @@ A reader can understand what it does and why without tracing every line: clear n
 An early return or throw that handles a special or invalid case at the top of a method. It removes nesting, so the main logic sits at the first indentation level and reads straight down.
 
 **Q: Why replace integer codes with enums?**
-Enums are self-describing, carry related data and behaviour, and are type-checked, so invalid values cannot be passed. Switch expressions over enums are checked for exhaustiveness, which catches missing cases at compile time.
+Enums are self-describing, carry related data and behaviour, and are type-checked, so invalid values cannot be passed. When each constant supplies its data through the constructor, or implements an abstract method, a new constant that forgets it fails to compile.
 
 **Q: What is an explaining variable?**
 A local variable whose name describes an intermediate result, like `billableHours`. It breaks a complex expression into named steps, making the logic readable and easier to debug because you can inspect each step.
@@ -244,8 +252,8 @@ Not necessarily. Compressing logic into dense one-liners often hides intent. Aim
 **Q: How do you keep readability consistent across a team?**
 Agree on a style guide and enforce it with tools: an automatic formatter, static analysis such as Checkstyle or PMD, and code review that treats readability issues as real defects. Automating style frees review time for design.
 
-**Q: When is `var` good or bad for readability?**
-It helps when the type is obvious from the right-hand side, such as a constructor call, because it removes repetition. It hurts when the type is hidden behind a method call and the reader needs it to understand the code. It is only allowed for local variables, never for fields or parameters.
+**Q: Do explicit types help or hurt readability?**
+In Java 8 every local variable declares its type, and that usually helps: `Map<String, List<Ticket>> ticketsByPlate` tells the reader what the step produced. The repetitive part is removed with the diamond operator and inferred lambda parameters. Types hurt only when they are vague (`Object`, raw types) or so long that a small named class would explain the data better. Newer Java's `var` follows the same rule: use it only when the right-hand side already shows the type.
 
 **Q: Follow-up: a teammate says your extra variables and enum make the code slower. How do you answer?**
 Ask for a measurement. Local variables and enum field reads are trivially cheap and the JIT compiler optimises them away or keeps them in registers, so the readable version performs the same in practice. If profiling ever shows a real hot spot, optimise that one place and leave a comment explaining why.
@@ -335,7 +343,7 @@ class WithdrawalPolicy {
   {"q": "What is the main readability benefit of replacing t == 2 with VehicleType.CAR?", "options": ["It runs faster", "It is self-describing and invalid values cannot compile", "It uses less memory", "It removes the need for tests"], "answer": 1, "why": "Enums name the concept and the type system rejects anything that is not a valid constant."},
   {"q": "Which technique removes deep nesting at the start of a method?", "options": ["Guard clauses with early return", "Nested ternaries", "Longer variable names", "Adding comments to each else"], "answer": 0, "why": "Handling special cases early keeps the main path at the top indentation level."},
   {"q": "In the readable version, why name the intermediate result billableHours?", "options": ["Java requires it", "To make the code shorter", "It explains a step of the calculation so the final formula reads like the rule", "To avoid integer overflow"], "answer": 2, "why": "Explaining variables give names to steps, making complex expressions easy to follow."},
-  {"q": "Which use of var hurts readability most?", "options": ["var orders = new ArrayList<Order>();", "var name = \"Asha\";", "for (var entry : map.entrySet())", "var x = service.process(input);"], "answer": 3, "why": "The type and meaning of x are hidden behind a method call, so the reader has to look elsewhere."},
-  {"q": "A switch over an enum must handle every constant or fail to compile. Which construct gives this check?", "options": ["A switch statement with a default branch", "A chain of if-else on ordinal()", "A switch expression without a default branch", "A nested ternary"], "answer": 2, "why": "Switch expressions over enums must be exhaustive, so a missing constant is a compile error."}
+  {"q": "Which declaration hurts readability most?", "options": ["List<Order> orders = new ArrayList<>();", "String name = \"Asha\";", "for (Map.Entry<String, Integer> entry : map.entrySet())", "Object x = service.process(input);"], "answer": 3, "why": "Neither the type nor the name of x says what it holds, so the reader has to look elsewhere."},
+  {"q": "In Java 8 you want adding a new enum constant to fail compilation until its value is supplied. Which construct gives this check?", "options": ["A switch statement with a default branch", "A chain of if-else on ordinal()", "A constructor parameter (or abstract method) on the enum that every constant must supply", "A nested ternary"], "answer": 2, "why": "Each constant must call the constructor or implement the method, so a missing value is a compile error; a Java 8 switch statement is not checked for completeness."}
 ]
 ```

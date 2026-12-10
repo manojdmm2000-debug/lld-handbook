@@ -61,7 +61,7 @@ import java.util.*;
 // Written straight from the prompt: one class, dispatch and movement tangled together.
 class ElevatorSystem {
     int[] floors = {4, 0};                      // two cars, hard-coded
-    List<List<Integer>> stops = List.of(new ArrayList<>(), new ArrayList<>());
+    List<List<Integer>> stops = Arrays.<List<Integer>>asList(new ArrayList<>(), new ArrayList<>());
 
     void call(int floor) {
         int car = Math.abs(floors[0] - floor) <= Math.abs(floors[1] - floor) ? 0 : 1;
@@ -154,7 +154,8 @@ class NearestIdleFirst implements DispatchStrategy {
     public Elevator choose(List<Elevator> cars, int floor) {
         return cars.stream().min(Comparator
             .comparingInt((Elevator e) -> e.direction() == Direction.IDLE ? 0 : 1)
-            .thenComparingInt(e -> Math.abs(e.floor() - floor))).orElseThrow();
+            .thenComparingInt(e -> Math.abs(e.floor() - floor)))
+            .orElseThrow(() -> new IllegalStateException("no elevators"));
     }
 }
 
@@ -179,7 +180,7 @@ class ElevatorController {
 public class Main {
     public static void main(String[] args) {
         ElevatorController controller = new ElevatorController(
-            List.of(new Elevator(0, 0), new Elevator(1, 8)), new NearestIdleFirst());
+            Arrays.asList(new Elevator(0, 0), new Elevator(1, 8)), new NearestIdleFirst());
         controller.hallCall(6);
         controller.hallCall(2);
         controller.tick(2);
@@ -210,7 +211,7 @@ Trace it aloud, as you should in the interview. Car 1 at floor 8 is nearer to 6,
 
 **Step 7, extend and stress.** Typical follow-ups and where they land:
 
-- **Directional hall buttons:** add a `Request(floor, direction)` record and let the strategy prefer cars already moving that way.
+- **Directional hall buttons:** add an immutable `Request(floor, direction)` value class and let the strategy prefer cars already moving that way.
 - **New dispatch rules:** new `DispatchStrategy` implementations; `Elevator` does not change.
 - **Doors and maintenance:** give `Elevator` a small [state machine](#state-diagram) (`MOVING`, `DOORS_OPEN`, `MAINTENANCE`) and have strategies skip cars in maintenance.
 - **Real concurrent button presses:** keep a single thread driving `tick`, and have button threads put calls on a `BlockingQueue` that the tick thread drains, so `Elevator` stays single-threaded.
@@ -272,7 +273,7 @@ Trade-off: the method costs about ten minutes of talk before code. That pays bac
 - **Design documents** at many companies use the same skeleton as step 1. The Kubernetes Enhancement Proposal (KEP) template has explicit "Goals" and "Non-Goals" sections, which is the in-scope and out-of-scope list.
 - **Elevator scheduling as a named idea:** the Linux kernel calls its block I/O schedulers "elevators" (the code lives in `block/elevator.c`), because disk-head scheduling borrowed the SCAN idea from lifts.
 - **`java.util.NavigableSet`** (implemented by `TreeSet` and `ConcurrentSkipListSet`) provides `higher`, `lower`, `ceiling` and `floor`, the exact queries an elevator needs.
-- **Strategy for policy:** `java.util.Comparator` and Spring's many pluggable interfaces (for example a `TaskScheduler` implementation) show the same "keep the rule behind an interface" move as `DispatchStrategy`.
+- **Strategy for policy:** `java.util.Comparator` and the JDK's pluggable `RejectedExecutionHandler` for `ThreadPoolExecutor` show the same "keep the rule behind an interface" move as `DispatchStrategy`.
 - **Walking skeleton:** teams often build a thin end-to-end slice first and widen it later, which is step 6's "one working flow over many half-flows".
 
 ## In an LLD interview
@@ -340,14 +341,19 @@ Apply the full method to "Design a parking lot". Assume the interviewer says: on
 <details>
 <summary>Show solution</summary>
 
-Entities: `Vehicle` and `Ticket` are values (records); `Spot` has state (occupied or free); `ParkingLot` is the entry point that owns spots and active tickets. Allocation and pricing go behind `SpotAllocationStrategy` and `FeePolicy`. The scenario fills the only large spot, rejects a second large vehicle, frees the spot on exit and charges three hours, then admits the waiting van.
+Entities: `Vehicle` and `Ticket` are values (immutable final classes); `Spot` has state (occupied or free); `ParkingLot` is the entry point that owns spots and active tickets. Allocation and pricing go behind `SpotAllocationStrategy` and `FeePolicy`. The scenario fills the only large spot, rejects a second large vehicle, frees the spot on exit and charges three hours, then admits the waiting van.
 
 ```java
 import java.util.*;
 
 enum Size { SMALL, MEDIUM, LARGE }
 
-record Vehicle(String plate, Size size) {}
+final class Vehicle {
+    private final String plate; private final Size size;
+    Vehicle(String plate, Size size) { this.plate = plate; this.size = size; }
+    String plate() { return plate; }
+    Size size() { return size; }
+}
 
 class Spot {
     private final String id; private final Size size; private Vehicle parked;
@@ -358,7 +364,16 @@ class Spot {
     void free() { parked = null; }
 }
 
-record Ticket(int number, Vehicle vehicle, Spot spot, int entryHour) {}
+final class Ticket {
+    private final int number, entryHour; private final Vehicle vehicle; private final Spot spot;
+    Ticket(int number, Vehicle vehicle, Spot spot, int entryHour) {
+        this.number = number; this.vehicle = vehicle; this.spot = spot; this.entryHour = entryHour;
+    }
+    int number() { return number; }
+    Vehicle vehicle() { return vehicle; }
+    Spot spot() { return spot; }
+    int entryHour() { return entryHour; }
+}
 
 interface SpotAllocationStrategy { Optional<Spot> pick(List<Spot> spots, Vehicle v); }
 
@@ -410,17 +425,20 @@ class ParkingLot {
 
 public class Main {
     public static void main(String[] args) {
-        List<Spot> spots = List.of(new Spot("A1", Size.SMALL), new Spot("A2", Size.MEDIUM),
-                                   new Spot("B1", Size.LARGE));
-        ParkingLot lot = new ParkingLot(spots, new FirstFit(),
-            new HourlyFee(Map.of(Size.SMALL, 20, Size.MEDIUM, 30, Size.LARGE, 50)));
+        List<Spot> spots = Arrays.asList(new Spot("A1", Size.SMALL), new Spot("A2", Size.MEDIUM),
+                                         new Spot("B1", Size.LARGE));
+        Map<Size, Integer> rates = new EnumMap<>(Size.class);
+        rates.put(Size.SMALL, 20);
+        rates.put(Size.MEDIUM, 30);
+        rates.put(Size.LARGE, 50);
+        ParkingLot lot = new ParkingLot(spots, new FirstFit(), new HourlyFee(rates));
 
         Vehicle bike = new Vehicle("KA-01", Size.SMALL);
         Vehicle car = new Vehicle("KA-02", Size.MEDIUM);
         Vehicle bus = new Vehicle("KA-03", Size.LARGE);
         Vehicle van = new Vehicle("KA-04", Size.LARGE);
 
-        for (Vehicle v : List.of(bike, car, bus, van)) {
+        for (Vehicle v : Arrays.asList(bike, car, bus, van)) {
             String result = lot.enter(v, 9)
                 .map(t -> "ticket " + t.number() + " at " + t.spot().id())
                 .orElse("lot full for " + v.size());

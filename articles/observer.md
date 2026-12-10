@@ -39,7 +39,7 @@ Observer defines a **one-to-many dependency**: when the subject's state changes,
 - **Synchronous vs asynchronous.** Synchronous observers run on the caller's thread, in the same call. Asynchronous delivery hands each event to an executor or queue, so a slow observer cannot block the subject, at the cost of ordering and error-handling complexity.
 - **Typed listeners vs generic events.** One interface per event (`StockListener`) is type-safe and explicit. A generic `EventBus` with `publish(Object event)` is flexible but hides who listens to what.
 - **Direct Observer vs publish-subscribe.** In classic Observer the subscriber registers with the subject itself. In pub-sub a broker or event bus sits in between, so publishers and subscribers do not know each other at all; across processes this becomes Kafka topics or a message queue.
-- **Reactive streams.** Adds back-pressure: the subscriber tells the publisher how many items it can take, as in `java.util.concurrent.Flow`.
+- **Reactive streams.** Adds back-pressure: the subscriber tells the publisher how many items it can take, as in the Reactive Streams interfaces (libraries such as RxJava on Java 8; the JDK added them as `java.util.concurrent.Flow` in Java 9).
 
 > **Key insight:** Observer trades an explicit call chain for an implicit one. You gain freedom to add reactions without editing the subject, but reading `restock()` no longer tells you that an email gets sent. Budget for logging and clear naming to compensate.
 
@@ -114,7 +114,7 @@ class Inventory {
         stock += qty;
         if (wasEmpty) {
             // copy so a listener may unsubscribe while we notify
-            for (StockListener l : List.copyOf(listeners)) {
+            for (StockListener l : new ArrayList<>(listeners)) {
                 l.onRestock(sku, stock);
             }
         }
@@ -224,10 +224,9 @@ Trade-off in concrete terms: the inventory class goes from importing three servi
 
 - `java.beans.PropertyChangeSupport` and `java.beans.PropertyChangeListener` implement Observer for bean properties, carrying a `PropertyChangeEvent` with the old and new values.
 - Swing and AWT listener interfaces such as `ActionListener` and `MouseListener` are observers registered on components with `addActionListener` and similar methods.
-- `java.util.concurrent.Flow` (Java 9) defines `Publisher`, `Subscriber`, and `Subscription`, the Reactive Streams interfaces, with back-pressure through `Subscription.request(n)`. `SubmissionPublisher` is the JDK implementation.
-- Spring's `ApplicationEventPublisher` lets a bean publish events, and beans with `@EventListener` methods (or implementing `ApplicationListener`) observe them without referencing the publisher.
-- Jakarta Servlet's `ServletContextListener` and `HttpSessionListener` let an application observe container lifecycle events such as startup and session creation.
-- `java.util.Observer` and `java.util.Observable` still exist but have been deprecated since Java 9.
+- `java.util.logging.Logger` notifies every attached `Handler` (console, file, socket) of each published `LogRecord`; handlers are added and removed with `addHandler` and `removeHandler`, and the logger never knows what they do with the record.
+- `java.util.prefs.Preferences.addPreferenceChangeListener` registers observers that receive a `PreferenceChangeEvent` whenever a stored preference changes.
+- `java.util.Observer` and `java.util.Observable` exist in Java 8 but are a weak foundation (a class you must extend, unspecified notification order); they were deprecated in Java 9.
 
 ## In an LLD interview
 
@@ -287,7 +286,7 @@ Unsubscribe when the screen closes, ideally in one lifecycle hook so it cannot b
 
 Design the bid notification part of an online auction. When a bid higher than the current highest is placed, every subscribed bidder except the one who placed it should see the new amount. A failing listener (an audit service that is down) must not stop other bidders from being notified. Bidders can unsubscribe, and once the auction is closed no bids are accepted and all subscriptions are dropped.
 
-**Hint:** Update the highest bid before notifying, pass an immutable `BidEvent` record, and wrap each callback in `try/catch`.
+**Hint:** Update the highest bid before notifying, pass an immutable `BidEvent` object, and wrap each callback in `try/catch`.
 
 <details>
 <summary>Show solution</summary>
@@ -298,7 +297,14 @@ Design the bid notification part of an online auction. When a bid higher than th
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 
-record BidEvent(String item, String bidder, int amount) {}
+final class BidEvent {
+    private final String item, bidder;
+    private final int amount;
+    BidEvent(String item, String bidder, int amount) { this.item = item; this.bidder = bidder; this.amount = amount; }
+    String item() { return item; }
+    String bidder() { return bidder; }
+    int amount() { return amount; }
+}
 
 interface AuctionListener {
     void onBid(BidEvent event);
@@ -388,7 +394,7 @@ asha bids 150: false
 | Variants | Push/pull, sync/async, typed listener/event bus, reactive with back-pressure |
 | Safety | Snapshot or `CopyOnWriteArrayList`; `try/catch` per listener; notify after state is consistent |
 | Leak risk | Unsubscribe short-lived observers |
-| JDK | `PropertyChangeListener`, `Flow`; `Observable` deprecated since Java 9 |
+| JDK | `PropertyChangeListener`, AWT/Swing listeners, logging `Handler`s; avoid `Observable` |
 | Vs Mediator | Broadcast vs coordination |
 
 ## Quiz
@@ -398,7 +404,7 @@ asha bids 150: false
   {"q": "What does the subject depend on in the Observer pattern?", "options": ["Every concrete observer class", "Only the observer interface", "A database of subscribers", "The client that created it"], "answer": 1, "why": "Depending only on the interface lets you add observers without changing the subject."},
   {"q": "Why iterate over a copy of the listener list when notifying?", "options": ["Copies are faster than ArrayList", "To sort observers by priority", "So an observer can unsubscribe during notification without a ConcurrentModificationException", "Because Java forbids iterating fields"], "answer": 2, "why": "Modifying an ArrayList while iterating it with for-each fails fast."},
   {"q": "Which JDK type has been deprecated since Java 9?", "options": ["java.util.Observable", "java.beans.PropertyChangeListener", "java.util.concurrent.Flow", "java.util.EventListener"], "answer": 0, "why": "Observable was deprecated because its class-based, limited event model and unspecified ordering made it a poor foundation."},
-  {"q": "Which feature does java.util.concurrent.Flow add over a plain listener interface?", "options": ["Automatic persistence of events", "Back-pressure: subscribers request how many items they can handle", "Guaranteed exactly-once delivery across machines", "Compile-time checking of event order"], "answer": 1, "why": "Subscription.request(n) lets a subscriber control the rate at which a publisher sends items."},
+  {"q": "Which JDK class can a subject hold to manage its PropertyChangeListeners and fire events carrying old and new values?", "options": ["java.util.EventObject", "java.beans.PropertyChangeSupport", "java.util.concurrent.Phaser", "java.lang.ref.WeakReference"], "answer": 1, "why": "PropertyChangeSupport keeps the listener list and builds a PropertyChangeEvent with the property name, old value and new value."},
   {"q": "An SMS observer is slow and checkout latency spikes. Which fix best keeps Observer's decoupling?", "options": ["Call the SMS gateway directly from OrderService", "Remove the other observers", "Make OrderService extend Observable", "Dispatch notifications to an executor or queue so the subject returns immediately"], "answer": 3, "why": "Asynchronous delivery stops one slow listener from blocking the publisher and other listeners."}
 ]
 ```

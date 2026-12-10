@@ -24,7 +24,7 @@ A school's grading module declares `public static final int[] PASS_MARKS = {35, 
 
 ### Final reference versus immutable object
 
-For a reference type, `final` freezes the *reference*, not the *object*. `final List<Integer> marks = new ArrayList<>()` can still have elements added; it just can't be pointed at a different list. To get an object that can't change, you need [Immutability](#immutability): final fields, no mutators, immutable or defensively copied contents, and unmodifiable collections such as `List.of(...)`.
+For a reference type, `final` freezes the *reference*, not the *object*. `final List<Integer> marks = new ArrayList<>()` can still have elements added; it just can't be pointed at a different list. To get an object that can't change, you need [Immutability](#immutability): final fields, no mutators, immutable or defensively copied contents, and unmodifiable collections such as `Collections.unmodifiableList(...)`.
 
 > **Key insight:** `final` is a promise about a *variable*, immutability is a promise about an *object*. A final field holding a mutable `ArrayList` is final but not immutable; a non-final local holding a `String` points to an immutable object. Interviewers love this distinction because most candidates blur it.
 
@@ -51,8 +51,8 @@ The Java Memory Model gives `final` fields a special guarantee: once a construct
 - `String`, `Integer`, `LocalDate` and most `java.time` classes are `final`, so nobody can subclass them and break their immutability or security assumptions.
 - Making a method `final` protects the algorithm in a [Template Method](#template-method); `private` and `static` methods are effectively non-overridable already.
 - *Effective Java*'s advice: design and document for inheritance, or else prohibit it. Making classes `final` by default and opening them deliberately is a sound policy.
-- Records and enums are implicitly final (an enum whose constants have bodies is implicitly sealed instead).
-- `sealed` (Java 17) is the middle ground: subclassing allowed, but only by a listed set of classes. See [Inheritance](#inheritance).
+- Enums are implicitly final unless a constant has a class body; even then nothing outside the enum can extend it, because enum constructors are private. (Records, added in later Java versions, are implicitly final too.)
+- In Java 8 the only middle ground between "open" and `final` is a package-private constructor, which limits subclasses to the same package. (Newer Java versions add a modifier that names the permitted subclasses explicitly.) See [Inheritance](#inheritance).
 
 > **Interview tip:** When you write a domain class in an interview, write `private final` on every field that never changes after construction (IDs, creation time, owner). It takes no time, documents intent, and lets you say "this class is safe to share once constructed" when concurrency comes up.
 
@@ -65,7 +65,7 @@ import java.util.*;
 
 class GradingRules {
     public static final int[] PASS_MARKS = {35, 40, 50};        // primary, middle, senior
-    public static final List<String> SUBJECTS = new ArrayList<>(List.of("Maths", "Science"));
+    public static final List<String> SUBJECTS = new ArrayList<>(Arrays.asList("Maths", "Science"));
 }
 
 public class Main {
@@ -99,8 +99,10 @@ import java.util.*;
 import java.util.function.*;
 
 final class GradingRules {
-    private static final List<Integer> PASS_MARKS = List.of(35, 40, 50);
-    static final List<String> SUBJECTS = List.of("Maths", "Science");
+    private static final List<Integer> PASS_MARKS =
+            Collections.unmodifiableList(Arrays.asList(35, 40, 50));
+    static final List<String> SUBJECTS =
+            Collections.unmodifiableList(Arrays.asList("Maths", "Science"));
 
     private GradingRules() {}                       // no instances
     static int passMark(int level) { return PASS_MARKS.get(level); }
@@ -115,7 +117,7 @@ class ReportCard {
         if (level < 0 || level > 2) throw new IllegalArgumentException("bad level");
         this.rollNo = rollNo;
         this.level = level;
-        this.marks = Map.copyOf(marks);             // defensive, unmodifiable copy
+        this.marks = Collections.unmodifiableMap(new HashMap<>(marks)); // defensive, unmodifiable copy
     }
 
     public final boolean passedAll() {              // subclasses may not change the rule
@@ -133,7 +135,9 @@ class HonoursReportCard extends ReportCard {
 
 public class Main {
     public static void main(String[] args) {
-        Map<String, Integer> input = new HashMap<>(Map.of("Maths", 45, "Science", 62));
+        Map<String, Integer> input = new HashMap<>();
+        input.put("Maths", 45);
+        input.put("Science", 62);
         ReportCard card = new HonoursReportCard("S-17", input);
         input.put("Maths", 10);                      // caller's map changes, card does not
         System.out.println(card.rollNo() + " passed all? " + card.passedAll() + " " + new TreeMap<>(card.marks()));
@@ -164,7 +168,7 @@ Rejected: marks are unmodifiable
 Maths with bonus: 50
 ```
 
-`final` fields plus `List.of` and `Map.copyOf` give real constancy. The private constructor and `final class` stop anyone from instantiating or subclassing the rules holder. `passedAll()` is `final`, so the honours subclass can't sneak in a softer rule (45 is below the senior pass mark of 50, so the answer stays `false`). The caller's later `input.put` has no effect because the card copied the map. The lambda captures an effectively final local.
+`final` fields plus `Collections.unmodifiableList` and an unmodifiable copy of the map (`Collections.unmodifiableMap(new HashMap<>(marks))`) give real constancy. The private constructor and `final class` stop anyone from instantiating or subclassing the rules holder. `passedAll()` is `final`, so the honours subclass can't sneak in a softer rule (45 is below the senior pass mark of 50, so the answer stays `false`). The caller's later `input.put` has no effect because the card copied the map. The lambda captures an effectively final local.
 
 ## Diagram
 
@@ -198,8 +202,8 @@ classDiagram
 
 | Use final | Be careful |
 |---|---|
-| Fields that should never change after construction (most of them) | Frameworks that need to proxy or subclass: Spring's CGLIB proxies and Hibernate's lazy-loading proxies cannot handle final classes or final methods |
-| Classes not designed for extension | Libraries where users legitimately need to extend; consider `sealed` or an interface |
+| Fields that should never change after construction (most of them) | Frameworks that proxy by generating subclasses (some DI and AOP containers, Hibernate's lazy-loading proxies) cannot handle final classes or final methods |
+| Classes not designed for extension | Libraries where users legitimately need to extend; consider an interface or a package-private constructor |
 | Template methods whose algorithm must stay fixed | Mocking final classes in tests needs Mockito's inline mock maker (the default since Mockito 5) |
 | Constants (`static final` plus an immutable value) | Arrays and mutable collections behind `final` references |
 
@@ -209,8 +213,8 @@ Trade-off: `final` everywhere on local variables adds visual noise for little ga
 
 - **`java.lang.String`, `Integer`, `java.time.LocalDate`** are final classes, which protects their immutability and the security checks that rely on strings (class names, file paths).
 - **`java.lang.Math`** and **`java.util.Objects`** are final utility classes with private constructors.
-- **Records** (Java 16) are implicitly final and their component fields are `private final`, making `final` the default for data carriers.
-- **Spring AOP** uses CGLIB subclass proxies for classes without interfaces; final methods on such beans are not intercepted, so annotations like `@Transactional` on a final method silently do nothing.
+- **`Integer.MAX_VALUE` and `Math.PI`** are `public static final` compile-time constants, so their values are inlined into every class that uses them.
+- **`java.lang.reflect.Proxy`** builds proxies only for interfaces, never by subclassing, so it works even when the implementation class is final; subclass-based proxy generators cannot proxy a final class at all and cannot intercept final methods.
 - **Hibernate** recommends against final entity classes and final persistent getters, because it generates runtime subclasses as lazy-loading proxies.
 
 ## In an LLD interview
@@ -218,7 +222,7 @@ Trade-off: `final` everywhere on local variables adds visual noise for little ga
 `final` is a small keyword that signals design maturity:
 
 - **Parking lot:** `Ticket` with final `ticketId`, `entryTime` and `spotId`; only `exitTime` and `status` change. Saying which fields are final shows you have thought about the entity's lifecycle.
-- **Splitwise / payments:** `Money` and `Split` as final classes (or records) with final fields, so amounts can be shared between expenses without aliasing bugs.
+- **Splitwise / payments:** `Money` and `Split` as final classes with final fields, so amounts can be shared between expenses without aliasing bugs.
 - **Logger or notification template:** a final `send()` or `log()` method in an abstract base class, so subclasses can't skip filtering, auditing or rate-limit checks.
 
 **What to say:** "I make fields final unless they genuinely change, and classes final unless they're designed for extension. Final references don't make objects immutable, so collections are copied into unmodifiable lists in the constructor. Template methods that enforce rules are final. A side benefit is that objects made only of final fields of immutable types are safe to share between threads after construction."
@@ -228,15 +232,15 @@ Trade-off: `final` everywhere on local variables adds visual noise for little ga
 - `public static final` arrays or mutable lists presented as constants.
 - Claiming a class is immutable because its fields are final while it exposes a mutable list.
 - No `final` anywhere, including on IDs and timestamps.
-- Final classes or methods on Spring beans or JPA entities that need proxying.
+- Final classes or methods on ORM entities or container-managed services that a framework must proxy by subclassing.
 
 ## Common mistakes
 
 - **Thinking `final` makes an object immutable.** It freezes the reference. Fix: use immutable types or unmodifiable copies for the contents.
 - **Public static final arrays.** Array elements are always writable. Fix: expose an unmodifiable `List` instead.
-- **Storing caller-supplied collections directly in final fields.** The caller can still mutate them. Fix: copy with `List.copyOf` or `Map.copyOf`.
+- **Storing caller-supplied collections directly in final fields.** The caller can still mutate them. Fix: copy into a new collection and wrap it, e.g. `Collections.unmodifiableList(new ArrayList<>(list))`.
 - **Letting `this` escape from the constructor.** The final-field visibility guarantee only holds if no other thread sees the object before construction finishes. Fix: register listeners or start threads after construction.
-- **Making JPA entities or proxied Spring beans final.** Proxies need to subclass them. Fix: keep those classes and their proxied methods non-final.
+- **Making ORM entities or subclass-proxied services final.** Proxies need to subclass them. Fix: keep those classes and their proxied methods non-final.
 - **Working around effectively-final with mutable holders.** A one-element array inside a lambda brings back shared mutable state. Fix: restructure, for example with a stream reduction.
 - **Confusing `final`, `finally` and `finalize`.** Fix: remember they are a modifier, a block and a deprecated GC hook respectively.
 
@@ -246,7 +250,7 @@ Trade-off: `final` everywhere on local variables adds visual noise for little ga
 `final` is a modifier that prevents reassignment, overriding or subclassing. `finally` is a block after `try` that runs whether or not an exception is thrown. `finalize` is a deprecated `Object` method once called by the GC before reclaiming an object.
 
 **Q: Does a final `List` field make the list immutable?**
-No. It stops the field from pointing to another list, but `add` and `remove` still work. Use `List.of` or `List.copyOf` for an unmodifiable list, and make the elements immutable too.
+No. It stops the field from pointing to another list, but `add` and `remove` still work. Copy it and wrap it with `Collections.unmodifiableList(new ArrayList<>(list))` for an unmodifiable list, and make the elements immutable too.
 
 **Q: Why is `String` final?**
 So no subclass can break its immutability, which the JDK relies on for security (class names, file paths, network hosts), for safe sharing across threads, and for using strings as hash keys and in the string pool.
@@ -260,8 +264,8 @@ Yes, that is the normal way to set a blank final field. Every constructor path m
 **Q: How does `final` relate to thread safety?**
 The Java Memory Model guarantees that a properly constructed object's final fields are visible to all threads without locks. Objects whose state lives entirely in final fields of immutable types can therefore be shared freely.
 
-**Q: Why might you avoid `final` on a Spring service class?**
-Spring creates CGLIB subclass proxies for beans that need AOP (transactions, caching) and don't use interface proxies. A final class cannot be proxied at all, and final methods are not intercepted, so features like `@Transactional` silently stop working on them.
+**Q: Why might you avoid `final` on a class that a framework proxies?**
+Some containers and ORMs add behaviour (transactions, caching, lazy loading) by generating a subclass at runtime and overriding its methods. A final class cannot be proxied that way at all, and final methods are not intercepted, so the added behaviour silently stops working on them. A JDK `java.lang.reflect.Proxy` avoids the issue by proxying an interface instead of the class.
 
 **Q: Follow-up: a library changes `public static final int MAX_STUDENTS = 40` to 45, but an app using it still enforces 40. Why?**
 `MAX_STUDENTS` is a compile-time constant, so its value was inlined into the app's bytecode at compile time. Until the app is recompiled against the new library it keeps 40. Values that may change should be exposed through a method or a non-constant field.
@@ -294,7 +298,7 @@ final class Ride {
         if (surge < 1.0 || surge > MAX_SURGE) throw new IllegalArgumentException("surge out of range: " + surge);
         if (stops.size() < 2) throw new IllegalArgumentException("need pickup and drop");
         this.riderId = riderId;
-        this.stops = List.copyOf(stops);
+        this.stops = Collections.unmodifiableList(new ArrayList<>(stops));
         this.surge = surge;
     }
 
@@ -311,7 +315,7 @@ final class Ride {
 
 public class Main {
     public static void main(String[] args) {
-        List<String> input = new ArrayList<>(List.of("Airport", "Hotel"));
+        List<String> input = new ArrayList<>(Arrays.asList("Airport", "Hotel"));
         Ride ride = new Ride("R-9", input, 1.5);
         input.add("Casino");                                   // caller mutates its own list
         Ride detour = ride.withStop("Pharmacy");
@@ -324,7 +328,7 @@ public class Main {
             System.out.println("Rejected: stops are unmodifiable");
         }
         try {
-            new Ride("R-10", List.of("A", "B"), 4.0);
+            new Ride("R-10", Arrays.asList("A", "B"), 4.0);
         } catch (IllegalArgumentException e) {
             System.out.println("Rejected: " + e.getMessage());
         }
@@ -348,7 +352,7 @@ Rejected: surge out of range: 4.0
 | Variable | No reassignment |
 | Field | Assigned exactly once by end of construction (definite assignment) |
 | Method | No overriding |
-| Class | No subclassing; `sealed` for a controlled list |
+| Class | No subclassing; package-private constructor to limit subclasses to one package |
 | Reference vs object | `final` freezes the reference only |
 | Constants | Primitive or String `static final` constants are inlined into callers |
 | Lambdas | Capture final or effectively final locals |

@@ -13,7 +13,7 @@ A hospital's appointment service needs a slot repository to reserve time slots, 
 
 ## The idea
 
-Both styles are forms of [Dependency Injection (DI)](#dependency-injection-di). They differ in *when* the dependency arrives and *whether it can be missing*. The rule of thumb, which the Spring reference documentation also gives, is: **constructors for mandatory dependencies, setters for optional ones**.
+Both styles are forms of [Dependency Injection (DI)](#dependency-injection-di). They differ in *when* the dependency arrives and *whether it can be missing*. The widely used rule of thumb, which the documentation of the major Java DI containers also recommends, is: **constructors for mandatory dependencies, setters for optional ones**.
 
 ### Terminology
 
@@ -42,8 +42,8 @@ Both styles are forms of [Dependency Injection (DI)](#dependency-injection-di). 
 - **Constructor with a null check:** `Objects.requireNonNull(repo, "repo")` turns a missing dependency into an immediate, named failure.
 - **Setter with a default:** the field starts as a Null Object (a no-op lambda) and the setter replaces it, so no method needs an `if (x != null)` check.
 - **Method (parameter) injection:** the dependency is passed to the one method that uses it. Good when it changes per call, like the current user.
-- **Field injection:** a framework sets a private field by reflection (`@Autowired private SlotRepository repo;`). It looks tidy but hides dependencies from the API, prevents `final`, makes plain unit tests need reflection or a container, and hides "too many dependencies" because a tenth field costs nothing visually. Keep it, if at all, for test classes or framework glue.
-- **Builder for configuration:** when a class has many *configuration values* (not services), a [Builder](#builder) or a settings record is better than either long constructors or many setters.
+- **Field injection:** a framework sets a private field by reflection, usually one marked with an injection annotation. It looks tidy but hides dependencies from the API, prevents `final`, makes plain unit tests need reflection or a container, and hides "too many dependencies" because a tenth field costs nothing visually. Keep it, if at all, for test classes or framework glue.
+- **Builder for configuration:** when a class has many *configuration values* (not services), a [Builder](#builder) or an immutable settings object is better than either long constructors or many setters.
 
 ### Relation to neighbouring ideas
 
@@ -169,7 +169,7 @@ If a constructor grows past four or five parameters, do not switch to setters to
 
 - Ask whether the class has more than one responsibility and split it.
 - Group collaborators that always travel together behind one interface (a facade).
-- For many configuration values, pass one immutable settings record or use a builder.
+- For many configuration values, pass one immutable settings object or use a builder.
 
 ### Setter injection's legitimate uses
 
@@ -221,11 +221,10 @@ Concrete trade-off: with constructor injection, a test writes `new AppointmentSe
 
 ## Real-world usage
 
-- **Spring Framework:** the reference documentation recommends constructor injection for mandatory dependencies and setter methods for optional ones. Since Spring 4.3, a single constructor is used for autowiring without `@Autowired`.
-- **Spring optional dependencies:** `@Autowired(required = false)` on a setter, or injecting `Optional<T>` or `ObjectProvider<T>`, expresses "use it if a bean exists".
-- **Spring circular references:** a constructor-injection cycle fails at startup with `BeanCurrentlyInCreationException`, and since Spring Boot 2.6 circular references are prohibited by default (`spring.main.allow-circular-references` re-enables them).
+- **JDK `ThreadPoolExecutor`:** what the pool needs to exist (core and max size, `BlockingQueue`, optionally a `ThreadFactory` and `RejectedExecutionHandler`) goes through the constructor, while tunables can be changed later through setters such as `setCorePoolSize`, `setMaximumPoolSize` and `setRejectedExecutionHandler`.
+- **JDK `java.util.logging.Logger`:** a logger works with no handlers of its own (records flow to its parent's handlers), and `addHandler`, `setFilter` and `setLevel` attach optional behaviour after creation: setter-style injection for optional collaborators.
 - **Google Guice:** supports constructor, method and field injection via `@Inject`; `@Inject(optional = true)` is allowed on methods and fields but not on constructors, matching the "constructors are for required dependencies" rule.
-- **Lombok `@RequiredArgsConstructor`** generates a constructor for all `final` fields, a common way to keep Spring services on constructor injection without boilerplate.
+- **Hand-written composition roots:** in plain Java 8 services, `main` calls the constructors directly, so a missing required argument is a compile error, the strongest form of "constructor = required".
 - **Jakarta CDI** offers the same three forms: a bean constructor annotated with `@Inject`, initializer methods, and injected fields.
 
 ## In an LLD interview
@@ -267,13 +266,13 @@ For optional dependencies that have a sensible default, or when a dependency mus
 It hides dependencies from the class's API, prevents `final` fields, and makes the class hard to construct without a framework or reflection. It also hides when a class has accumulated too many dependencies.
 
 **Q: How does constructor injection affect circular dependencies?**
-With constructor injection, A needing B and B needing A cannot be constructed, so the cycle fails loudly, in Spring with `BeanCurrentlyInCreationException`. Setter or field injection lets the container create both and patch them up, which hides the cycle. The real fix is usually to extract the shared logic into a third class.
+With constructor injection, A needing B and B needing A cannot be constructed, so the cycle fails loudly: by hand it cannot even be written, and a DI container reports a circular-reference error at startup. Setter or field injection lets the container create both and patch them up, which hides the cycle. The real fix is usually to extract the shared logic into a third class.
 
 **Q: A class has eight constructor parameters. What do you do?**
 Treat it as a design smell. Check whether the class does several jobs and split it, or whether some parameters always go together and belong behind one abstraction. Do not move them to setters just to shorten the constructor.
 
-**Q: Does Spring require `@Autowired` on constructors?**
-Not when the class has exactly one constructor; since Spring 4.3 that constructor is used automatically. With several constructors, you mark the one Spring should use.
+**Q: Does a DI container need an annotation on the constructor?**
+Many do not when the class has exactly one public constructor, because there is no ambiguity about which to call. With several constructors you must mark or configure the one to use. A hand-written reflective container follows the same rule: take the single public constructor and resolve each parameter by type (see [Manual DI vs Framework DI](#manual-di-vs-framework-di)).
 
 **Q: Why do `final` fields matter beyond immutability?**
 The Java Memory Model guarantees that once a constructor finishes, other threads that see the object also see the correct values of its `final` fields, as long as `this` did not escape during construction. Setter-injected fields have no such guarantee, so an object shared before its setters run can be seen half-wired.
@@ -282,7 +281,7 @@ The Java Memory Model guarantees that once a constructor finishes, other threads
 It can be, but make the field `volatile` (or otherwise safely published) so other threads see the change, and keep the no-op default. Often a cleaner design is a constructor-injected `Supplier<PromoEngine>` or a strategy registry that reads the flag on each call, so the service itself stays immutable.
 
 **Q: Follow-up: a framework requires a no-argument constructor. How do you keep required dependencies safe?**
-Use setters but validate before first use, for example in an initialization callback such as Spring's `@PostConstruct` or `InitializingBean.afterPropertiesSet()`, and fail fast if anything required is missing. Better still, check whether the framework can call a constructor with arguments, since most modern ones can.
+Use setters but validate before first use, for example in an `init()` method the container calls after setting properties (JSR-250's `@PostConstruct` annotation is a common form), and fail fast if anything required is missing. Better still, check whether the framework can call a constructor with arguments, since most modern ones can.
 
 ## Practice
 
@@ -296,6 +295,7 @@ You are designing a cab-booking `RideBookingService`. It cannot work without a `
 Required collaborators are constructor-injected `final` fields; the optional promo engine starts as a Null Object and is replaced through a setter that rejects `null`. The fare calculator is a lambda because it is a single-method interface.
 
 ```java
+import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
 
@@ -340,7 +340,10 @@ class RideBookingService {
 
 public class Main {
     public static void main(String[] args) {
-        DriverMatcher matcher = new MapDriverMatcher(Map.of("MG Road", "D7", "Airport", "D2"));
+        Map<String, String> driversByArea = new HashMap<>();
+        driversByArea.put("MG Road", "D7");
+        driversByArea.put("Airport", "D2");
+        DriverMatcher matcher = new MapDriverMatcher(driversByArea);
         RideBookingService service = new RideBookingService(matcher, km -> 40 + km * 12);
 
         System.out.println(service.book("newRiya", "MG Road", 10));   // no promo wired yet
@@ -382,10 +385,10 @@ construction failed: fares is required
 
 ```quiz
 [
-  {"q": "Why is constructor injection preferred for required dependencies?", "options": ["It is faster at runtime", "The object cannot exist without its dependencies, and fields can be final", "It allows dependencies to change after creation", "It works only with Spring"], "answer": 1, "why": "Requiring dependencies at construction prevents half-built objects and supports immutability."},
+  {"q": "Why is constructor injection preferred for required dependencies?", "options": ["It is faster at runtime", "The object cannot exist without its dependencies, and fields can be final", "It allows dependencies to change after creation", "It works only with a DI framework"], "answer": 1, "why": "Requiring dependencies at construction prevents half-built objects and supports immutability."},
   {"q": "What is a good way to handle an optional setter-injected dependency?", "options": ["Check for null in every method", "Throw an exception if it is not set", "Make it public", "Give it a no-op default implementation"], "answer": 3, "why": "A no-op default means the field is never null and no defensive checks are needed."},
   {"q": "A class has nine constructor parameters. What is the best response?", "options": ["Look for multiple responsibilities and split the class", "Switch to field injection", "Move them all to setters", "Make all dependencies static"], "answer": 0, "why": "A long constructor is a signal the class does too much; hiding it does not fix that."},
-  {"q": "Two Spring beans depend on each other through their constructors. What happens by default?", "options": ["Spring silently injects null into one of them", "Startup fails because the cycle cannot be resolved", "Spring converts one to setter injection automatically", "Both beans are created twice"], "answer": 1, "why": "A constructor cycle cannot be satisfied, so the context fails with BeanCurrentlyInCreationException."},
+  {"q": "Two classes registered in a DI container depend on each other through their constructors. What happens?", "options": ["The container silently injects null into one of them", "Wiring fails at startup because the cycle cannot be resolved", "The container converts one to setter injection automatically", "Both objects are created twice"], "answer": 1, "why": "Neither object can be constructed first, so the container reports a circular dependency instead of creating a half-built object."},
   {"q": "Where is Guice's @Inject(optional = true) NOT allowed?", "options": ["On fields", "On methods", "On constructors", "It is allowed everywhere"], "answer": 2, "why": "Optional injection makes no sense for a constructor, which must be called with all its arguments."}
 ]
 ```

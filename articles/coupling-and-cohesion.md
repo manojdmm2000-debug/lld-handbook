@@ -111,10 +111,11 @@ The cohesive, loosely coupled version. Each class has one job, and the desk depe
 
 ```java
 import java.util.*;
+import java.util.stream.Collectors;
 
 public class Main {
     public static void main(String[] args) {
-        Catalogue catalogue = new Catalogue(List.of("Clean Architecture", "Domain-Driven Design"));
+        Catalogue catalogue = new Catalogue(Arrays.asList("Clean Architecture", "Domain-Driven Design"));
         System.out.println("Search 'domain': " + catalogue.search("domain"));
 
         ReturnDesk liveDesk = new ReturnDesk(new FinePolicy(5, 3), new SmtpNotifier());
@@ -130,9 +131,10 @@ public class Main {
 
 class Catalogue {                                    // functional cohesion: searching titles
     private final List<String> titles;
-    Catalogue(List<String> titles) { this.titles = List.copyOf(titles); }
+    Catalogue(List<String> titles) { this.titles = Collections.unmodifiableList(new ArrayList<>(titles)); }
     List<String> search(String word) {
-        return titles.stream().filter(t -> t.toLowerCase().contains(word)).toList();
+        return titles.stream().filter(t -> t.toLowerCase().contains(word))
+                .collect(Collectors.toList());
     }
 }
 
@@ -234,10 +236,10 @@ Trade-off: loose coupling usually adds indirection (an interface, constructor wi
 
 - **JDBC:** application code is written against `java.sql.Connection`, `PreparedStatement` and `ResultSet` interfaces, and the concrete driver (PostgreSQL, MySQL) is plugged in through `DriverManager` or a `javax.sql.DataSource`. Changing databases does not change the calling code's types.
 - **SLF4J:** libraries log through the `org.slf4j.Logger` facade, so they are not coupled to Logback or Log4j 2; the application chooses the binding at deploy time.
-- **Java Platform Module System (Java 9+):** a `module-info.java` lists which packages a module `exports`; everything else is inaccessible to other modules, which blocks content coupling to internals.
+- **Package-private access in the JDK:** classes such as `java.util.HashMap.Node` are package-private, so code outside `java.util` cannot depend on how the map stores entries, which blocks content coupling to internals.
 - **`java.util.ServiceLoader`:** discovers implementations of an interface at runtime, so the caller is coupled only to the service interface, not to the provider classes.
 - **Apache Kafka:** producers and consumers never reference each other; they share only a topic name and a message format, which is external coupling replacing direct calls.
-- **Spring `ApplicationEventPublisher`:** a service publishes an event and any number of `@EventListener` methods react, so the publisher does not know who listens.
+- **`java.beans.PropertyChangeSupport`:** a bean fires a `PropertyChangeEvent` and any number of registered `PropertyChangeListener`s react, so the publisher does not know who listens.
 
 ## In an LLD interview
 
@@ -310,32 +312,37 @@ import java.util.*;
 
 public class Main {
     public static void main(String[] args) {
-        Map<String, FeePolicy> policies = Map.of(
-                "STANDARD", new DistanceFee(20, 8),
-                "EXPRESS", new SurchargedFee(new DistanceFee(20, 8), 40));
+        Map<String, FeePolicy> policies = new HashMap<>();
+        policies.put("STANDARD", new DistanceFee(20, 8));
+        policies.put("EXPRESS", new SurchargedFee(new DistanceFee(20, 8), 40));
         DeliveryQuoter quoter = new DeliveryQuoter(policies);
 
         System.out.println("Standard, 5 km: Rs " + quoter.quote("STANDARD", 5));
         System.out.println("Express, 5 km:  Rs " + quoter.quote("EXPRESS", 5));
 
-        DeliveryQuoter festive = new DeliveryQuoter(Map.of("STANDARD", new DistanceFee(0, 10)));
+        DeliveryQuoter festive = new DeliveryQuoter(
+                Collections.singletonMap("STANDARD", (FeePolicy) new DistanceFee(0, 10)));
         System.out.println("Festive, 5 km:  Rs " + festive.quote("STANDARD", 5));
     }
 }
 
 interface FeePolicy { int feeFor(int distanceKm); }
 
-record DistanceFee(int base, int perKm) implements FeePolicy {
+final class DistanceFee implements FeePolicy {
+    private final int base, perKm;
+    DistanceFee(int base, int perKm) { this.base = base; this.perKm = perKm; }
     public int feeFor(int distanceKm) { return base + perKm * distanceKm; }
 }
 
-record SurchargedFee(FeePolicy inner, int surcharge) implements FeePolicy {
+final class SurchargedFee implements FeePolicy {       // decorator instead of a boolean flag
+    private final FeePolicy inner; private final int surcharge;
+    SurchargedFee(FeePolicy inner, int surcharge) { this.inner = inner; this.surcharge = surcharge; }
     public int feeFor(int distanceKm) { return inner.feeFor(distanceKm) + surcharge; }
 }
 
 class DeliveryQuoter {
     private final Map<String, FeePolicy> policies;     // injected, no global config
-    DeliveryQuoter(Map<String, FeePolicy> policies) { this.policies = Map.copyOf(policies); }
+    DeliveryQuoter(Map<String, FeePolicy> policies) { this.policies = new HashMap<>(policies); }
 
     int quote(String speed, int distanceKm) {          // data coupling: only what it needs
         FeePolicy policy = policies.get(speed);

@@ -257,9 +257,8 @@ Trade-offs: during the open period, some requests that would have succeeded are 
 ## Real-world usage
 
 - **Resilience4j `CircuitBreaker`**: configured with `CircuitBreakerConfig` (`failureRateThreshold`, `slowCallRateThreshold`, `slowCallDurationThreshold`, `slidingWindowType` of `COUNT_BASED` or `TIME_BASED`, `minimumNumberOfCalls`, `waitDurationInOpenState`, `permittedNumberOfCallsInHalfOpenState`, `recordExceptions` and `ignoreExceptions`). Rejected calls throw `CallNotPermittedException`, and besides the three classic states it has special `DISABLED` and `FORCED_OPEN` states for operations.
-- **Resilience4j with Spring Boot**: the `@CircuitBreaker(name = "sms", fallbackMethod = "queueSms")` annotation applies a configured breaker declaratively, and the `resilience4j-micrometer` module publishes breaker state and call counts as metrics.
-- **Spring Cloud Circuit Breaker**: a `CircuitBreakerFactory` abstraction with Resilience4j and Spring Retry implementations, so code is not tied to one library.
-- **Spring Cloud Gateway**: a `CircuitBreaker` route filter wraps a downstream route and can forward to a `fallbackUri`.
+- **Resilience4j in plain Java**: no container is needed; `CircuitBreaker.decorateSupplier(breaker, supplier)` wraps any `Supplier`, and `breaker.getEventPublisher().onStateTransition(...)` lets you log or count state changes. Its 1.x line runs on Java 8.
+- **Hand-rolled breakers**: many Java 8 services keep a small breaker per dependency, like the one in this article: a state enum, a failure counter or window, and an injected clock, a few dozen lines that are easy to test.
 - **Service meshes**: Envoy (used by Istio) calls its connection and pending-request limits "circuit breaking" and adds outlier detection that temporarily ejects failing hosts, the same idea applied per host at the network layer.
 - **Netflix Hystrix**: the library that made the pattern mainstream on the JVM, now in maintenance mode; Netflix itself recommends Resilience4j for new projects.
 
@@ -354,7 +353,7 @@ class WindowBreaker {
 
 class ScriptedGateway {
     private final String name; private final Deque<Boolean> failures;
-    ScriptedGateway(String name, Boolean... script) { this.name = name; failures = new ArrayDeque<>(List.of(script)); }
+    ScriptedGateway(String name, Boolean... script) { this.name = name; failures = new ArrayDeque<>(Arrays.asList(script)); }
     String charge(String orderId) {
         boolean fail = !failures.isEmpty() && failures.poll();
         if (fail) throw new IllegalStateException(name + " 502");

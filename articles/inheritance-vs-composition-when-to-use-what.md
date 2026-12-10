@@ -118,6 +118,7 @@ Two features (channel and retry) are encoded in the class hierarchy, so every co
 
 ```java
 import java.util.*;
+import java.util.stream.*;
 
 // Composition: small pieces that plug together at runtime.
 interface Channel {
@@ -149,17 +150,19 @@ class Retrying implements Channel {
 // Notifier HAS channels; it is not a kind of channel.
 class Notifier {
     private final List<Channel> channels;
-    Notifier(List<Channel> channels) { this.channels = List.copyOf(channels); }
+    Notifier(List<Channel> channels) {
+        this.channels = Collections.unmodifiableList(new ArrayList<>(channels));
+    }
     List<String> send(String user, String msg) {
-        return channels.stream().map(c -> c.deliver(user, msg)).toList();
+        return channels.stream().map(c -> c.deliver(user, msg)).collect(Collectors.toList());
     }
 }
 
 public class Main {
     public static void main(String[] args) {
-        Notifier orderUpdates = new Notifier(List.of(new Email(), new Retrying(new Sms(), 3)));
-        Notifier otp = new Notifier(List.of(new Retrying(new Sms(), 5)));
-        Notifier promo = new Notifier(List.of(new Push()));
+        Notifier orderUpdates = new Notifier(Arrays.asList(new Email(), new Retrying(new Sms(), 3)));
+        Notifier otp = new Notifier(Collections.singletonList(new Retrying(new Sms(), 5)));
+        Notifier promo = new Notifier(Collections.singletonList(new Push()));
 
         orderUpdates.send("riya", "Order shipped").forEach(System.out::println);
         otp.send("riya", "OTP 4821").forEach(System.out::println);
@@ -189,10 +192,22 @@ What changed:
 Inheritance remains a good fit when the hierarchy is shallow and the is-a holds firmly:
 
 ```java
-// A sealed hierarchy: the set of shapes is closed and each truly is a Shape.
-sealed interface Shape permits Circle, Rect {}
-record Circle(double r) implements Shape {}
-record Rect(double w, double h) implements Shape {}
+// A closed family: each truly is a Shape. Java 8 cannot list permitted
+// subclasses, so a package-private constructor keeps other packages out.
+abstract class Shape {
+    Shape() {}
+    abstract double area();
+}
+final class Circle extends Shape {
+    private final double r;
+    Circle(double r) { this.r = r; }
+    double area() { return Math.PI * r * r; }
+}
+final class Rect extends Shape {
+    private final double w, h;
+    Rect(double w, double h) { this.w = w; this.h = h; }
+    double area() { return w * h; }
+}
 
 // A framework base class designed for extension, with documented hooks.
 abstract class ReportJob {
@@ -240,12 +255,12 @@ classDiagram
 |---|---|
 | Stable is-a with full substitutability (`IOException` is an `Exception`) | Behaviour varies on several independent axes |
 | A base class designed for extension (template method, `AbstractList`) | Behaviour must change at runtime or per configuration |
-| Closed, small sets of types, ideally sealed | You want to reuse only part of another class |
+| Closed, small sets of types (final subclasses, package-private base constructor) | You want to reuse only part of another class |
 | Shared state and logic that every subtype really needs | The parent class is from another library or team and may change |
 
 Trade-offs to say out loud:
 
-- Composition costs some forwarding code and more small objects to wire up, sometimes handled by a DI container like Spring. In the example that cost was one `Retrying` class with a field and a constructor.
+- Composition costs some forwarding code and more small objects to wire up, sometimes handled by a hand-written composition root or a DI container. In the example that cost was one `Retrying` class with a field and a constructor.
 - Inheritance is less code at first but couples the subclass to the parent's implementation, and that cost grows with every new subclass and every change to the parent.
 - Deep hierarchies (more than two or three levels) are hard to reason about; flat compositions are easier to test because each part can be replaced by a fake.
 
@@ -260,7 +275,7 @@ Trade-offs to say out loud:
 ## In an LLD interview
 
 - **Notification service:** channels and cross-cutting behaviours (retry, rate limiting, logging) are independent axes, so they become composed channels and wrappers, exactly as above.
-- **Parking lot:** `Car`, `Bike` and `Truck` as a small sealed family of `Vehicle` is reasonable inheritance; pricing (hourly, flat, weekend) is composed in as a strategy rather than `WeekendCarParkingFee extends CarParkingFee`.
+- **Parking lot:** `Car`, `Bike` and `Truck` as a small closed family of `Vehicle` is reasonable inheritance; pricing (hourly, flat, weekend) is composed in as a strategy rather than `WeekendCarParkingFee extends CarParkingFee`.
 - **Chess:** `Piece` subclasses (`King`, `Queen`) are a closed set with genuine is-a; but special abilities that combine (a variant where pieces gain powers) call for composing move rules instead of subclassing each combination.
 
 **What to say:** "Notifications vary by channel and by delivery policy, independently. With inheritance that is a subclass per combination, so I will make `Channel` an interface with one class per channel and add retries as a wrapper that holds another channel. `Notifier` has a list of channels chosen per use case. I would still use inheritance for a small closed family such as vehicle types, where the is-a relationship and substitutability genuinely hold."
@@ -277,7 +292,7 @@ Trade-offs to say out loud:
 - **Inheriting to reuse code without an is-a relationship**, like `Stack extends Vector` or `Car extends Engine`. Fix: hold the helper as a field.
 - **Overriding a method to throw `UnsupportedOperationException`.** The subclass is not substitutable. Fix: rethink the hierarchy or split the interface.
 - **A class per combination of features.** Fix: one class per option on each axis, plus wrappers or strategies.
-- **"Never use inheritance."** Forwarding dozens of methods by hand where a sealed hierarchy or abstract base would be clearer is its own mistake. Fix: apply the checklist, not the slogan.
+- **"Never use inheritance."** Forwarding dozens of methods by hand where a small closed hierarchy or abstract base would be clearer is its own mistake. Fix: apply the checklist, not the slogan.
 - **Subclassing a class not designed for extension** and depending on its self-calls. Fix: wrap it instead (Bloch's forwarding class).
 - **Exposing the composed collaborator publicly**, so callers bypass the wrapper's behaviour. Fix: keep it private and delegate.
 
@@ -287,7 +302,7 @@ Trade-offs to say out loud:
 Composition keeps classes loosely coupled because they only use each other's public API, and it lets you combine and swap behaviour at runtime. Inheritance binds a subclass to the parent's implementation at compile time and allows only one parent, so feature combinations multiply classes. Composition also makes testing easier, since each collaborator can be faked.
 
 **Q: When is inheritance the better choice?**
-When there is a true, stable is-a relationship, the subclass can substitute for the parent everywhere, and the parent is designed for extension. Exception hierarchies, sealed type families and template-method base classes are good examples. Keep such hierarchies shallow.
+When there is a true, stable is-a relationship, the subclass can substitute for the parent everywhere, and the parent is designed for extension. Exception hierarchies, small closed type families and template-method base classes are good examples. Keep such hierarchies shallow.
 
 **Q: What is the fragile base class problem?**
 A change to a base class's internals breaks subclasses that relied on how it worked, even though its public contract did not change. The `HashSet` counting example from *Effective Java* shows it: `addAll` calls `add` internally, so an overriding subclass counts twice. Composition avoids this by wrapping instead of extending.
@@ -314,24 +329,31 @@ No, by default `new Retrying(sms, 3)` is a different object from `sms`, and `equ
 
 A vehicle rental app prices rentals by vehicle type (car, bike) and by optional add-ons (insurance, GPS, child seat) that can be combined freely. A previous design had `InsuredCarRental`, `InsuredGpsCarRental`, `GpsBikeRental` and so on. Redesign it so vehicle types form a small closed hierarchy (where inheritance is fine) and add-ons are composed at runtime. Print the price breakdown for a car with insurance and GPS and for a bike with only insurance, over three days.
 
-**Hint:** Make `Vehicle` a sealed interface with records for each type, and make each add-on a `Pricing` wrapper that holds the next `Pricing`.
+**Hint:** Make `Vehicle` an abstract class with a package-private constructor and a final subclass for each type, and make each add-on a `Pricing` wrapper that holds the next `Pricing`.
 
 <details>
 <summary>Show solution</summary>
 
-The vehicle family is closed and each type truly is a vehicle, so a sealed interface fits. Add-ons vary independently, so each is a small wrapper that adds its own charge and delegates the rest; any combination is built at runtime with no new classes.
+The vehicle family is closed and each type truly is a vehicle, so a shallow hierarchy fits: an abstract `Vehicle` whose package-private constructor stops other packages from adding types (the closest Java 8 gets to a fixed list of subtypes), with final `Car` and `Bike` subclasses. Add-ons vary independently, so each is a small wrapper that adds its own charge and delegates the rest; any combination is built at runtime with no new classes.
 
 ```java
 import java.util.*;
 
-sealed interface Vehicle permits Car, Bike { int dailyRate(); String label(); }
-record Car(String model) implements Vehicle {
-    public int dailyRate() { return 2000; }
-    public String label() { return "Car " + model; }
+abstract class Vehicle {
+    final String model;
+    Vehicle(String model) { this.model = model; }    // package-private: closed family
+    abstract int dailyRate();
+    abstract String label();
 }
-record Bike(String model) implements Vehicle {
-    public int dailyRate() { return 600; }
-    public String label() { return "Bike " + model; }
+final class Car extends Vehicle {
+    Car(String model) { super(model); }
+    int dailyRate() { return 2000; }
+    String label() { return "Car " + model; }
+}
+final class Bike extends Vehicle {
+    Bike(String model) { super(model); }
+    int dailyRate() { return 600; }
+    String label() { return "Bike " + model; }
 }
 
 interface Pricing { int price(int days, List<String> breakdown); }

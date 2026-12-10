@@ -67,6 +67,7 @@ Here is a cart that uses every relationship except aggregation. The comments tie
 
 ```java
 import java.util.*;
+import java.util.stream.Collectors;
 
 interface PaymentMethod {
     String pay(double amount);
@@ -120,7 +121,7 @@ class Cart {
     String checkout(Discount discount, PaymentMethod method) {
         if (items.isEmpty()) return owner.name() + ": cart is empty, nothing to pay";
         double payable = discount.apply(total());
-        return owner.name() + " " + items.stream().map(CartItem::describe).toList()
+        return owner.name() + " " + items.stream().map(CartItem::describe).collect(Collectors.toList())
             + " -> " + method.pay(payable);
     }
 }
@@ -222,7 +223,7 @@ The trade-off is detail versus speed. A diagram with names, relationships and mu
 - **IntelliJ IDEA Ultimate** generates class diagrams from existing Java code (right-click a package, Diagrams, Show Diagram), which teams use to map unfamiliar modules before refactoring.
 - **Mermaid `classDiagram`** blocks render directly in GitHub and GitLab Markdown, so design docs and READMEs can carry diagrams that are reviewed in pull requests like code.
 - **PlantUML** class diagrams are common in Confluence pages and AsciiDoc or Markdown documentation pipelines; because the source is text, they diff cleanly.
-- **JPA entity models**: teams designing Hibernate entities often sketch the class diagram first, because `@OneToMany`, `@ManyToOne` and `cascade = CascadeType.ALL` with `orphanRemoval = true` correspond closely to association multiplicities and composition.
+- **Relational schema design**: teams often sketch the class diagram before writing JDBC tables and queries, because a one-to-many association becomes a foreign key column and composition maps naturally to `ON DELETE CASCADE` on the child table.
 - **Eclipse Modeling Framework (EMF)** uses Ecore models, which are essentially class diagrams, to generate Java code; it is the best-known surviving example of model-driven development in the Java world.
 
 ## In an LLD interview
@@ -250,7 +251,7 @@ The class diagram is the central artefact in almost every LLD problem. Where its
 - **Missing or wrong multiplicity.** Fix: add numbers on every important link and check them against constructors; an empty-cart-capable class is `*`, not `1..*`.
 - **Bidirectional by default.** Fix: make associations one-way unless a use case truly needs navigation both ways, and then say which side maintains the link.
 - **Stateless "process" classes,** such as a `CheckoutProcess` with no fields. Fix: make it a method on the class that owns the data, or a clearly named service.
-- **Framework types in the domain diagram.** Fix: show your own `CartRepository` interface instead of `JpaRepository`, keeping the model technology-neutral.
+- **Framework types in the domain diagram.** Fix: show your own `CartRepository` interface instead of a persistence library's types, keeping the model technology-neutral.
 
 ## Interview questions
 
@@ -272,8 +273,8 @@ Usually not. They add length without design information. Include methods that ex
 **Q: What does navigability mean, and why prefer one-way associations?**
 Navigability, shown by an arrowhead, says which side holds a reference. One-way links mean only one class changes when the relationship changes. Two-way links need both sides updated together, which adds code and creates room for inconsistency, so use them only when a real query needs both directions.
 
-**Q: How would you show that a class depends on a framework type like Spring Data's `JpaRepository`?**
-Keep the framework out of the domain diagram. Draw a `CartRepository` interface that the domain depends on, and if needed show the Spring-backed implementation in a separate infrastructure view. That reflects the [Dependency Inversion Principle](#dependency-inversion-principle-dip).
+**Q: How would you show that a class depends on an infrastructure type like a JDBC `Connection`?**
+Keep the infrastructure out of the domain diagram. Draw a `CartRepository` interface that the domain depends on, and if needed show the JDBC-backed implementation (for example `JdbcCartRepository`) in a separate infrastructure view. That reflects the [Dependency Inversion Principle](#dependency-inversion-principle-dip).
 
 **Q: Follow-up: your diagram shows `Cart "1" *-- "1..*" CartItem`, but a new cart is empty. What do you change?**
 Either the multiplicity or the code must change, because they disagree. The usual answer is to make it `*` and enforce "at least one item" as a checkout rule, since an empty cart is a legitimate state. If the domain forbids empty carts, the constructor must take the first item.
@@ -334,10 +335,30 @@ classDiagram
 ```java
 import java.util.*;
 
-record Customer(String name) {}
-record Restaurant(String name) {}
-record DeliveryPartner(String name) {}
-record MenuItem(String name, int price) {}
+class Customer {
+    private final String name;
+    Customer(String name) { this.name = name; }
+    String name() { return name; }
+}
+
+class Restaurant {
+    private final String name;
+    Restaurant(String name) { this.name = name; }
+    String name() { return name; }
+}
+
+class DeliveryPartner {
+    private final String name;
+    DeliveryPartner(String name) { this.name = name; }
+    String name() { return name; }
+}
+
+class MenuItem {
+    private final String name;
+    private final int price;
+    MenuItem(String name, int price) { this.name = name; this.price = price; }
+    int price() { return price; }
+}
 
 class OrderItem {
     private final MenuItem menuItem;

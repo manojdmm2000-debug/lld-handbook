@@ -101,7 +101,7 @@ class VendingMachine {
         int owed = balance - price;
         balance = 0;
         String result = "Dispensed " + code;           // item is gone before change is checked
-        for (Coin c : List.of(Coin.TWENTY, Coin.TEN, Coin.FIVE))
+        for (Coin c : Arrays.asList(Coin.TWENTY, Coin.TEN, Coin.FIVE))
             while (owed >= c.value && coins.get(c) > 0) { owed -= c.value; coins.merge(c, -1, Integer::sum); }
         return owed == 0 ? result : result + ", but customer is still owed " + owed;
     }
@@ -131,7 +131,17 @@ import java.util.*;
 enum Coin { FIVE(5), TEN(10), TWENTY(20);
     final int value; Coin(int value) { this.value = value; } }
 
-record Slot(String code, String item, int price, int count) {
+// Immutable value: take() returns a new Slot instead of mutating this one.
+final class Slot {
+    private final String code, item;
+    private final int price, count;
+    Slot(String code, String item, int price, int count) {
+        this.code = code; this.item = item; this.price = price; this.count = count;
+    }
+    String code() { return code; }
+    String item() { return item; }
+    int price() { return price; }
+    int count() { return count; }
     Slot take() { return new Slot(code, item, price, count - 1); }
 }
 
@@ -157,7 +167,7 @@ class VendingMachine {
         EnumMap<Coin, Integer> pool = new EnumMap<>(bank);          // inserted coins can be paid out
         inserted.forEach(c -> pool.merge(c, 1, Integer::sum));
         Optional<List<Coin>> change = makeChange(balance() - s.price(), pool);
-        if (change.isEmpty()) return "Exact change only. " + cancel();
+        if (!change.isPresent()) return "Exact change only. " + cancel();
         change.get().forEach(c -> pool.merge(c, -1, Integer::sum));
         bank.putAll(pool);
         inserted.clear();
@@ -174,7 +184,7 @@ class VendingMachine {
     // Greedy is safe here because each coin value divides the next one.
     private Optional<List<Coin>> makeChange(int amount, Map<Coin, Integer> pool) {
         List<Coin> out = new ArrayList<>();
-        for (Coin c : List.of(Coin.TWENTY, Coin.TEN, Coin.FIVE)) {
+        for (Coin c : Arrays.asList(Coin.TWENTY, Coin.TEN, Coin.FIVE)) {
             int available = pool.get(c);
             while (amount >= c.value && available-- > 0) { out.add(c); amount -= c.value; }
         }
@@ -184,7 +194,7 @@ class VendingMachine {
 
 public class Main {
     public static void main(String[] args) {
-        VendingMachine vm = new VendingMachine(Map.of(Coin.TEN, 1));
+        VendingMachine vm = new VendingMachine(Collections.singletonMap(Coin.TEN, 1));
         vm.load(new Slot("A1", "Chips", 15, 2));
         vm.load(new Slot("B2", "Juice", 40, 0));
 
@@ -327,6 +337,7 @@ Questions: number of shows (one), seat identity (ids), maximum seats per user (f
 
 ```java
 import java.util.*;
+import java.util.stream.Collectors;
 
 // Agreed scope: one show; seats by id; a user holds up to 4 seats at once;
 // a hold expires after 5 minutes; only the holder can confirm; payment is out of scope.
@@ -365,7 +376,7 @@ class Show {
     String confirm(String user, int now) {
         expireHolds(now);
         List<String> mine = seats.values().stream()
-            .filter(s -> s.state == SeatState.HELD && user.equals(s.holder)).map(s -> s.id).toList();
+            .filter(s -> s.state == SeatState.HELD && user.equals(s.holder)).map(s -> s.id).collect(Collectors.toList());
         if (mine.isEmpty()) return user + ": nothing to confirm";
         mine.forEach(id -> seats.get(id).state = SeatState.BOOKED);
         return user + ": booked " + mine;
@@ -374,12 +385,12 @@ class Show {
 
 public class Main {
     public static void main(String[] args) {
-        Show show = new Show(List.of("A1", "A2", "A3", "B1", "B2"));
-        System.out.println(show.hold("asha", List.of("A1", "A2"), 0));
-        System.out.println(show.hold("ravi", List.of("A2", "A3"), 1));
-        System.out.println(show.hold("ravi", List.of("A1", "A2", "A3", "B1", "B2"), 2));
+        Show show = new Show(Arrays.asList("A1", "A2", "A3", "B1", "B2"));
+        System.out.println(show.hold("asha", Arrays.asList("A1", "A2"), 0));
+        System.out.println(show.hold("ravi", Arrays.asList("A2", "A3"), 1));
+        System.out.println(show.hold("ravi", Arrays.asList("A1", "A2", "A3", "B1", "B2"), 2));
         System.out.println(show.confirm("asha", 6));          // asha's hold expired at minute 5
-        System.out.println(show.hold("ravi", List.of("A2", "A3"), 6));
+        System.out.println(show.hold("ravi", Arrays.asList("A2", "A3"), 6));
         System.out.println(show.confirm("ravi", 8));
     }
 }

@@ -47,7 +47,7 @@ Javadoc comments (`/** ... */`) are processed by the `javadoc` tool and shown by
 - `@since` for the version that introduced the API, and `@deprecated` (together with the `@Deprecated` annotation) to say what to use instead.
 - `{@inheritDoc}` to reuse a supertype's documentation in an override.
 
-The first sentence of a Javadoc comment is special: the tool uses it as the summary in class and method indexes, so make it a complete, standalone description. Recent JDKs add two useful features: the `{@snippet ...}` tag (Java 18) for code examples that tools can check, and Markdown documentation comments starting with `///` (Java 23).
+The first sentence of a Javadoc comment is special: the tool uses it as the summary in class and method indexes, so make it a complete, standalone description. Since Java 8 the `javadoc` tool runs doclint by default, so malformed HTML, a missing `@param` or `@return`, and broken `{@link}` references are reported instead of silently producing bad pages. Wrap multi-line code examples in `<pre>{@code ... }</pre>` so angle brackets and generics render correctly. (Later JDKs add a dedicated snippet tag and Markdown comments, but plain Javadoc covers everything shown here.)
 
 The JDK's own Javadoc is the model to imitate. `java.util.HashMap`, for example, documents that it is not synchronized and that it makes no guarantee about iteration order, which are exactly the facts a caller cannot infer from method signatures. Private helpers rarely need Javadoc; a good name and a small body, as described in [Function Design](#function-design), usually do the job.
 
@@ -155,7 +155,7 @@ Each part of `EmiCalculator` gets the kind of comment that carries information t
 | Comment generously | Comment sparingly |
 |---|---|
 | Public APIs and library code, via Javadoc | Private methods with clear names |
-| Non-obvious business rules, with a link to the source | Straightforward getters, setters and records |
+| Non-obvious business rules, with a link to the source | Straightforward getters, setters and simple value classes |
 | Workarounds for bugs in third-party code, with an issue link | Code that can be made clear by refactoring |
 | Concurrency and performance decisions | Tests whose names already describe the scenario |
 | Regular expressions and algorithms that are inherently dense | Anything that duplicates version-control history |
@@ -164,11 +164,11 @@ Concrete trade-offs: a public library method used by 30 teams justifies a ten-li
 
 ## Real-world usage
 
-- **JDK Javadoc** documents contracts that signatures cannot: `HashMap` states it is not synchronized and unordered, and `List.of` states that the returned list is unmodifiable and rejects null elements.
+- **JDK Javadoc** documents contracts that signatures cannot: `HashMap` states it is not synchronized and unordered, and `Arrays.asList` states that the returned list is fixed-size and backed by the array, so writes go through to the array and `add` throws.
 - **JDK-specific tags** `@apiNote`, `@implSpec` and `@implNote` separate advice for callers from requirements for implementers, for example in `java.util.Collection` and `Map` default methods.
-- **`@Deprecated(since = "9", forRemoval = true)`** combined with the `@deprecated` Javadoc tag is how the JDK marks APIs for removal and points to replacements.
+- **`@Deprecated` combined with the `@deprecated` Javadoc tag** is how the JDK marks old APIs and points to replacements: `java.util.Date.getYear()` says it is replaced by `Calendar.get(Calendar.YEAR) - 1900`.
 - **Checkstyle** offers checks such as `MissingJavadocMethod` and `JavadocMethod`, and `javac -Xdoclint` reports malformed or incomplete doc comments at compile time.
-- **Spring Framework** sources use Javadoc `@since` on public APIs, so users can tell which version introduced a method.
+- **`@since` throughout the JDK** tells users which version introduced an API: `Map.getOrDefault` and `Collection.stream()` are both marked `@since 1.8`, so a reader knows at once that they need Java 8.
 
 ## In an LLD interview
 

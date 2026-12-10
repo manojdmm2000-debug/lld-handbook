@@ -51,8 +51,8 @@ The example uses the safe form: `add` exists only on `Bundle`. Most modern Java 
 - **Safe vs transparent** child management, as above.
 - **Parent references**: nodes know their parent, which makes "path to root" or bubbling events easy but means `add` and `remove` must keep both directions consistent.
 - **Cached aggregates**: a composite stores its computed total and invalidates it (and its ancestors') on change; useful for large, read-heavy trees.
-- **Immutable composite**: children are fixed at construction (`List.copyOf`), so trees can be shared freely across threads; "changes" build a new path from the changed node to the root.
-- **Sealed component (Java 17+)**: `sealed interface Entry permits File, Directory` closes the set of node types, so a `switch` over nodes is checked for exhaustiveness. Useful when operations live outside the nodes.
+- **Immutable composite**: children are fixed at construction (`Collections.unmodifiableList(new ArrayList<>(children))`), so trees can be shared freely across threads; "changes" build a new path from the changed node to the root.
+- **Closed set of node types**: when operations live outside the nodes, you want to guarantee that only `File` and `Directory` exist. Java 8 cannot seal an interface, so the usual trick is an abstract class with a package-private constructor, which stops code in other packages from adding node kinds. (Java 17 added `sealed` types for exactly this.)
 
 ### Composite vs neighbours
 
@@ -87,8 +87,9 @@ class Cart {
     }
 
     private double priceOf(Object o) {
-        if (o instanceof Product p) return p.price;
-        if (o instanceof Bundle b) {
+        if (o instanceof Product) return ((Product) o).price;
+        if (o instanceof Bundle) {
+            Bundle b = (Bundle) o;
             double s = 0;
             for (Object inner : b.contents) s += priceOf(inner);
             return s * (1 - b.discountPct / 100);
@@ -138,12 +139,19 @@ interface CartItem {
 }
 
 // Leaf
-record Product(String name, double price) implements CartItem {
+final class Product implements CartItem {
+    private final String name;
+    private final double price;
+    Product(String name, double price) { this.name = name; this.price = price; }
+    public String name() { return name; }
+    public double price() { return price; }
     public void print(String indent) { System.out.println(indent + name + "  " + price); }
 }
 
 // Leaf added later: the cart does not change.
-record GiftCard(double value) implements CartItem {
+final class GiftCard implements CartItem {
+    private final double value;
+    GiftCard(double value) { this.value = value; }
     public String name() { return "Gift card"; }
     public double price() { return value; }
     public void print(String indent) { System.out.println(indent + name() + "  " + value); }
@@ -272,7 +280,7 @@ Trade-offs: the uniform interface makes the design general, which also means it 
 - **AWT and Swing**: `java.awt.Container` extends `java.awt.Component` and holds child components, so a panel of buttons and nested panels is laid out and painted through the same `Component` API. Swing's `JComponent` extends `Container`.
 - **JavaFX**: `Parent` extends `Node` and has child nodes; layouts such as `VBox` and `GridPane` are composites in the scene graph.
 - **Jackson**: `JsonNode` is the component; `ObjectNode` and `ArrayNode` are containers of `JsonNode`s, and value nodes such as `TextNode` are leaves.
-- **Spring**: `CompositeCacheManager` holds several `CacheManager`s and is itself a `CacheManager`, so callers cannot tell one from many.
+- **XML DOM (`org.w3c.dom`)**: every element, text and comment is a `Node`; an `Element` holds a `NodeList` of child nodes while `Text` nodes are leaves, so `getTextContent()` works on a single text node or a whole subtree.
 - **File trees**: `java.nio.file.Files.walkFileTree` with a `FileVisitor` walks directories and files uniformly, the Composite-plus-Visitor idea applied to the real file system.
 
 ## In an LLD interview
@@ -337,20 +345,25 @@ Design an in-memory file system for an LLD round. Directories contain files and 
 <details>
 <summary>Show solution</summary>
 
-`Entry` is a sealed component with `File` (leaf, a record) and `Directory` (composite). `size()` and `collect()` recurse through the children; `add` rejects cycles by searching the child's subtree for the target, and rejects duplicate names using `putIfAbsent`. `children()` returns an unmodifiable view, so the attempt to `clear()` it fails.
+`Entry` is the component with `File` (leaf, an immutable final class) and `Directory` (composite). Both classes are `final`; Java 8 cannot stop someone else implementing `Entry`, so the design relies on keeping the interface package-private in real code. `size()` and `collect()` recurse through the children; `add` rejects cycles by searching the child's subtree for the target, and rejects duplicate names using `putIfAbsent`. `children()` returns an unmodifiable view, so the attempt to `clear()` it fails.
 
 ```java
 import java.util.*;
 
-// Component: sealed, so the only node kinds are File and Directory.
-sealed interface Entry permits File, Directory {
+// Component: the only node kinds are File and Directory (both final).
+interface Entry {
     String name();
     long size();
     void collect(String path, String extension, List<String> out);
 }
 
 // Leaf
-record File(String name, long size) implements Entry {
+final class File implements Entry {
+    private final String name;
+    private final long size;
+    File(String name, long size) { this.name = name; this.size = size; }
+    public String name() { return name; }
+    public long size() { return size; }
     public void collect(String path, String ext, List<String> out) {
         if (name.endsWith(ext)) out.add(path + name + " (" + size + " B)");
     }
@@ -364,7 +377,7 @@ final class Directory implements Entry {
     Directory(String name) { this.name = name; }
 
     Directory add(Entry child) {
-        if (child == this || (child instanceof Directory d && d.contains(this)))
+        if (child == this || (child instanceof Directory && ((Directory) child).contains(this)))
             throw new IllegalArgumentException("cycle: " + child.name() + " cannot go inside " + name);
         if (children.putIfAbsent(child.name(), child) != null)
             throw new IllegalArgumentException("duplicate name: " + child.name());
@@ -373,7 +386,7 @@ final class Directory implements Entry {
 
     private boolean contains(Entry target) {
         for (Entry e : children.values())
-            if (e == target || (e instanceof Directory d && d.contains(target))) return true;
+            if (e == target || (e instanceof Directory && ((Directory) e).contains(target))) return true;
         return false;
     }
 
@@ -411,7 +424,7 @@ public class Main {
         root.collect("", ".jpg", jpgs);
         System.out.println("*.jpg: " + jpgs);
 
-        for (Runnable bad : List.<Runnable>of(
+        for (Runnable bad : Arrays.<Runnable>asList(
                 () -> trip.add(root),                         // ancestor inside descendant
                 () -> docs.add(new File("todo.txt", 10)),
                 () -> photos.children().clear())) {
@@ -445,7 +458,7 @@ Rejected: UnsupportedOperationException
 | Watch for | Cycles, exposed mutable children, leftover `instanceof` |
 | Real uses | AWT `Container`/`Component`, JavaFX `Parent`/`Node` |
 | Friends | Iterator, Visitor, Decorator |
-| Real uses beyond UI | Jackson `JsonNode` tree, Spring `CompositeCacheManager` |
+| Real uses beyond UI | Jackson `JsonNode` tree, XML DOM `Node`/`Element` |
 
 ## Quiz
 

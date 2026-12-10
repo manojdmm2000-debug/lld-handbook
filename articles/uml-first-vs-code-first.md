@@ -17,7 +17,7 @@ Both approaches express the same design; they differ in which medium you think i
 
 | Aspect | UML first | Code first |
 |---|---|---|
-| First artefact | A class diagram, maybe a sequence or state sketch | Interfaces, records and method signatures |
+| First artefact | A class diagram, maybe a sequence or state sketch | Interfaces, small value classes and method signatures |
 | Strength | Shows many entities and relationships at a glance | Precise: types, signatures and edge cases are concrete |
 | Feedback | The interviewer can correct structure before code exists | The interviewer can see real behaviour and complexity |
 | Risk | Diagram drift, over-drawing, no time left for code | Missing the big picture, tangled ownership, late rework |
@@ -44,7 +44,7 @@ The ratio shifts with the problem. A hotel system might be 5, 4 and 30 minutes o
 
 ### Signatures are a diagram
 
-An interface with method names and types tells the interviewer as much as a box in a class diagram, and it cannot drift from the code because it *is* the code. Records make this even stronger in modern Java: `record Booking(String id, Guest guest, Room room, DateRange stay)` states the fields, their types, that the object is immutable, and (in effect) its associations, in one line.
+An interface with method names and types tells the interviewer as much as a box in a class diagram, and it cannot drift from the code because it *is* the code. Small immutable classes make this even stronger: `final class Booking` with four `private final` fields (`id`, `guest`, `room`, `stay`) and one constructor states the fields, their types, that the object is immutable, and (in effect) its associations, in a few lines that an IDE generates for you. (Newer Java versions shorten this to a one-line record.)
 
 > **Key insight:** The questions a diagram settles cheaply are the ones that are expensive to change in code: who owns whom, what is one-to-many, and which side holds the reference. The questions code settles cheaply are the ones a diagram cannot answer at all: complexity, edge cases and exact behaviour. Draw the first kind, code the second.
 
@@ -67,21 +67,41 @@ import java.time.LocalDate;
 import java.util.*;
 
 enum RoomType { SINGLE, DOUBLE }
-record Guest(String name) {}
-record Room(String number, RoomType type) {}
-record DateRange(LocalDate checkIn, LocalDate checkOut) {
-    DateRange {
+final class Guest {
+    private final String name;
+    Guest(String name) { this.name = name; }
+    String name() { return name; }
+}
+final class Room {
+    private final String number; private final RoomType type;
+    Room(String number, RoomType type) { this.number = number; this.type = type; }
+    String number() { return number; }
+    RoomType type() { return type; }
+}
+final class DateRange {
+    private final LocalDate checkIn, checkOut;
+    DateRange(LocalDate checkIn, LocalDate checkOut) {
         if (!checkOut.isAfter(checkIn)) throw new IllegalArgumentException("empty stay");
+        this.checkIn = checkIn; this.checkOut = checkOut;
     }
+    LocalDate checkIn() { return checkIn; }
+    LocalDate checkOut() { return checkOut; }
     boolean overlaps(DateRange o) { return checkIn.isBefore(o.checkOut) && o.checkIn.isBefore(checkOut); }
 }
-record Booking(String id, Guest guest, Room room, DateRange stay) {}
+final class Booking {
+    private final String id; private final Guest guest; private final Room room; private final DateRange stay;
+    Booking(String id, Guest guest, Room room, DateRange stay) { this.id = id; this.guest = guest; this.room = room; this.stay = stay; }
+    String id() { return id; }
+    Guest guest() { return guest; }
+    Room room() { return room; }
+    DateRange stay() { return stay; }
+}
 
 class Hotel {
     private final List<Room> rooms;
     private final List<Booking> bookings = new ArrayList<>();
     private int nextId = 1;
-    Hotel(List<Room> rooms) { this.rooms = List.copyOf(rooms); }
+    Hotel(List<Room> rooms) { this.rooms = Collections.unmodifiableList(new ArrayList<>(rooms)); }
 
     Optional<Booking> book(Guest guest, RoomType type, DateRange stay) {
         for (Room room : rooms) {
@@ -103,8 +123,8 @@ public class Main {
         return new DateRange(LocalDate.of(2026, 6, from), LocalDate.of(2026, 6, to));
     }
     public static void main(String[] args) {
-        Hotel hotel = new Hotel(List.of(new Room("101", RoomType.SINGLE),
-                                        new Room("201", RoomType.DOUBLE)));
+        Hotel hotel = new Hotel(Arrays.asList(new Room("101", RoomType.SINGLE),
+                                              new Room("201", RoomType.DOUBLE)));
         show(hotel.book(new Guest("Mei"), RoomType.DOUBLE, june(10, 13)));
         show(hotel.book(new Guest("Omar"), RoomType.DOUBLE, june(12, 14)));
         show(hotel.book(new Guest("Omar"), RoomType.DOUBLE, june(13, 15)));
@@ -187,7 +207,7 @@ public class Main {
         System.out.println("get s2 = " + songs.get("s2") + ", order " + songs.order());
 
         // JDK shortcut: access-ordered LinkedHashMap, eldest = least recently used.
-        Map<String, String> jdk = new LinkedHashMap<>(16, 0.75f, true) {
+        Map<String, String> jdk = new LinkedHashMap<String, String>(16, 0.75f, true) {
             protected boolean removeEldestEntry(Map.Entry<String, String> eldest) { return size() > 3; }
         };
         jdk.put("s1", "Blue"); jdk.put("s2", "Clocks"); jdk.put("s3", "Yellow");
@@ -223,8 +243,8 @@ classDiagram
         -isFree(room, stay) boolean
     }
     class Room {
-        +String number
-        +RoomType type
+        -String number
+        -RoomType type
     }
     class RoomType {
         <<enumeration>>
@@ -232,14 +252,14 @@ classDiagram
         DOUBLE
     }
     class Booking {
-        +String id
+        -String id
     }
     class Guest {
-        +String name
+        -String name
     }
     class DateRange {
-        +LocalDate checkIn
-        +LocalDate checkOut
+        -LocalDate checkIn
+        -LocalDate checkOut
         +overlaps(other) boolean
     }
     Hotel "1" *-- "*" Room : owns
@@ -327,7 +347,7 @@ The trade-off in minutes: a three-minute sketch on a seven-entity problem typica
 It depends on where the difficulty lies. With many interacting entities, a quick class diagram first helps agree on structure. With few classes and hard logic, such as an LRU cache, write interfaces and code first. Most strong candidates use the hybrid: a brief sketch, then signatures, then implementation.
 
 **Q: How can code itself act as a design artefact?**
-Interfaces, records and method signatures describe structure and contracts as clearly as a class diagram, and they cannot drift from the implementation. Writing them first gives the interviewer a precise view of the design while you make progress on real code.
+Interfaces, immutable value classes and method signatures describe structure and contracts as clearly as a class diagram, and they cannot drift from the implementation. Writing them first gives the interviewer a precise view of the design while you make progress on real code.
 
 **Q: What should a 3-minute interview sketch decide?**
 Ownership, multiplicity and direction of references: who owns whom, what is one-to-many, and which side holds the list. Those are the decisions that are expensive to change once code depends on them. Fields, getters and helper methods are better left to code.

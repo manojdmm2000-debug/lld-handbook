@@ -40,7 +40,7 @@ One subtlety: an interface that extends another interface (`interface SortedMap<
 
 ### Default methods do not change the picture
 
-Java 8 added default methods (and static methods) to interfaces, and Java 9 added private interface methods, so an interface can now carry some behaviour. Realization is still the right word for `implements`, because the interface remains a contract with no instance fields, and a class can realize many of them. Defaults are best used for convenience methods built on the abstract ones, such as `Comparator.reversed()`.
+Java 8 added default methods (and static methods) to interfaces, so an interface can now carry some behaviour (later versions also allow private interface methods). Realization is still the right word for `implements`, because the interface remains a contract with no instance fields, and a class can realize many of them. Defaults are best used for convenience methods built on the abstract ones, such as `Comparator.reversed()`.
 
 > **Key insight:** An interface is a promise about behaviour, not only a list of signatures. "`charge` never charges the same order twice" or "`compareTo` is consistent with `equals`" are part of the contract even though the compiler cannot check them. A class that compiles but breaks the promise does not truly realize the interface; that is exactly what the Liskov Substitution Principle warns about.
 
@@ -70,8 +70,8 @@ class UpiPayment {
 
 class Checkout {
     String pay(Object method, String order, int paise) {
-        if (method instanceof CardPayment c) return c.chargeCard(order, paise);
-        if (method instanceof UpiPayment u) return u.collect(order, paise);
+        if (method instanceof CardPayment) return ((CardPayment) method).chargeCard(order, paise);
+        if (method instanceof UpiPayment) return ((UpiPayment) method).collect(order, paise);
         throw new IllegalArgumentException("Unknown method: " + method.getClass().getSimpleName());
     }
 }
@@ -113,7 +113,13 @@ interface PaymentGateway {
     PaymentResult charge(String orderId, long amountPaise);
 }
 
-record PaymentResult(boolean ok, String reference) {}
+final class PaymentResult {               // immutable result value
+    private final boolean ok;
+    private final String reference;
+    PaymentResult(boolean ok, String reference) { this.ok = ok; this.reference = reference; }
+    boolean ok() { return ok; }
+    String reference() { return reference; }
+}
 
 // Realization: each class implements (realizes) the contract.
 class CardGateway implements PaymentGateway {
@@ -155,7 +161,7 @@ class Checkout {
 
 public class Main {
     public static void main(String[] args) {
-        Checkout checkout = new Checkout(List.of(
+        Checkout checkout = new Checkout(Arrays.asList(
             new CardGateway(), new UpiGateway(), new WalletGateway(2_000)));
         System.out.println(checkout.pay("CARD", "A1", 49_900));
         System.out.println(checkout.pay("UPI", "A2", 1_500));
@@ -191,8 +197,10 @@ classDiagram
         +charge(orderId, amountPaise) PaymentResult
     }
     class PaymentResult {
-        +ok boolean
-        +reference String
+        -ok boolean
+        -reference String
+        +ok() boolean
+        +reference() String
     }
     class CardGateway
     class UpiGateway
@@ -217,7 +225,7 @@ Three gateways realize the `PaymentGateway` interface (dashed lines with hollow 
 | Use realization when | Skip the interface when |
 |---|---|
 | There are, or soon will be, several interchangeable implementations | There is exactly one implementation and no realistic second one |
-| You need to swap implementations in tests (fake gateway, fake clock) | The type is a simple value or data holder, like a record |
+| You need to swap implementations in tests (fake gateway, fake clock) | The type is a simple value or data holder, like a small immutable value class |
 | A class must play several roles (`Comparable` and `Serializable`) | The "interface" would just mirror every public method of one class |
 | Module boundaries: one team defines the contract, others implement it | You are adding it only because "every class should have an interface" |
 
@@ -306,13 +314,27 @@ interface Item { String name(); int price(); }
 interface Shippable { int weightGrams(); }
 interface Taxable { int taxPercent(); }
 
-record Book(String name, int price, int weightGrams) implements Item, Shippable, Taxable {
+final class Book implements Item, Shippable, Taxable {
+    private final String name; private final int price, weightGrams;
+    Book(String name, int price, int weightGrams) { this.name = name; this.price = price; this.weightGrams = weightGrams; }
+    public String name() { return name; }
+    public int price() { return price; }
+    public int weightGrams() { return weightGrams; }
     public int taxPercent() { return 5; }
 }
-record GiftCard(String name, int price) implements Item, Taxable {
+final class GiftCard implements Item, Taxable {
+    private final String name; private final int price;
+    GiftCard(String name, int price) { this.name = name; this.price = price; }
+    public String name() { return name; }
+    public int price() { return price; }
     public int taxPercent() { return 18; }
 }
-record Headphones(String name, int price, int weightGrams) implements Item, Shippable, Taxable {
+final class Headphones implements Item, Shippable, Taxable {
+    private final String name; private final int price, weightGrams;
+    Headphones(String name, int price, int weightGrams) { this.name = name; this.price = price; this.weightGrams = weightGrams; }
+    public String name() { return name; }
+    public int price() { return price; }
+    public int weightGrams() { return weightGrams; }
     public int taxPercent() { return 18; }
 }
 

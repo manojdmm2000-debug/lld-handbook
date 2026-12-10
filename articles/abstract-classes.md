@@ -43,7 +43,7 @@ This is the [Template Method](#template-method) pattern, and it is the most comm
 
 ### Abstract classes after Java 8
 
-Since interfaces gained `default` methods, the line has blurred: interfaces can now provide behaviour too. What interfaces still cannot do is hold per-instance state, run constructor validation, declare `protected` or package-private methods, or mark a method `final`. So the modern decision rule is simple: if the shared code needs fields or protected hooks, use an abstract class; if it is pure behaviour built on other interface methods, a default method is enough.
+Since interfaces gained `default` methods, the line has blurred: interfaces can now provide behaviour too. What interfaces still cannot do is hold per-instance state, run constructor validation, declare `private`, `protected` or package-private methods (in Java 8 every interface method is public), or mark a method `final`. So the modern decision rule is simple: if the shared code needs fields or protected hooks, use an abstract class; if it is pure behaviour built on other interface methods, a default method is enough.
 
 ### The skeletal implementation pattern
 
@@ -154,7 +154,7 @@ class EventRoom extends Room {
 
 public class Main {
     public static void main(String[] args) {
-        List<Room> rooms = List.of(new DeluxeRoom("201"), new Suite("501"), new EventRoom("EVT-1"));
+        List<Room> rooms = Arrays.asList(new DeluxeRoom("201"), new Suite("501"), new EventRoom("EVT-1"));
         for (Room r : rooms) {
             System.out.printf("Room %s, 3 nights (1 weekend), 2 guests: %.2f%n", r.number(), r.quote(3, 1, 2));
         }
@@ -228,10 +228,10 @@ Trade-off: an abstract class uses up the subclass's single `extends` slot and co
 ## Real-world usage
 
 - **`java.util.AbstractList`, `AbstractMap`, `AbstractSet`**: implement a few primitive methods (`get` and `size` for an unmodifiable list) and inherit the rest of the large collection interface.
-- **`java.io.InputStream`**: subclasses implement the abstract `read()`; the class provides `read(byte[])`, `skip`, `readAllBytes` and `transferTo` on top of it.
+- **`java.io.InputStream`**: subclasses implement the abstract `read()`; the class provides `read(byte[])`, `read(byte[], int, int)` and `skip` on top of it.
 - **`java.lang.Number`**: the abstract parent of `Integer`, `Long`, `BigDecimal` and others, declaring `intValue()`, `doubleValue()` and friends.
-- **`jakarta.servlet.http.HttpServlet`**: abstract even though every method has a body; you override `doGet` or `doPost` and the base `service()` dispatches.
-- **Spring's `OncePerRequestFilter`**: an abstract filter that guarantees one execution per request and asks subclasses to implement `doFilterInternal`.
+- **`java.util.TimerTask`**: an abstract class implementing `Runnable`; you implement `run()` and inherit `cancel()` and `scheduledExecutionTime()`, which work on state the base class keeps for `java.util.Timer`.
+- **`java.util.concurrent.locks.AbstractQueuedSynchronizer`**: the skeleton behind `ReentrantLock`, `Semaphore` and `CountDownLatch`; subclasses override protected hooks such as `tryAcquire` and `tryRelease`, while the base class owns the queue of waiting threads.
 
 ## In an LLD interview
 
@@ -265,7 +265,7 @@ Abstract classes appear wherever several types share state and a fixed flow:
 Yes. The constructor runs when a subclass is created, via `super(...)`, and initialises and validates the shared fields. That is one of the main reasons to choose an abstract class over an interface.
 
 **Q: Can an abstract class have no abstract methods?**
-Yes. Marking it `abstract` still prevents direct instantiation, which is useful for a base class that only makes sense when specialised. `HttpServlet` is an example: all its methods have bodies, but you're meant to subclass it.
+Yes. Marking it `abstract` still prevents direct instantiation, which is useful for a base class that only makes sense when specialised. `java.awt.event.KeyAdapter` is an example: all its methods have empty bodies, but it is abstract because you are meant to subclass it and override only the events you care about.
 
 **Q: Must a subclass implement every abstract method?**
 A concrete subclass must. A subclass that is itself declared `abstract` may leave some unimplemented for its own subclasses.
@@ -286,7 +286,7 @@ Yes. An abstract class may leave any interface methods unimplemented; the obliga
 No. The braces define an anonymous concrete subclass of `Room`, and it is that subclass which is instantiated. The abstract class itself still never exists as a direct instance, and the anonymous class must implement every abstract method or it will not compile.
 
 **Q: Follow-up: since interfaces have default methods now, why not replace every abstract class with an interface?**
-Interfaces still cannot hold instance fields, run constructor validation, declare protected or package-private methods, or make a method final. If the shared code depends on state, or the base must guarantee an algorithm cannot be bypassed, an abstract class is still required.
+Interfaces still cannot hold instance fields, run constructor validation, declare private, protected or package-private methods, or make a method final. If the shared code depends on state, or the base must guarantee an algorithm cannot be bypassed, an abstract class is still required.
 
 ## Practice
 
@@ -332,14 +332,14 @@ class MemoryAppender extends Appender {
         return level == Level.ERROR ? base.toUpperCase() : base;
     }
     @Override protected void write(String line) { lines.add(line); }
-    List<String> lines() { return List.copyOf(lines); }
+    List<String> lines() { return Collections.unmodifiableList(new ArrayList<>(lines)); }
 }
 
 public class Main {
     public static void main(String[] args) {
         ConsoleAppender console = new ConsoleAppender(Level.INFO);
         MemoryAppender memory = new MemoryAppender(Level.WARN);
-        List<Appender> appenders = List.of(console, memory);
+        List<Appender> appenders = Arrays.asList(console, memory);
 
         String[][] events = { {"DEBUG", "cache warmed"}, {"INFO", "order placed"},
                               {"WARN", "payment slow"}, {"ERROR", "payment failed"} };
@@ -370,7 +370,7 @@ memory [[WARN] payment slow, [ERROR] PAYMENT FAILED]
 | Method kinds | Final template, abstract steps, optional hooks |
 | One parent | Uses the single `extends` slot |
 | Versus interface | Needed for state, constructors, protected hooks, final methods |
-| JDK examples | AbstractList, InputStream, Number, HttpServlet |
+| JDK examples | AbstractList, InputStream, Number, KeyAdapter |
 | Best of both | Interface for callers, abstract class for implementers |
 
 ## Quiz

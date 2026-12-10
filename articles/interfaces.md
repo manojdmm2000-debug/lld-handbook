@@ -2,7 +2,7 @@
 title: Interfaces
 importance: High
 minutes: 15
-summary: What Java interfaces are for, how default, static and private methods work, how to keep interfaces small, and how to resolve default-method conflicts.
+summary: What Java interfaces are for, how default and static methods work, how to keep interfaces small, and how to resolve default-method conflicts.
 ---
 
 > **In one line:** An interface is a named contract listing operations a type promises to support, letting unrelated classes be used interchangeably without sharing an implementation.
@@ -23,8 +23,8 @@ What a Java interface can contain:
 | Constants | Java 1.0 | Implicitly `public static final` |
 | `default` methods | Java 8 | Have a body; implementations inherit or override them |
 | `static` methods | Java 8 | Called on the interface name; not inherited by implementing classes |
-| `private` methods | Java 9 | Instance or static helpers shared by default methods, hidden from implementers |
-| `sealed ... permits` | Java 17 | Restricts which classes may implement it |
+
+In Java 8 every interface method is `public`. Later versions added `private` interface methods and `sealed ... permits`; this playbook's code is Java 8, so helper logic shared by several default methods lives in a package-private helper class instead.
 
 Interfaces cannot have instance fields or constructors. That is the main structural difference from [Abstract Classes](#abstract-classes): an interface describes *what* a type can do, not *what it is made of*. An interface can `extend` several other interfaces, and a class can implement any number of them.
 
@@ -54,7 +54,7 @@ If a class implements two interfaces that both provide a default method with the
 
 ### Capability checks are not type switches
 
-Code like `if (source instanceof Seekable s)` looks like the type-check smell, but it is different: it checks for an optional *capability interface*, not a concrete class. The JDK does this with the `RandomAccess` marker, which `Collections` algorithms use to choose index-based or iterator-based loops. The smell is `instanceof LocalTrack`, which ties the caller to an implementation.
+Code like `if (source instanceof Seekable)` followed by a cast looks like the type-check smell, but it is different: it checks for an optional *capability interface*, not a concrete class. The JDK does this with the `RandomAccess` marker, which `Collections` algorithms use to choose index-based or iterator-based loops. The smell is `instanceof LocalTrack`, which ties the caller to an implementation.
 
 > **Interview tip:** When you introduce an interface, mention who implements it and who calls it in one breath: "`Player` calls `Playable`; local, streaming and radio sources implement it; only some also implement `Seekable`." It shows the interviewer the dependency direction at a glance.
 
@@ -108,6 +108,7 @@ Radio had to inherit a file-based class to fit the player, and it reports being 
 
 ```java
 import java.util.*;
+import java.util.stream.Collectors;
 
 interface Playable {
     String title();
@@ -159,7 +160,8 @@ class RadioStation implements Playable {
 class Player {
     void start(Playable p) {
         p.play();
-        if (p instanceof Seekable s) {
+        if (p instanceof Seekable) {
+            Seekable s = (Seekable) p;
             s.seekTo(30);
             System.out.println("Skipped intro, at " + s.position() + "s");
         } else {
@@ -172,13 +174,13 @@ class Player {
 public class Main {
     public static void main(String[] args) {
         Player player = new Player();
-        List<Playable> queue = List.of(new LocalTrack("Blue in Green"), new StreamTrack("So What"), new RadioStation("Jazz FM"));
+        List<Playable> queue = Arrays.asList(new LocalTrack("Blue in Green"), new StreamTrack("So What"), new RadioStation("Jazz FM"));
         for (Playable p : queue) player.start(p);
 
         System.out.println(new StreamTrack("So What").describe());
 
         Comparator<Playable> byTitle = Comparator.comparing(Playable::title);
-        System.out.println(queue.stream().sorted(byTitle).map(Playable::title).toList());
+        System.out.println(queue.stream().sorted(byTitle).map(Playable::title).collect(Collectors.toList()));
     }
 }
 ```
@@ -250,7 +252,7 @@ Each source implements only the capabilities it really has; `StreamTrack` overri
 | Unrelated classes share a capability | Implementations share substantial state and code: an abstract class |
 | You need multiple types per class | A fixed set of constants: an [enum](#enums) |
 | You want callers decoupled from implementations or need test fakes | There is one implementation and no test or boundary need |
-| You want lambdas (one abstract method) | You only need a data holder: a record |
+| You want lambdas (one abstract method) | You only need a data holder: a small final value class |
 
 Trade-off: interfaces are cheap to add and expensive to change. Adding an abstract method breaks every implementer; default methods soften this but can create conflicts and hide behaviour in unexpected places. A small, stable interface with one or two methods is far easier to live with than a broad one that changes every sprint.
 
@@ -260,7 +262,7 @@ Trade-off: interfaces are cheap to add and expensive to change. Adding an abstra
 - **`java.lang.Iterable`**: implement `iterator()` and your class works in the enhanced `for` loop; `forEach` comes free as a default method added in Java 8.
 - **`java.util.RandomAccess`**: a marker interface implemented by `ArrayList` but not `LinkedList`, which some `Collections` algorithms check to pick an efficient loop strategy.
 - **`java.util.function`** (`Function`, `Predicate`, `Supplier`, `Consumer`): the functional interfaces behind lambdas and the Streams API.
-- **Spring Data JPA**: you declare an interface such as `interface OrderRepository extends JpaRepository<Order, Long>` and Spring generates the implementation at runtime, including queries derived from method names like `findByStatus`.
+- **`java.lang.reflect.Proxy`**: `Proxy.newProxyInstance` creates an implementation of any interface at runtime and routes every call to one `InvocationHandler`, which is how plain Java code adds logging, timing or remote calls behind an interface without writing the class by hand.
 
 ## In an LLD interview
 
@@ -306,7 +308,7 @@ An interface with exactly one abstract method, which can be implemented by a lam
 An interface with no methods that tags a type, such as `Serializable`, `Cloneable` or `RandomAccess`. Annotations cover many marker uses today, but a marker interface is still a real type, so it can be checked at compile time and used in method signatures.
 
 **Q: Can an interface have private methods?**
-Yes, since Java 9, both instance and static. They let default and static methods share helper logic without exposing it to implementers or callers.
+Not in Java 8: every interface method is implicitly `public`. To share helper logic between default methods without publishing it, move it to a static method of a package-private helper class in the same package. (Java 9 later added private interface methods for exactly this.)
 
 **Q: Are static interface methods inherited by implementing classes?**
 No. You must call them through the interface name, such as `Comparator.naturalOrder()`. This avoids conflicts when a class implements several interfaces with same-named static methods.
@@ -341,7 +343,7 @@ class LruCache<K, V> implements Cache<K, V> {
     private final Map<K, V> map;
 
     LruCache(int capacity) {
-        this.map = new LinkedHashMap<>(16, 0.75f, true) {
+        this.map = new LinkedHashMap<K, V>(16, 0.75f, true) {   // Java 8: no diamond on anonymous classes
             @Override protected boolean removeEldestEntry(Map.Entry<K, V> eldest) { return size() > capacity; }
         };
     }
@@ -378,7 +380,7 @@ public class Main {
 
     public static void main(String[] args) {
         CountingCache<String, String> cache = new CountingCache<>(new LruCache<>(2));
-        for (String r : List.of("dosa-hut", "pizza-co", "dosa-hut", "wok-n-roll", "pizza-co", "wok-n-roll")) {
+        for (String r : Arrays.asList("dosa-hut", "pizza-co", "dosa-hut", "wok-n-roll", "pizza-co", "wok-n-roll")) {
             System.out.println(r + " -> " + menu(cache, r));
         }
         System.out.println("size=" + cache.size() + " " + cache.stats());
@@ -417,7 +419,7 @@ Loading `wok-n-roll` evicted `pizza-co`, the least recently used entry, because 
 
 ```quiz
 [
-  {"q": "Which can a Java interface NOT declare?", "options": ["A default method", "A private method", "A static method", "An instance field that each implementer gets a copy of"], "answer": 3, "why": "Interfaces can only declare constants, never per-instance fields."},
+  {"q": "In Java 8, which can an interface NOT declare?", "options": ["A default method", "A constant", "A static method", "An instance field that each implementer gets a copy of"], "answer": 3, "why": "Interfaces can only declare constants, never per-instance fields."},
   {"q": "A class implements A and B, which both have default void describe(). What must it do?", "options": ["Nothing; A wins because it is listed first", "Override describe() and optionally call A.super.describe()", "Remove one interface", "Mark describe() final"], "answer": 1, "why": "The compiler rejects ambiguous defaults until the class provides its own override."},
   {"q": "Why give RadioStation only Playable instead of a big MediaSource interface?", "options": ["So it is never forced to fake operations like seek", "Because interfaces must have one method", "To make it faster", "Because Java forbids implementing more than one interface"], "answer": 0, "why": "Small capability interfaces let classes implement only what they can genuinely support."},
   {"q": "An interface declares `default String toString() { return \"x\"; }`. What happens?", "options": ["Implementers print x", "It compiles but is never called", "Compile error", "Only lambdas use it"], "answer": 2, "why": "Default methods may not override public methods of Object, because class methods would always win."},

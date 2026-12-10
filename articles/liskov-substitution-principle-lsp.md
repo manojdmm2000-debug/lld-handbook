@@ -41,7 +41,7 @@ The textbook case is `Square extends Rectangle`. Geometrically a square *is a* r
 
 ### LSP in the JDK
 
-The JDK has well-known tensions here. `List.of(...)` and `Collections.unmodifiableList(...)` return objects that implement `List`, yet `add` throws `UnsupportedOperationException`. The `List` interface documents `add` as an "optional operation", so the contract technically allows it, but code written against `List` still fails at runtime. A wide interface with optional methods promises less than it appears to, which is exactly what [Interface Segregation](#interface-segregation-principle-isp) addresses.
+The JDK has well-known tensions here. `Collections.unmodifiableList(...)` and `Arrays.asList(...)` return objects that implement `List`, yet `add` throws `UnsupportedOperationException`. The `List` interface documents `add` as an "optional operation", so the contract technically allows it, but code written against `List` still fails at runtime. A wide interface with optional methods promises less than it appears to, which is exactly what [Interface Segregation](#interface-segregation-principle-isp) addresses.
 
 > **Watch out:** Saying "unmodifiable lists violate LSP" is not quite right, and a sharp interviewer will push back. The documented contract makes mutators optional, so the subtypes are within it. The better point is that a contract full of optional operations gives callers little they can rely on.
 
@@ -58,7 +58,7 @@ import java.util.*;
 
 public class Main {
     public static void main(String[] args) {
-        List<Account> accounts = List.of(
+        List<Account> accounts = Arrays.asList(
                 new Account("SB-1", 5000), new FixedDepositAccount("FD-2", 100000), new Account("SB-3", 800));
         MonthlyFeeJob job = new MonthlyFeeJob(50);
         try {
@@ -119,10 +119,10 @@ public class Main {
         FixedDeposit fd = new FixedDeposit("FD-2", 100000, 0.07);
         SavingsAccount s3 = new SavingsAccount("SB-3", 800);
 
-        new MonthlyFeeJob(50).run(List.of(s1, s3));               // only withdrawable accounts
-        new InterestJob().run(List.of(s1, fd, s3));               // every account earns interest
+        new MonthlyFeeJob(50).run(Arrays.asList(s1, s3));          // only withdrawable accounts
+        new InterestJob().run(Arrays.asList(s1, fd, s3));          // every account earns interest
 
-        for (Account a : List.of(s1, fd, s3)) System.out.println(a.id() + " balance " + a.balance());
+        for (Account a : Arrays.<Account>asList(s1, fd, s3)) System.out.println(a.id() + " balance " + a.balance());
     }
 }
 
@@ -237,13 +237,13 @@ Fixed deposits only promise what they can keep, so each job depends on exactly t
 | Any public class hierarchy or interface with several implementations | Interfaces that document optional operations, like the JDK collections |
 | Plugin and strategy implementations written by other teams | Test doubles that implement only what one test needs |
 | Framework hooks that others subclass | Subtypes that differ only in performance, if correctness is unchanged |
-| Domain models with "special" variants (locked, read-only, archived) | Sealed hierarchies where callers switch on the exact type by design |
+| Domain models with "special" variants (locked, read-only, archived) | Closed type sets (an `enum`, or a Visitor) where callers handle each exact type by design |
 
 Trade-off: honouring LSP often means more, smaller interfaces and giving up the convenient "is-a" inheritance that real-world language suggests. In the bank example that cost one extra interface and a generic bound. The reward is polymorphic code that can be trusted without type checks, and errors that move from production to the compiler.
 
 ## Real-world usage
 
-- **`java.util.List` optional operations**: `List.of`, `Collections.unmodifiableList` and `Arrays.asList` (fixed size) throw `UnsupportedOperationException` from some mutators, which the `List` contract allows by marking them optional.
+- **`java.util.List` optional operations**: `Collections.unmodifiableList`, `Collections.emptyList` and `Arrays.asList` (fixed size) throw `UnsupportedOperationException` from some mutators, which the `List` contract allows by marking them optional.
 - **`java.util.IdentityHashMap`**: its Javadoc states it is not a general-purpose `Map` and intentionally violates the `Map` contract by comparing keys with `==` instead of `equals`; callers must know which kind of map they hold.
 - **`java.sql.Timestamp`**: it extends `java.util.Date`, and its Javadoc warns that `Timestamp.equals` is not symmetric with `Date.equals`, a classic example of the equals problem in subclasses.
 - **`java.util.Properties`**: it extends `Hashtable<Object,Object>`, and its Javadoc discourages `put` with non-String keys or values because `store` and `save` then fail; inheritance exposed operations the subtype cannot fully honour.
@@ -321,8 +321,10 @@ import java.util.*;
 
 public class Main {
     public static void main(String[] args) {
-        String longMsg = "Your order #4471 has shipped. ".repeat(12).trim();   // 359 chars
-        List<Channel> channels = List.of(new EmailChannel(), new SmsChannel(), new TruncatingSms());
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < 12; i++) sb.append("Your order #4471 has shipped. ");
+        String longMsg = sb.toString().trim();                                     // 359 chars
+        List<Channel> channels = Arrays.asList(new EmailChannel(), new SmsChannel(), new TruncatingSms());
         for (Channel c : channels) System.out.println(ContractTest.check(c, longMsg));
     }
 }
@@ -335,7 +337,7 @@ interface Channel {
 
 class EmailChannel implements Channel {
     public String name() { return "email"; }
-    public List<String> send(String m) { return List.of(m); }
+    public List<String> send(String m) { return Collections.singletonList(m); }
 }
 
 class SmsChannel implements Channel {                       // honours the contract by splitting
@@ -350,7 +352,7 @@ class SmsChannel implements Channel {                       // honours the contr
 
 class TruncatingSms implements Channel {                    // weakens the postcondition
     public String name() { return "sms-truncating"; }
-    public List<String> send(String m) { return List.of(m.substring(0, Math.min(160, m.length()))); }
+    public List<String> send(String m) { return Collections.singletonList(m.substring(0, Math.min(160, m.length()))); }
 }
 
 class ContractTest {                                        // same test for every implementation

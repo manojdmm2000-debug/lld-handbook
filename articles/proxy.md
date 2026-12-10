@@ -2,7 +2,7 @@
 title: Proxy
 importance: High
 minutes: 17
-summary: How Proxy stands in for a real object to control access, the main proxy kinds, Java dynamic proxies, and how Spring uses proxies for transactions.
+summary: How Proxy stands in for a real object to control access, the main proxy kinds, Java dynamic proxies with `java.lang.reflect.Proxy`, and why a call on `this` bypasses a proxy.
 ---
 
 > **In one line:** Proxy places a stand-in object with the same interface in front of a real object, so it can control access to it: delay its creation, check permissions, cache results, or reach it over a network.
@@ -155,7 +155,7 @@ class SecureCachingRecordsProxy implements PatientRecords {
     }
 
     public String load(String patientId) {
-        if (!Set.of("DOCTOR", "NURSE").contains(role))          // protection
+        if (!Arrays.asList("DOCTOR", "NURSE").contains(role))          // protection
             throw new SecurityException(role + " may not read clinical records");
         return cache.computeIfAbsent(patientId, real::load);    // caching
     }
@@ -267,6 +267,69 @@ Audit log: [load[P-17], count()]
 
 The handler knows nothing about patient records; the same `AuditHandler` could wrap any interface. Note that `Method.invoke` wraps exceptions thrown by the target in `InvocationTargetException`, so the handler unwraps it to keep the original exception type visible to callers. JDK dynamic proxies only work for **interfaces**; to proxy a class, libraries generate a subclass at runtime instead (CGLIB, ByteBuddy).
 
+### Self-invocation: the call a proxy never sees
+
+A proxy only intercepts calls that arrive *through the proxy reference*. When the real object calls one of its own methods on `this`, the call goes straight to the real implementation. This is the most common surprise with any proxy-based transaction, caching or security layer, so it is worth seeing once.
+
+```java
+import java.lang.reflect.*;
+import java.util.*;
+
+interface TransferService {
+    void transfer(String from, String to, int amount);
+    void audit(String event);
+}
+
+class TransferServiceImpl implements TransferService {
+    public void transfer(String from, String to, int amount) {
+        System.out.println("  moving " + amount + " from " + from + " to " + to);
+        audit("transfer " + amount);          // self-invocation: 'this', not the proxy
+    }
+    public void audit(String event) { System.out.println("  audit row: " + event); }
+}
+
+// Plays the role of a transaction layer: begin before, commit after.
+class TxHandler implements InvocationHandler {
+    private final Object target;
+    TxHandler(Object target) { this.target = target; }
+    @Override public Object invoke(Object proxy, Method m, Object[] args) throws Throwable {
+        System.out.println("BEGIN tx for " + m.getName());
+        try {
+            Object result = m.invoke(target, args);
+            System.out.println("COMMIT tx for " + m.getName());
+            return result;
+        } catch (InvocationTargetException e) {
+            System.out.println("ROLLBACK tx for " + m.getName());
+            throw e.getCause();
+        }
+    }
+}
+
+public class Main {
+    public static void main(String[] args) {
+        TransferService service = (TransferService) Proxy.newProxyInstance(
+            TransferService.class.getClassLoader(),
+            new Class<?>[] { TransferService.class },
+            new TxHandler(new TransferServiceImpl()));
+
+        service.transfer("ACC-1", "ACC-2", 500);   // audit() inside gets no tx of its own
+        service.audit("manual check");             // through the proxy: intercepted
+    }
+}
+```
+
+```output
+BEGIN tx for transfer
+  moving 500 from ACC-1 to ACC-2
+  audit row: transfer 500
+COMMIT tx for transfer
+BEGIN tx for audit
+  audit row: manual check
+COMMIT tx for audit
+```
+
+The inner `audit(...)` call ran without its own begin and commit, because `this` inside `TransferServiceImpl` is the real object. If `audit` needed separate behaviour (its own transaction, a cache lookup, a permission check), the fix is to call it through the proxy reference, or to move it into a different object that is itself proxied.
+
 > **Watch out:** A proxy object is not `equals` to, or `==`, the real object, and `getClass()` returns the generated class. Code that compares classes, serializes objects, or calls `instanceof` on the concrete type can behave differently once a framework adds a proxy.
 
 ## Diagram
@@ -310,9 +373,9 @@ Trade-offs: proxies add indirection that can hide cost and failure. A remote cal
 
 ## Real-world usage
 
-- **Spring AOP**: beans with `@Transactional`, `@Cacheable` or `@Async` methods are wrapped in a proxy (JDK dynamic proxy or CGLIB subclass; Spring Boot defaults to class-based proxies) that runs the transaction, cache lookup or executor hand-off around the real call. Self-invocation on `this` bypasses it.
+- **Container-managed services**: application containers and DI frameworks commonly wrap service objects in generated proxies (a JDK dynamic proxy or a generated subclass) that run a transaction, cache lookup or security check around the real call. Self-invocation on `this` bypasses them, exactly as in the demo above.
 - **Hibernate / JPA lazy loading**: `EntityManager.getReference()` and lazy associations return proxies that load the entity on first access; touching one after the session closes throws `LazyInitializationException`.
-- **Spring Data repositories**: you declare an interface, and Spring backs it with a generated proxy that turns method calls into queries.
+- **JDBC connection pools**: the `java.sql.Connection` a pool hands you is usually a proxy around the physical connection; its `close()` returns the connection to the pool instead of closing the socket.
 - **Remote stubs**: Java RMI stubs and generated gRPC client stubs implement the service interface and forward calls over the network.
 - **`java.lang.reflect.Proxy`** itself, used by many libraries (including Retrofit and Feign HTTP clients) to implement annotated interfaces at runtime.
 
@@ -322,19 +385,19 @@ Trade-offs: proxies add indirection that can hide cost and failure. A remote cal
 - **Cab booking / food delivery**: a virtual and caching proxy in front of an expensive routing or maps service, loaded only when an ETA is actually needed.
 - **Hospital, banking, library systems**: protection proxies enforcing roles (only librarians can delete books, only doctors read clinical notes), and audit proxies recording every access.
 
-**What to say:** "Every caller must go through the role check and the cache, so I won't trust callers to remember. I'll put a proxy that implements `PatientRecords` in front of the database implementation, and the wiring code only ever hands out the proxy. The real class stays focused on loading data. In Spring I'd get the same effect with `@PreAuthorize` and `@Cacheable`, which work through proxies, so I'd watch out for self-invocation."
+**What to say:** "Every caller must go through the role check and the cache, so I won't trust callers to remember. I'll put a proxy that implements `PatientRecords` in front of the database implementation, and the wiring code only ever hands out the proxy. The real class stays focused on loading data. If the same rule is needed on many interfaces, one `java.lang.reflect.Proxy` handler covers all of them, and I'd keep in mind that a call the real object makes on `this` skips the proxy."
 
 **Red flags interviewers notice:**
 
 - Clients that can still construct or reach the real subject directly.
-- Not knowing why `@Transactional` on a method called via `this` does nothing.
+- Not knowing why a rule enforced by a proxy does nothing when the real object calls its own method via `this`.
 - A remote proxy with no timeouts or error handling, treated like a local call.
 - Describing a proxy and a decorator as "the same thing" without stating intent.
 
 ## Common mistakes
 
 - **Letting clients construct the real subject directly**, which bypasses the proxy. Wire the proxy in the composition root and keep the real class package-private if you can.
-- **Self-invocation in Spring**: calling `this.otherTransactionalMethod()` skips the proxy, so the transaction or cache annotation silently does nothing.
+- **Self-invocation**: inside the real object, calling `this.otherMethod()` skips the proxy, so the transaction, cache or audit logic the proxy adds silently does nothing for that inner call.
 - **Not unwrapping `InvocationTargetException`** in dynamic proxy handlers, which hides the real exception behind a reflection wrapper.
 - **Caching proxies with no invalidation.** Records updated in the database keep showing stale data forever.
 - **Treating a remote proxy like a local object**: no timeouts, no retries, and calls inside loops. See [Timeouts](#timeouts).
@@ -345,8 +408,8 @@ Trade-offs: proxies add indirection that can hide cost and failure. A remote cal
 **Q: What kinds of proxies are there?**
 Common kinds are virtual (lazy creation), protection (access control), caching, remote (hides network access), and logging or smart-reference proxies. They share the structure (same interface, delegate to a real subject) and differ in what they control.
 
-**Q: How does Spring implement `@Transactional`?**
-Spring creates a proxy around the bean, either a JDK dynamic proxy for its interfaces or a CGLIB subclass. Calls coming through the proxy start a transaction, invoke the real method, then commit or roll back. Calls made from inside the bean on `this` do not go through the proxy, so they are not intercepted.
+**Q: How would you add transactions around service methods with a proxy in plain Java?**
+Wrap the service in a `java.lang.reflect.Proxy` whose `InvocationHandler` gets a JDBC `Connection`, calls `setAutoCommit(false)`, invokes the real method, then calls `commit()`, or `rollback()` if the method threw (after unwrapping `InvocationTargetException`). Calls made from inside the service on `this` do not go through the proxy, so they get no transaction handling of their own.
 
 **Q: What is the limitation of `java.lang.reflect.Proxy`?**
 It can only implement interfaces, not extend classes. Proxying a concrete class needs bytecode generation of a subclass, as CGLIB or ByteBuddy do, and that cannot intercept `final` methods or work with `final` classes.
@@ -364,7 +427,7 @@ Use double-checked locking on a `volatile` field, or hold the real object in a m
 The proxy keeps serving the old record because nothing tells it the data changed. Route writes through the same proxy so it can evict the key, add a time-to-live, or listen for change events. Stale data in a medical or financial system is a correctness bug, not a performance detail.
 
 **Q: Why can't a CGLIB-based proxy intercept a `final` method?**
-Subclass proxies work by overriding methods, and Java does not allow overriding `final` methods. The call goes straight to the real implementation without passing the proxy's logic, so a `@Transactional` on a `final` method of a class-proxied Spring bean is silently ignored.
+Subclass proxies work by overriding methods, and Java does not allow overriding `final` methods. The call goes straight to the real implementation without passing the proxy's logic, so any transaction, caching or audit rule meant for a `final` method of a subclass-proxied object is silently skipped.
 
 **Q: How would you add audit logging to twenty service interfaces without editing them?**
 Use a dynamic proxy with one `InvocationHandler` that records the method name and arguments and then delegates, or use an AOP framework that generates such proxies. The real services remain unchanged.
@@ -480,7 +543,7 @@ Graphs loaded: 1, calls reaching the real service: 2
 | Intent | Stand-in with the same interface that controls access to the real object |
 | Kinds | Virtual, protection, caching, remote, logging |
 | Java built-in | `java.lang.reflect.Proxy` plus `InvocationHandler`, interfaces only |
-| Spring | `@Transactional`, `@Cacheable`, `@Async` via proxies; self-invocation bypasses them |
+| Self-invocation | A call on `this` inside the real object never passes through the proxy |
 | Hibernate | Lazy associations are proxies |
 | vs Decorator | Same shape; proxy controls access, decorator adds features |
 | Risk | Hidden latency, late errors, stale caches |
@@ -490,7 +553,7 @@ Graphs loaded: 1, calls reaching the real service: 2
 
 ```quiz
 [
-  {"q": "A Spring bean's method calls another @Transactional method on this. What happens?", "options": ["A new transaction always starts", "The annotation on the inner method is not applied because the call bypasses the proxy", "Spring throws an exception", "The outer method becomes transactional"], "answer": 1, "why": "Self-invocation does not pass through the proxy that implements the transactional behaviour."},
+  {"q": "A service is wrapped in a java.lang.reflect.Proxy whose handler opens a transaction per call. Inside transfer(), the real object calls this.audit(). What happens to audit()?", "options": ["It gets its own transaction", "It is not intercepted, because the call on this bypasses the proxy", "The JVM throws an exception", "The handler runs twice for transfer()"], "answer": 1, "why": "Only calls made through the proxy reference reach the InvocationHandler; this refers to the real object."},
   {"q": "Which proxy kind delays creating an expensive object until it is first used?", "options": ["Protection proxy", "Remote proxy", "Virtual proxy", "Caching proxy"], "answer": 2, "why": "A virtual proxy stands in for an object that is created lazily."},
   {"q": "What can java.lang.reflect.Proxy create proxies for?", "options": ["Interfaces only", "Any class", "Final classes only", "Primitive types"], "answer": 0, "why": "JDK dynamic proxies implement interfaces; proxying classes needs subclass generation like CGLIB."},
   {"q": "A wrapper with the same interface is installed by the wiring code to check user roles before every call. What is it?", "options": ["Adapter", "Facade", "Composite", "Protection proxy"], "answer": 3, "why": "Same interface plus access control installed by infrastructure is a protection proxy."},

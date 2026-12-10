@@ -19,7 +19,7 @@ Naming has two layers: **mechanical conventions** that the whole Java world agre
 
 | Kind | Style | Examples |
 |---|---|---|
-| Class, interface, enum, record | `PascalCase` noun or noun phrase | `FareCalculator`, `Trip`, `PaymentGateway`, `VehicleType` |
+| Class, interface, enum | `PascalCase` noun or noun phrase | `FareCalculator`, `Trip`, `PaymentGateway`, `VehicleType` |
 | Method | `camelCase`, usually starts with a verb | `calculateFare`, `bookRide`, `cancel` |
 | Variable, parameter, field | `camelCase` noun | `distanceKm`, `driver`, `pendingRides` |
 | Constant (`static final` value) | `UPPER_SNAKE_CASE` | `MINIMUM_FARE`, `MAX_RETRIES` |
@@ -27,15 +27,15 @@ Naming has two layers: **mechanical conventions** that the whole Java world agre
 | Package | all lowercase, reversed domain | `com.example.rides.pricing` |
 | Type parameter | single capital letter | `T`, `K`, `V`, `E` |
 
-These follow Oracle's original Java code conventions and are what the JDK itself uses (`ArrayList`, `toString`, `Integer.MAX_VALUE`, `java.util.concurrent`). Breaking them makes code look foreign to every Java developer. Note that "constant" means a deeply immutable value: a `static final List<String>` that callers can still `add()` to is better named like a field, or better still made immutable with `List.of`.
+These follow Oracle's original Java code conventions and are what the JDK itself uses (`ArrayList`, `toString`, `Integer.MAX_VALUE`, `java.util.concurrent`). Breaking them makes code look foreign to every Java developer. Note that "constant" means a deeply immutable value: a `static final List<String>` that callers can still `add()` to is better named like a field, or better still made immutable with `Collections.unmodifiableList(...)`.
 
 ### Idioms the JDK has taught everyone
 
 Beyond spelling, Java has naming idioms that readers recognize instantly, and using them saves explanation:
 
-- **Accessors.** The JavaBeans convention is `getPrice()` and `setPrice()`, with `isActive()` for booleans; frameworks such as Jackson and JPA rely on it. Records break it on purpose: a `record Trip(double distanceKm)` gets `distanceKm()`, not `getDistanceKm()`.
-- **Static factories.** `of` builds from parts (`List.of`, `LocalDate.of`), `from` converts from another type (`Instant.from`), `valueOf` converts and may cache (`Integer.valueOf`), `parse` reads text (`Integer.parseInt`, `Duration.parse`), and `newX` or `create` promise a fresh instance.
-- **Conversions.** `toX()` returns a new representation (`toString`, `toList`); `asX()` returns a view backed by the original (`Arrays.asList`).
+- **Accessors.** The JavaBeans convention is `getPrice()` and `setPrice()`, with `isActive()` for booleans; the JDK's own `java.beans.Introspector` and libraries such as Jackson rely on it to discover properties. The code in this handbook is Java 8, so value classes use it: `Trip` has `getDistanceKm()` and `isDuringPeakHours()`. (Records, added in later Java versions, break the convention on purpose and generate `distanceKm()`; you will meet both styles.)
+- **Static factories.** `of` builds from parts (`EnumSet.of`, `LocalDate.of`, `Optional.of`), `from` converts from another type (`Instant.from`), `valueOf` converts and may cache (`Integer.valueOf`), `parse` reads text (`Integer.parseInt`, `Duration.parse`), and `newX` or `create` promise a fresh instance.
+- **Conversions.** `toX()` returns a new representation (`toString`, `toArray`, `Collectors.toList`); `asX()` returns a view backed by the original (`Arrays.asList`).
 - **Interfaces.** Java does not prefix interfaces with `I`. Name the interface after the role (`PaymentGateway`) and the implementation after what makes it specific (`StripePaymentGateway`). A lone `PaymentGatewayImpl` usually means the interface was not needed yet.
 
 > **Interview tip:** In a machine-coding round, interviewers skim your class list before reading any method. A list like `ParkingLot`, `ParkingSpot`, `Ticket`, `FeeCalculator`, `EntryGate` already communicates the design. A list like `Manager`, `Helper`, `Data`, `Utils` communicates that you have not decided who does what.
@@ -97,7 +97,21 @@ public class Main {
     }
 }
 
-record Trip(double distanceKm, int durationMinutes, boolean duringPeakHours) {}
+final class Trip {
+    private final double distanceKm;
+    private final int durationMinutes;
+    private final boolean duringPeakHours;
+
+    Trip(double distanceKm, int durationMinutes, boolean duringPeakHours) {
+        this.distanceKm = distanceKm;
+        this.durationMinutes = durationMinutes;
+        this.duringPeakHours = duringPeakHours;
+    }
+
+    double getDistanceKm() { return distanceKm; }
+    int getDurationMinutes() { return durationMinutes; }
+    boolean isDuringPeakHours() { return duringPeakHours; }
+}
 
 class FareCalculator {
     private static final double BASE_FARE = 50;
@@ -108,9 +122,9 @@ class FareCalculator {
 
     double fareFor(Trip trip) {
         double fare = BASE_FARE
-                + trip.distanceKm() * RATE_PER_KM
-                + trip.durationMinutes() * RATE_PER_MINUTE;
-        if (trip.duringPeakHours()) fare *= PEAK_SURGE_MULTIPLIER;
+                + trip.getDistanceKm() * RATE_PER_KM
+                + trip.getDurationMinutes() * RATE_PER_MINUTE;
+        if (trip.isDuringPeakHours()) fare *= PEAK_SURGE_MULTIPLIER;
         return Math.max(fare, MINIMUM_FARE);
     }
 }
@@ -124,8 +138,8 @@ class FareCalculator {
 The output is identical, which is the point: renaming is a pure readability refactoring. What changed:
 
 - `RdMgr` became `FareCalculator`: a noun saying exactly what the class is.
-- `calc(d, t, f)` became `fareFor(trip)`: the method name reads as a phrase at the call site, `calculator.fareFor(trip)`, and the three loose parameters became a `Trip` record whose components carry units (`distanceKm`, `durationMinutes`).
-- `f` became `duringPeakHours`, a boolean that reads like a yes/no question.
+- `calc(d, t, f)` became `fareFor(trip)`: the method name reads as a phrase at the call site, `calculator.fareFor(trip)`, and the three loose parameters became an immutable `Trip` value class whose fields and getters carry units (`getDistanceKm()`, `getDurationMinutes()`).
+- `f` became `duringPeakHours`, read through `isDuringPeakHours()`, a boolean that reads like a yes/no question.
 - Magic numbers became named constants. A product manager's "change the surge" now maps to a text search for `PEAK_SURGE_MULTIPLIER`.
 
 Modern IDEs rename safely across the whole project (Shift+F6 in IntelliJ IDEA, F2 in VS Code with the Java extension), so there is no excuse for keeping a bad name once you notice it. Names are only the first step; [Code Readability](#code-readability) covers structure and layout.
@@ -167,19 +181,19 @@ Conventions always apply; the judgement calls have nuance.
 |---|---|
 | Full descriptive names | Tiny scopes: loop indices `i`, `j`; lambda parameters like `r -> r.fare()` where the type is obvious |
 | No abbreviations | Universally known ones: `id`, `url`, `html`, `max`, `min` |
-| Methods start with verbs | Property-like accessors (`size()`, records' `distanceKm()`), fluent builders (`.withDriver(d)`) |
+| Methods start with verbs | Property-like accessors (`size()`, `length()`, `name()` on enums), fluent builders (`.withDriver(d)`) |
 | Avoid `Util` classes | Pure stateless helpers on a type you do not own, as in the JDK's own `Collections` and `Arrays` |
 | Use the domain's words | The domain term is misleading or overloaded; agree a clearer term with the business and use it everywhere |
 
-Trade-off: very long names (`AbstractSingletonProxyFactoryBean` is a real Spring class) hurt readability too, because the meaningful word drowns in qualifiers. Aim for the shortest name that is still unambiguous in context. Renaming also has a cost on public APIs: a published method name is a contract, so deprecate the old name and add the new one rather than breaking callers.
+Trade-off: very long names (imagine `AbstractCachingRemoteRideRequestHandlerFactory`) hurt readability too, because the meaningful word drowns in qualifiers. Aim for the shortest name that is still unambiguous in context. Renaming also has a cost on public APIs: a published method name is a contract, so deprecate the old name and add the new one rather than breaking callers.
 
 ## Real-world usage
 
 - **The JDK** applies the conventions uniformly: `java.util.ArrayList`, `Integer.MAX_VALUE`, `Thread.State.RUNNABLE`, `java.util.concurrent`.
 - **`java.time`** is a model of unit-carrying names and types: `Duration.ofMillis`, `plusMinutes`, `ChronoUnit.SECONDS`, `LocalDate.parse`.
-- **Static factory naming** in the JDK: `List.of`, `Optional.ofNullable`, `Integer.valueOf`, `Instant.from`, `Files.newBufferedReader`.
-- **Spring Data JPA** derives queries from method names, so `findByStatusAndDriverId(...)` is parsed into SQL; a name that is not a valid property path fails at startup.
-- **JavaBeans naming** (`getX`, `setX`, `isX`) is what Jackson, JPA and many template engines use to discover properties.
+- **Static factory naming** in the JDK: `EnumSet.of`, `Optional.ofNullable`, `Integer.valueOf`, `Instant.from`, `Files.newBufferedReader`.
+- **`java.beans.Introspector`** in the JDK derives properties from method names: `getDistanceKm()` and `setDistanceKm(double)` become a property called `distanceKm`, and `isDuringPeakHours()` a boolean property. A method named `fetchDistance()` is simply not a property.
+- **JavaBeans naming** (`getX`, `setX`, `isX`) is what Jackson, expression languages and many template engines use to discover properties, so a misnamed getter silently disappears from JSON or a rendered page.
 
 ## In an LLD interview
 
@@ -208,7 +222,7 @@ Trade-off: very long names (`AbstractSingletonProxyFactoryBean` is a real Spring
 ## Interview questions
 
 **Q: What are Java's standard naming conventions?**
-Classes, interfaces, enums and records in PascalCase; methods and variables in camelCase; constants and enum values in UPPER_SNAKE_CASE; packages in lowercase. They come from Oracle's code conventions and are used throughout the JDK.
+Classes, interfaces and enums in PascalCase; methods and variables in camelCase; constants and enum values in UPPER_SNAKE_CASE; packages in lowercase. They come from Oracle's code conventions and are used throughout the JDK.
 
 **Q: How should boolean variables and methods be named?**
 As yes/no questions with prefixes like `is`, `has`, `can` or `should`, for example `isPeakHour` or `hasActiveRide`. Keep them positive so conditions avoid double negation.
@@ -238,20 +252,21 @@ Not in Java. The convention is to give the interface the role name, `PaymentGate
 
 A library system has this late-fee code: `class LibHelper { static double chk(String m, int d, boolean p) { int x = d - 14; if (x <= 0) return 0; double r = m.equals("B") ? 5 : 10; double v = x * r; if (p) v = v / 2; return Math.min(v, 500); } }` where `"B"` means book and anything else means DVD. Rename and restructure it so every name and number explains itself, without changing any result. Print the fee for four sample loans.
 
-**Hint:** Turn the item code into an enum that carries its daily rate, group the parameters into a record, and name every number.
+**Hint:** Turn the item code into an enum that carries its daily rate, group the parameters into an immutable value class, and name every number.
 
 <details>
 <summary>Show solution</summary>
 
-`LibHelper.chk` becomes `LateFeeCalculator.lateFeeFor(Loan)`. The `"B"` string becomes `ItemType.BOOK`, which owns its `dailyLateFee`, so adding a new item type no longer means editing a ternary. The flag `p` becomes `isPremiumMember`, and 14, 0.5 and 500 become named constants.
+`LibHelper.chk` becomes `LateFeeCalculator.lateFeeFor(Loan)`. The `"B"` string becomes `ItemType.BOOK`, which owns its `dailyLateFee`, so adding a new item type no longer means editing a ternary. The flag `p` becomes the `premiumMember` field, read through `isPremiumMember()`, and 14, 0.5 and 500 become named constants.
 
 ```java
+import java.util.Arrays;
 import java.util.List;
 
 public class Main {
     public static void main(String[] args) {
         LateFeeCalculator calculator = new LateFeeCalculator();
-        List<Loan> loans = List.of(
+        List<Loan> loans = Arrays.asList(
                 new Loan(ItemType.BOOK, 10, false),
                 new Loan(ItemType.BOOK, 20, false),
                 new Loan(ItemType.DVD, 20, true),
@@ -267,10 +282,28 @@ enum ItemType {
 
     private final double dailyLateFee;
     ItemType(double dailyLateFee) { this.dailyLateFee = dailyLateFee; }
-    double dailyLateFee() { return dailyLateFee; }
+    double getDailyLateFee() { return dailyLateFee; }
 }
 
-record Loan(ItemType itemType, int daysBorrowed, boolean isPremiumMember) {}
+final class Loan {
+    private final ItemType itemType;
+    private final int daysBorrowed;
+    private final boolean premiumMember;
+
+    Loan(ItemType itemType, int daysBorrowed, boolean premiumMember) {
+        this.itemType = itemType;
+        this.daysBorrowed = daysBorrowed;
+        this.premiumMember = premiumMember;
+    }
+
+    ItemType getItemType() { return itemType; }
+    int getDaysBorrowed() { return daysBorrowed; }
+    boolean isPremiumMember() { return premiumMember; }
+
+    @Override public String toString() {
+        return "Loan[itemType=" + itemType + ", daysBorrowed=" + daysBorrowed + ", premiumMember=" + premiumMember + "]";
+    }
+}
 
 class LateFeeCalculator {
     private static final int LOAN_PERIOD_DAYS = 14;
@@ -278,9 +311,9 @@ class LateFeeCalculator {
     private static final double MAXIMUM_LATE_FEE = 500;
 
     double lateFeeFor(Loan loan) {
-        int daysOverdue = loan.daysBorrowed() - LOAN_PERIOD_DAYS;
+        int daysOverdue = loan.getDaysBorrowed() - LOAN_PERIOD_DAYS;
         if (daysOverdue <= 0) return 0;
-        double fee = daysOverdue * loan.itemType().dailyLateFee();
+        double fee = daysOverdue * loan.getItemType().getDailyLateFee();
         if (loan.isPremiumMember()) fee *= PREMIUM_MEMBER_DISCOUNT;
         return Math.min(fee, MAXIMUM_LATE_FEE);
     }
@@ -288,10 +321,10 @@ class LateFeeCalculator {
 ```
 
 ```output
-Loan[itemType=BOOK, daysBorrowed=10, isPremiumMember=false] -> fee 0.0
-Loan[itemType=BOOK, daysBorrowed=20, isPremiumMember=false] -> fee 30.0
-Loan[itemType=DVD, daysBorrowed=20, isPremiumMember=true] -> fee 30.0
-Loan[itemType=DVD, daysBorrowed=90, isPremiumMember=false] -> fee 500.0
+Loan[itemType=BOOK, daysBorrowed=10, premiumMember=false] -> fee 0.0
+Loan[itemType=BOOK, daysBorrowed=20, premiumMember=false] -> fee 30.0
+Loan[itemType=DVD, daysBorrowed=20, premiumMember=true] -> fee 30.0
+Loan[itemType=DVD, daysBorrowed=90, premiumMember=false] -> fee 500.0
 ```
 
 </details>
@@ -301,7 +334,7 @@ Loan[itemType=DVD, daysBorrowed=90, isPremiumMember=false] -> fee 500.0
 | Point | Remember |
 |---|---|
 | Types | PascalCase nouns; no `I` prefix on interfaces |
-| Methods | camelCase verbs; records use `name()` not `getName()` |
+| Methods | camelCase verbs; JavaBeans getters `getName()`, `isActive()` |
 | Constants | UPPER_SNAKE_CASE, and truly immutable |
 | Booleans | `is`, `has`, `can`; positive |
 | Units | `distanceKm`, `timeoutMillis`, or a typed value |
@@ -316,7 +349,7 @@ Loan[itemType=DVD, daysBorrowed=90, isPremiumMember=false] -> fee 500.0
   {"q": "Which name best follows Java conventions for a constant?", "options": ["minimumFare", "MinimumFare", "MINIMUM_FARE", "kMinimumFare"], "answer": 2, "why": "Java constants use UPPER_SNAKE_CASE."},
   {"q": "Which boolean name is clearest?", "options": ["isNotUnavailable", "hasActiveRide", "flag2", "rideBool"], "answer": 1, "why": "A positive question-style name reads naturally in conditions."},
   {"q": "What does the name RideManager most likely signal?", "options": ["A class with an unclear, possibly overloaded responsibility", "A well-scoped value object", "An enum of ride states", "A thread-safe singleton"], "answer": 0, "why": "Vague suffixes like Manager hide what a class does and let it accumulate unrelated work."},
-  {"q": "You declare record Trip(double distanceKm). What is the generated accessor called?", "options": ["getDistanceKm()", "distanceKm()", "getDistance()", "isDistanceKm()"], "answer": 1, "why": "Record accessors use the component name exactly, without the get prefix."},
+  {"q": "Following the JavaBeans convention, what should the getter for a boolean field duringPeakHours be called?", "options": ["getDuringPeakHours()", "isDuringPeakHours()", "duringPeakHoursFlag()", "checkPeakHours()"], "answer": 1, "why": "JavaBeans uses the is prefix for boolean getters, so java.beans.Introspector and libraries such as Jackson see a property called duringPeakHours."},
   {"q": "A team stores a timeout as long timeout = 30. A caller passes it to an API expecting milliseconds, but the author meant seconds. Which change prevents this class of bug best?", "options": ["Add a comment saying seconds", "Rename it to t", "Use a java.time.Duration, or at least name it timeoutSeconds", "Make it static"], "answer": 2, "why": "Carrying the unit in the type or name makes the mismatch visible at every use."}
 ]
 ```

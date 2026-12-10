@@ -44,7 +44,7 @@ There are two directions to cut. **Horizontal** separation splits by technical c
 
 ### Cross-cutting concerns
 
-Some concerns, such as logging, security checks, metrics and transactions, apply to many classes at once. Copying them into every method mixes them back in. Frameworks give them their own home: Servlet filters, Spring's `@Transactional` (applied through proxies) and Spring Security's filter chain all keep these concerns outside business code. In an LLD interview, [middleware](#middlewares) or a decorator around a service is a good way to show the same idea without a framework.
+Some concerns, such as logging, security checks, metrics and transactions, apply to many classes at once. Copying them into every method mixes them back in. Plain Java gives them their own home through wrapping: a decorator class around a service, a `java.lang.reflect.Proxy` whose handler adds logging or timing to every interface method, or a small filter chain that runs checks before a request reaches its handler. All of these keep the concern outside business code. In an LLD interview, [middleware](#middlewares) or a decorator around a service is a good way to show the same idea without a framework.
 
 > **Watch out:** Concerns leak through data as well as code. If `Menu` returns a pre-formatted "Rs 500.00" string instead of a number, presentation has crept into business rules, and changing currency formatting now means editing pricing code.
 
@@ -104,8 +104,11 @@ import java.util.*;
 
 public class Main {
     public static void main(String[] args) {
-        Menu menu = new Menu(Map.of("biryani", 220.0, "lassi", 60.0, "burger", 150.0),
-                             Set.of("Night Owl"));
+        Map<String, Double> prices = new HashMap<>();
+        prices.put("biryani", 220.0);
+        prices.put("lassi", 60.0);
+        prices.put("burger", 150.0);
+        Menu menu = new Menu(prices, Collections.singleton("Night Owl"));
         OrderService service = new OrderService(menu, new InMemoryOrderStore(), new SmsNotifier());
         RequestParser parser = new RequestParser();
         System.out.println(service.place(parser.parse("cust=Asha;rest=Spice Hub;items=biryani:2,lassi:1")));
@@ -113,8 +116,26 @@ public class Main {
     }
 }
 
-record OrderRequest(String customer, String restaurant, Map<String, Integer> items) {}
-record Order(int id, String customer, double total) {}
+final class OrderRequest {                               // data from the parser
+    private final String customer, restaurant;
+    private final Map<String, Integer> items;
+    OrderRequest(String customer, String restaurant, Map<String, Integer> items) {
+        this.customer = customer; this.restaurant = restaurant; this.items = items;
+    }
+    String customer() { return customer; }
+    String restaurant() { return restaurant; }
+    Map<String, Integer> items() { return items; }
+}
+
+final class Order {
+    private final int id;
+    private final String customer;
+    private final double total;
+    Order(int id, String customer, double total) { this.id = id; this.customer = customer; this.total = total; }
+    int id() { return id; }
+    String customer() { return customer; }
+    double total() { return total; }
+}
 
 class RequestParser {                                    // concern: input format
     OrderRequest parse(String raw) {
@@ -134,7 +155,7 @@ class Menu {                                             // concern: business ru
     boolean isOpen(String restaurant) { return !closed.contains(restaurant); }
     double totalFor(Map<String, Integer> items) {
         double sum = 0;
-        for (var e : items.entrySet()) sum += prices.get(e.getKey()) * e.getValue();
+        for (Map.Entry<String, Integer> e : items.entrySet()) sum += prices.get(e.getKey()) * e.getValue();
         return sum < 300 ? sum + 40 : sum;               // delivery fee below Rs 300
     }
 }
@@ -182,9 +203,12 @@ classDiagram
         +parse()
     }
     class OrderRequest {
-        +customer
-        +restaurant
-        +items
+        -customer
+        -restaurant
+        -items
+        +customer()
+        +restaurant()
+        +items()
     }
     class OrderService {
         +place()
@@ -200,9 +224,12 @@ classDiagram
         +confirmation()
     }
     class Order {
-        +id
-        +customer
-        +total
+        -id
+        -customer
+        -total
+        +id()
+        +customer()
+        +total()
     }
     RequestParser ..> OrderRequest : creates
     OrderService ..> OrderRequest : reads
@@ -227,10 +254,10 @@ Trade-off: more classes and more wiring, and a reader must follow calls across f
 
 ## Real-world usage
 
-- **Spring stereotypes**: `@Controller`, `@Service` and `@Repository` mark the web, business and persistence roles; `@Repository` also enables translation of persistence exceptions into Spring's `DataAccessException` hierarchy.
-- **Jakarta Servlet `Filter`**: authentication, logging and compression run in a filter chain before the servlet, so request handlers do not repeat them.
-- **Spring `@Transactional`**: transaction begin, commit and rollback are applied by a proxy around the bean, keeping transaction handling out of business methods.
-- **Spring Security `SecurityFilterChain`**: authorisation rules are configured in one place and enforced by filters, not inside each controller.
+- **`java.lang.reflect.Proxy`**: an `InvocationHandler` wraps any interface and can add logging, timing or access checks around every call, keeping that cross-cutting concern out of the implementation class.
+- **`java.util.logging`**: application code only calls `logger.info(...)`; where records go and how they look are separate concerns handled by `Handler` and `Formatter` objects configured elsewhere.
+- **JDBC (`java.sql`)**: business code works with `Connection` and `PreparedStatement` interfaces, while the wire protocol and database specifics live in the vendor's driver.
+- **`java.time.format.DateTimeFormatter`**: dates are stored and computed as `LocalDate` values, and turning them into text for a screen is a separate formatting step.
 - **The web platform**: HTML, CSS and JavaScript separate structure, presentation and behaviour.
 
 ## In an LLD interview
@@ -269,7 +296,7 @@ They express the same instinct at different scales. Separation of concerns is th
 They are concerns that span many modules, like logging, authentication, metrics and transactions. You handle them with filters, interceptors, decorators or aspect-oriented programming so business code does not repeat them.
 
 **Q: What are some real examples of separation of concerns?**
-MVC separates the view, the controller and the model. Spring applications commonly split controllers, services and repositories. On the web, HTML, CSS and JavaScript separate structure, style and behaviour.
+MVC separates the view, the controller and the model. Server applications commonly split request handlers, services and repositories. On the web, HTML, CSS and JavaScript separate structure, style and behaviour.
 
 **Q: How do you know you have split too far?**
 When reading one feature means opening many tiny classes that each do almost nothing, or when every change still has to touch all of them. Good separation reduces the number of places a change touches; over-separation increases it.
@@ -302,13 +329,20 @@ import java.util.*;
 
 public class Main {
     public static void main(String[] args) {
-        List<String> csv = List.of("Asha,Maths,91", "Asha,Physics,78", "Ravi,Maths,55", "Ravi,Physics,38");
+        List<String> csv = Arrays.asList("Asha,Maths,91", "Asha,Physics,78", "Ravi,Maths,55", "Ravi,Physics,38");
         ReportService service = new ReportService(new ScoreParser(), new GradingPolicy(), new ReportCardFormatter());
         service.reportCards(csv).forEach(System.out::println);
     }
 }
 
-record Score(String student, String subject, int marks) {}
+final class Score {
+    private final String student, subject;
+    private final int marks;
+    Score(String student, String subject, int marks) { this.student = student; this.subject = subject; this.marks = marks; }
+    String student() { return student; }
+    String subject() { return subject; }
+    int marks() { return marks; }
+}
 
 class ScoreParser {                                  // concern: input format
     Score parse(String line) {

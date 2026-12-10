@@ -133,7 +133,7 @@ class ChatRoom implements ChatMediator {
         else if (!isMuted(to, from.name)) target.receive(from.name + " (dm)", text);
     }
     private boolean isMuted(String who, String sender) {
-        return mutes.getOrDefault(who, Set.of()).contains(sender);
+        return mutes.getOrDefault(who, Collections.<String>emptySet()).contains(sender);
     }
 }
 
@@ -231,7 +231,7 @@ Concrete trade-off: in the chat example you go from six hand-wired references an
 
 - **`javax.swing.ButtonGroup`:** radio buttons do not know each other; the group is told when one is selected and deselects the others. It is a small, exact mediator.
 - **Swing dialogs and JavaFX controllers:** a dialog or controller commonly listens to each widget and updates the others (enable the "OK" button when all fields are valid), so widgets stay reusable.
-- **Spring MVC `DispatcherServlet`:** coordinates `HandlerMapping`, `HandlerAdapter`, and `ViewResolver` beans that never call each other directly, which is mediator-style coordination.
+- **`java.util.concurrent.CyclicBarrier`:** worker threads never reference each other; each calls `await()` on the barrier, and the barrier decides when all parties have arrived, runs the optional barrier action, and releases them together. That is mediator-style coordination of threads.
 - **MediatR (.NET):** named after the pattern; it routes requests to handlers so callers do not reference them, though it behaves more like a dispatcher than the GoF mediator.
 - **Ride-hailing and auction systems:** the matching or auction service sits between riders and drivers, or bidders and sellers, who never contact each other until the mediator pairs them.
 

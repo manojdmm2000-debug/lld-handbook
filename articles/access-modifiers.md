@@ -28,15 +28,15 @@ Java has four access levels. Three have keywords; the fourth is what you get whe
 - `protected` is *wider* than package-private, not narrower: it includes the whole package plus subclasses elsewhere. Many people get this backwards.
 - `private` is per class, not per object. A `BankAccount` method can read the private `balance` of another `BankAccount` passed to it, which is exactly what `equals` methods do.
 - A nested class and its enclosing class can read each other's private members.
-- Interface methods without a body or with `default` are implicitly `public`; interface fields are implicitly `public static final`. Java 9 added `private` interface methods for helper code shared between default methods.
+- In Java 8 every interface member is public: abstract, `default` and `static` interface methods are implicitly `public`, and interface fields are implicitly `public static final`. There are no `private` interface methods in Java 8.
 - [Enum](#enums) constructors are implicitly `private`; you cannot call `new` on an enum.
 - An overriding method may not *reduce* visibility. Overriding a `protected` method as `public` is allowed; overriding a `public` one as `protected` is a compile error.
 
 > **Watch out:** `protected` across packages has a subtle rule. A subclass in another package can use an inherited protected member only through references of its own type (or a subtype), not through an arbitrary instance of the parent class. So code in `CurrentAccount` can call `this.overdraftLimit()`, but not `someOtherAccount.overdraftLimit()` where `someOtherAccount` is typed as `Account`.
 
-### Modules: the layer above packages
+### Above packages: the Java 8 limit
 
-Since Java 9, the module system adds visibility *between* JARs. A module only exposes the packages it lists in `exports` in its `module-info.java`. A `public` class in a non-exported package is inaccessible to other modules. This solves an old problem: a library often needs a class to be `public` so its own packages can share it, without wanting outside users to depend on it. Since JDK 16 the JDK itself strongly encapsulates its internals, and JDK 17 removed the old `--illegal-access` switch, so reflective access into internal JDK packages needs explicit `--add-opens` flags.
+In Java 8 the package is the widest boundary the compiler enforces. That leaves an old problem unsolved: a library often needs a class to be `public` so its own packages can share it, yet does not want outside users to depend on it. Java 8 cannot hide such a class from the rest of the classpath. The practical answers are to keep close collaborators in one package so they can stay package-private, and, where a class must be public, to put it in a package whose name says `internal` and document it as unsupported, which is what the JDK itself did with its `sun.*` packages. (Newer Java versions added a module system whose `exports` list enforces this; the code in this playbook targets Java 8 and relies on packages alone.)
 
 ### The guiding rule
 
@@ -53,7 +53,7 @@ Start with the narrowest level that works, and widen only with a reason. Everyth
 
 ### Access modifiers are not security
 
-`private` stops the compiler, not a determined programmer. On the classpath, reflection with `setAccessible(true)` can read private fields of your own classes, and serialization can rebuild objects without calling constructors. Modules limit deep reflection into packages that are not `opens`, but the honest framing in an interview is: access modifiers protect a design from accidental misuse; real security comes from process boundaries, authentication and authorisation.
+`private` stops the compiler, not a determined programmer. On the classpath, reflection with `setAccessible(true)` can read private fields of your own classes, and serialization can rebuild objects without calling constructors. In Java 8 an installed `SecurityManager` can refuse `setAccessible`, but the honest framing in an interview is: access modifiers protect a design from accidental misuse; real security comes from process boundaries, authentication and authorisation.
 
 > **Interview tip:** When drawing a class in an interview, mark visibility explicitly (`-`, `#`, `+`). It costs nothing and signals that you have thought about which methods are the class's real API.
 
@@ -222,9 +222,9 @@ Trade-off: narrow visibility can make testing slightly harder and occasionally f
 
 - **`java.lang.Object`** declares `clone()` as `protected`, so a class must deliberately override it as `public` before callers can use it; this is a well-known example of a protected method acting as an opt-in extension point.
 - **`java.util.AbstractList`** exposes `protected void removeRange(int, int)` and the `protected transient int modCount` field for subclasses; `modCount` is a rare, deliberate protected field that powers fail-fast iterators.
-- **The JDK module `java.base`** does not export `jdk.internal.*` packages, so application code cannot compile against them even though many of their classes are `public`.
+- **`sun.misc.Unsafe`** is a `public` class in Java 8, yet it lives in a `sun.*` package that Oracle documents as internal and unsupported, and `javac` warns that it is internal proprietary API; with no module system, the package name and that warning were the only signals.
 - **JUnit 5** allows test classes and test methods to be package-private, which encourages keeping production methods package-private for tests instead of making them public.
-- **Spring's proxy-based `@Transactional`** cannot apply to `private` methods, because the generated proxy cannot override them; calling an annotated method from inside the same class also bypasses the proxy.
+- **`java.lang.reflect.Proxy`** can only intercept methods declared on the interfaces it implements, so a dynamic proxy never sees a class's `private` helpers, and a call an object makes to its own method goes straight to `this`, bypassing the proxy.
 
 ## In an LLD interview
 
@@ -267,20 +267,20 @@ Yes, if the code doing the access is inside the same class. Java's `private` res
 **Q: Why are protected fields considered a smell?**
 They let any subclass, written by anyone, modify state the base class depends on, so the base class can no longer guarantee its invariants. Prefer private fields with protected methods that expose exactly the hook needed.
 
-**Q: How do Java modules change visibility?**
-A module only exposes packages it explicitly `exports`. A `public` class in a non-exported package is inaccessible to other modules, which lets a library hide internal packages that must be public for its own cross-package use.
+**Q: In Java 8, how do you hide a public class that only your own library should use?**
+The compiler cannot: `public` means visible to everything on the classpath. First reduce the need by keeping collaborators in one package so they can be package-private. Where a class truly must be public across your own packages, put it in a package named `internal`, document it as unsupported, and give users a small public facade instead. Later Java versions added modules with `exports` to enforce this.
 
 **Q: Can an overriding method change the access modifier?**
 It can widen it but not narrow it. A `protected` method may be overridden as `public`, but a `public` method cannot be overridden as `protected`, because callers using the parent type were promised public access.
 
 **Q: What visibility do interface members have?**
-Abstract and default methods are implicitly public, and fields are implicitly `public static final`; see [Interfaces](#interfaces). Since Java 9 you can add private methods (static or instance) to share code between default methods without exposing it.
+Abstract and default methods are implicitly public, and fields are implicitly `public static final`; see [Interfaces](#interfaces). Java 8 has no private interface methods, so helper code shared by several default methods has to live in a separate package-private class.
 
 **Q: Follow-up: a subclass in another package tries to call a protected method on a parent-typed variable and gets a compile error. Why?**
 Cross-package protected access is only allowed through references whose type is the subclass itself or one of its subtypes. The rule stops a subclass from using its privileged access to poke at unrelated instances of the parent class. Calling the method on `this` or on a variable of the subclass type works.
 
 **Q: Follow-up: if reflection can read private fields, why bother making them private?**
-Because the goal is to guide correct use and keep the cost of change low, not to stop attackers. Anyone using reflection is knowingly bypassing the contract and accepts the breakage. Modules also restrict deep reflection into packages that are not opened, which closes much of the gap for libraries.
+Because the goal is to guide correct use and keep the cost of change low, not to stop attackers. Anyone using reflection is knowingly bypassing the contract and accepts the breakage. Where it really matters, a Java 8 `SecurityManager` can refuse `setAccessible`, which closes much of the gap.
 
 ## Practice
 
@@ -324,7 +324,7 @@ public class Main {
     public static void main(String[] args) {
         Cart regular = new Cart();
         Cart premium = new PremiumCart();
-        for (Cart c : List.of(regular, premium)) {
+        for (Cart c : Arrays.asList(regular, premium)) {
             c.add(180);
             c.add(120);
         }
@@ -365,7 +365,7 @@ Items: [180, 120, 250]
 | Overriding | May widen visibility, never narrow it |
 | Rule of thumb | Narrowest level that works |
 | Fields | Private; expose behaviour, not data |
-| Modules | Non-exported packages are hidden even if public |
+| Java 8 limit | `public` is visible to the whole classpath; hide internals with packages |
 
 ## Quiz
 
@@ -375,6 +375,6 @@ Items: [180, 120, 250]
   {"q": "Which modifiers are allowed on a top-level Java class?", "options": ["public or package-private", "public, protected or private", "Any of the four", "Only public"], "answer": 0, "why": "private and protected only apply to members and nested classes."},
   {"q": "What is the best way to let subclasses customise a fee calculation?", "options": ["Make the balance field protected", "Make the balance field public", "Use reflection in the subclass", "Expose a protected hook method and keep fields private"], "answer": 3, "why": "A protected method gives a narrow extension point while the base class keeps control of its state."},
   {"q": "A parent declares `public void pay()`. A subclass overrides it as `protected void pay()`. What happens?", "options": ["It compiles and pay becomes protected", "Compile error: an override cannot reduce visibility", "It compiles but throws at runtime", "The subclass method is treated as a new overload"], "answer": 1, "why": "Callers using the parent type were promised public access, so narrowing visibility in an override is rejected."},
-  {"q": "A library has a public class in package com.lib.internal that is not listed in module-info exports. Who can use it?", "options": ["Only code inside the same module", "Any code on the module path", "Only subclasses", "Nobody, it fails to compile"], "answer": 0, "why": "Non-exported packages are invisible to other modules, regardless of the class being public."}
+  {"q": "In Java 8, a library class in package com.lib.internal is public so two of the library's own packages can use it. What can outside code do?", "options": ["Nothing, internal packages are hidden", "Use it freely; only naming and documentation discourage that", "Only subclass it", "Use it only through reflection"], "answer": 1, "why": "Java 8 has no module exports, so a public class is visible to every class on the classpath."}
 ]
 ```

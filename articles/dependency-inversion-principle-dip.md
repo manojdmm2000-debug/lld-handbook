@@ -34,7 +34,7 @@ These three are confused in almost every interview, so it pays to be precise.
 |---|---|---|
 | DIP | A design principle about the direction of source-code dependencies | The goal |
 | Dependency Injection (DI) | Passing collaborators in from outside, usually through the constructor | A technique that makes DIP practical |
-| Inversion of Control (IoC) | A framework calls your code and manages object creation and lifecycle | A broader idea; Spring's container is an IoC container that performs DI |
+| Inversion of Control (IoC) | A framework calls your code and manages object creation and lifecycle | A broader idea; a DI container is one kind of IoC container, and it performs DI |
 | Port | An interface owned by the core describing what it needs | The abstraction in DIP |
 | Adapter | An implementation of a port for a specific technology | The detail in DIP |
 
@@ -88,7 +88,7 @@ class ChatService {
     private final FirebasePushClient push = new FirebasePushClient();
 
     String send(String from, String to, String text) {
-        if (text.isBlank()) return "rejected: empty message";
+        if (text.trim().isEmpty()) return "rejected: empty message";
         store.insert(from, to, text);
         push.push(to, from + ": " + text);
         return "sent";
@@ -109,6 +109,7 @@ Even the "rejected" path needed a database connection and credentials, because t
 
 ```java
 import java.util.*;
+import java.util.stream.Collectors;
 
 public class Main {
     public static void main(String[] args) {
@@ -125,7 +126,13 @@ public class Main {
 }
 
 // ---- owned by the business core ----
-record Message(String from, String to, String text) {}
+final class Message {                                         // immutable value object
+    private final String from, to, text;
+    Message(String from, String to, String text) { this.from = from; this.to = to; this.text = text; }
+    String from() { return from; }
+    String to() { return to; }
+    String text() { return text; }
+}
 
 interface MessageStore { void save(Message m); }               // port
 interface Notifier { void notify(String user, String body); }    // port
@@ -138,7 +145,7 @@ class ChatService {
     }
 
     String send(String from, String to, String text) {
-        if (text.isBlank()) return "rejected: empty message";
+        if (text.trim().isEmpty()) return "rejected: empty message";
         if (text.length() > maxLength) return "rejected: too long";
         Message m = new Message(from, to, text);
         store.save(m);
@@ -151,7 +158,7 @@ class ChatService {
 class InMemoryMessageStore implements MessageStore {
     private final List<Message> messages = new ArrayList<>();
     public void save(Message m) { messages.add(m); }
-    List<String> all() { return messages.stream().map(m -> m.from() + ">" + m.to()).toList(); }
+    List<String> all() { return messages.stream().map(m -> m.from() + ">" + m.to()).collect(Collectors.toList()); }
 }
 
 class RecordingNotifier implements Notifier {
@@ -175,11 +182,11 @@ The business rules now run with no database or network. Moving to Cassandra mean
 
 ### Where the ports live
 
-In a real project the interfaces sit in the core package or module (for example `chat.core`), and the adapters live in an outer module (`chat.infra.mysql`) that depends on the core. Java modules or Gradle subprojects can enforce this: the core module has no dependency on the infrastructure module, so a forbidden import fails the build. Tools like ArchUnit can check the same rule in a test for a single-module project.
+In a real project the interfaces sit in the core package or module (for example `chat.core`), and the adapters live in an outer module (`chat.infra.mysql`) that depends on the core. Maven modules or Gradle subprojects can enforce this: the core module has no dependency on the infrastructure module, so a forbidden import fails the build. Tools like ArchUnit can check the same rule in a test for a single-module project.
 
 ### Who creates the objects
 
-Something still has to know about every concrete class: the composition root. In the example it is `main`; in Spring it is the container, which scans `@Component` classes and injects them by interface type. The composition root is the one place allowed to depend on everything, and keeping `new MySqlMessageStore()` out of business classes is what makes the rest of the code clean.
+Something still has to know about every concrete class: the composition root. In the example it is `main`; in a larger application it may be a small factory class, or a DI container that builds objects and injects them by interface type. The composition root is the one place allowed to depend on everything, and keeping `new MySqlMessageStore()` out of business classes is what makes the rest of the code clean.
 
 ## Diagram
 
@@ -234,8 +241,8 @@ Trade-off: each port is another interface, another adapter and another wiring st
 
 - **JDBC**: application code depends on `javax.sql.DataSource` and `java.sql.Connection` interfaces; each database vendor's driver implements them.
 - **SLF4J**: libraries log through the `org.slf4j.Logger` API, and the application chooses the backend (Logback, Log4j 2 and others) at deployment time.
-- **Jakarta Persistence**: code depends on `jakarta.persistence.EntityManager`; Hibernate, EclipseLink and other providers implement it.
-- **Spring Data**: your service depends on a repository interface you declare (for example extending `CrudRepository`), and Spring generates the implementation at runtime.
+- **`java.util.ServiceLoader`**: high-level code asks for implementations of an interface and never names a provider class; providers are listed in `META-INF/services` files of whatever jars are on the classpath.
+- **`java.util.concurrent.Executor`**: code that submits work depends only on the `Executor` interface; whether tasks run on a thread pool, a single background thread or the caller's thread is decided by whoever wires it.
 - **`java.time.Clock`**: passing a `Clock` instead of calling `Instant.now()` lets business code depend on an abstraction of time, and tests supply `Clock.fixed(...)`.
 - **Hexagonal architecture**: ports-and-adapters services apply DIP to the whole application, keeping frameworks at the edges.
 
@@ -275,7 +282,7 @@ High-level modules should not depend on low-level modules; both should depend on
 The direction of the source-code dependency relative to the flow of control. Without DIP, business code calls and imports the database class. With DIP, business code still calls the database at runtime, but the database adapter imports the business layer's interface.
 
 **Q: What is the difference between DIP, DI and IoC?**
-DIP is a principle about which way dependencies point. DI is a technique for supplying an object's collaborators from outside. IoC is the broader idea of a framework controlling program flow and object creation; Spring's container is an IoC container that performs DI.
+DIP is a principle about which way dependencies point. DI is a technique for supplying an object's collaborators from outside. IoC is the broader idea of a framework controlling program flow and object creation; a DI container is an IoC container that performs DI, while a hand-written composition root in `main` gives you DI with no container at all.
 
 **Q: Who should own the abstraction?**
 The high-level module that uses it. The interface should be phrased in the business's terms and live in the business module, so changing vendors only means writing a new adapter, not changing the interface.
@@ -293,7 +300,7 @@ Possibly, and that is a design decision, not a failure. If the core genuinely ne
 In the composition root: `main`, a configuration class or the DI container. That one place depends on everything; every other class depends only on abstractions, which keeps business code free of infrastructure imports.
 
 **Q: What are some real examples of DIP?**
-JDBC, where code depends on `Connection` and `DataSource` and vendors provide drivers. SLF4J, where libraries depend on a logging API and applications choose the backend. Spring Data repositories, where you declare the interface and the framework provides the implementation.
+JDBC, where code depends on `Connection` and `DataSource` and vendors provide drivers. SLF4J, where libraries depend on a logging API and applications choose the backend. `Executor`, where code submits tasks to an interface and the wiring decides the threading.
 
 ## Practice
 
@@ -325,7 +332,12 @@ public class Main {
 }
 
 // ---- core: owns the port, speaks business language ----
-record PaymentResult(boolean ok, String reference) {}
+final class PaymentResult {
+    private final boolean ok; private final String reference;
+    PaymentResult(boolean ok, String reference) { this.ok = ok; this.reference = reference; }
+    boolean ok() { return ok; }
+    String reference() { return reference; }
+}
 
 interface PaymentGateway { PaymentResult charge(String orderId, double rupees); }
 
@@ -343,7 +355,10 @@ class OrderService {
 // ---- infrastructure: depends on the core's port ----
 class AcmePaySdk {                                       // pretend third-party API, not ours to change
     Map<String, String> createCharge(long paise, String idempotencyKey) {
-        return Map.of("status", "succeeded", "id", "acme_" + idempotencyKey + "_" + paise);
+        Map<String, String> response = new HashMap<>();
+        response.put("status", "succeeded");
+        response.put("id", "acme_" + idempotencyKey + "_" + paise);
+        return response;
     }
 }
 

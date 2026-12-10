@@ -47,7 +47,7 @@ Checked exceptions have real costs:
 - **They do not fit functional interfaces.** `Function`, `Supplier` and `Consumer` declare no checked exceptions, so a lambda that calls a checked method will not compile.
 - **They tempt people to swallow.** An annoyed developer writes `catch (IOException e) {}` just to make the compiler quiet.
 
-That is why Spring translates `SQLException` into its unchecked `DataAccessException` hierarchy, why JPA's `PersistenceException` extends `RuntimeException`, and why Kotlin and Scala have no checked exceptions at all. The modern middle ground: use checked exceptions sparingly, at narrow boundaries where a direct caller really must decide, and unchecked exceptions everywhere else. This fits the broader [Exception Handling Design](#exception-handling-design) advice of translating errors at layer boundaries.
+That is why many data-access libraries translate `SQLException` into their own unchecked exception hierarchy, why JPA's `PersistenceException` extends `RuntimeException`, and why Kotlin and Scala have no checked exceptions at all. The modern middle ground: use checked exceptions sparingly, at narrow boundaries where a direct caller really must decide, and unchecked exceptions everywhere else. This fits the broader [Exception Handling Design](#exception-handling-design) advice of translating errors at layer boundaries.
 
 ### Rules that come up in follow-ups
 
@@ -74,14 +74,14 @@ interface CatalogSource {
 class RemoteCatalog implements CatalogSource {
     public List<String> titles(String branch) throws Exception {
         if (branch.equals("EAST")) throw new Exception("EAST offline");
-        if (branch.isBlank()) throw new IllegalArgumentException("blank branch id"); // a bug
-        return List.of(branch + ":Dune", branch + ":Emma");
+        if (branch.trim().isEmpty()) throw new IllegalArgumentException("blank branch id"); // a bug
+        return Arrays.asList(branch + ":Dune", branch + ":Emma");
     }
 }
 
 class LibraryService {
     private final CatalogSource source = new RemoteCatalog();
-    private final List<String> cached = List.of("(cached list)");
+    private final List<String> cached = Collections.singletonList("(cached list)");
 
     List<String> titlesFor(String branch) {
         try {
@@ -125,31 +125,38 @@ class CatalogUnavailableException extends Exception {
 }
 
 class CatalogClient {
-    private final Set<String> offline = Set.of("EAST");
+    private final Set<String> offline = Collections.singleton("EAST");
     List<String> fetchTitles(String branch) throws CatalogUnavailableException {
-        if (branch.isBlank()) throw new IllegalArgumentException("blank branch id");
+        if (branch.trim().isEmpty()) throw new IllegalArgumentException("blank branch id");
         if (offline.contains(branch)) throw new CatalogUnavailableException(branch);
-        return List.of(branch + ":Dune", branch + ":Emma");
+        return Arrays.asList(branch + ":Dune", branch + ":Emma");
     }
 }
 
-record Loan(String title, int days) {
-    Loan {
+final class Loan {
+    private final String title;
+    private final int days;
+    Loan(String title, int days) {
         // Unchecked: a bad argument is a bug in the caller, not a situation to recover from.
         if (days < 1 || days > 28) throw new IllegalArgumentException("days must be 1..28, got " + days);
+        this.title = title;
+        this.days = days;
     }
+    String title() { return title; }
+    int days() { return days; }
 }
 
 class LibraryService {
     private final CatalogClient client = new CatalogClient();
-    private final Map<String, List<String>> cache = Map.of("EAST", List.of("EAST:Dune (cached)"));
+    private final Map<String, List<String>> cache =
+            Collections.singletonMap("EAST", Collections.singletonList("EAST:Dune (cached)"));
 
     List<String> titlesFor(String branch) {
         try {
             return client.fetchTitles(branch);
         } catch (CatalogUnavailableException e) {      // compiler forced a decision
             System.out.println("  fallback: " + e.getMessage());
-            return cache.getOrDefault(e.branch, List.of());
+            return cache.getOrDefault(e.branch, Collections.<String>emptyList());
         }
     }
 
@@ -169,12 +176,12 @@ public class Main {
         System.out.println("EAST -> " + library.titlesFor("EAST"));
 
         try {
-            library.allTitlesStrict(List.of("WEST", "EAST"));
+            library.allTitlesStrict(Arrays.asList("WEST", "EAST"));
         } catch (IllegalStateException e) {
             System.out.println("strict: " + e.getMessage() + " <- " + e.getCause().getMessage());
         }
 
-        for (Runnable bug : List.<Runnable>of(() -> library.titlesFor(" "), () -> new Loan("Dune", 0))) {
+        for (Runnable bug : Arrays.<Runnable>asList(() -> library.titlesFor(" "), () -> new Loan("Dune", 0))) {
             try { bug.run(); }
             catch (IllegalArgumentException e) { System.out.println("bug caught in test: " + e.getMessage()); }
         }
@@ -194,7 +201,7 @@ bug caught in test: days must be 1..28, got 0
 Points worth noticing:
 
 - `titlesFor` could not compile without handling `CatalogUnavailableException`, so the fallback decision is made deliberately, in the one place that owns the cache. Because it catches only that type, the blank-branch bug escapes instead of being disguised as an outage.
-- `Loan` validates in its compact constructor and throws `IllegalArgumentException`. Nobody should catch this in production code; it shows up in a unit test and the caller gets fixed. This is the [Fail Fast Principle](#fail-fast-principle) in action.
+- `Loan`, an immutable final class, validates in its constructor before assigning any field and throws `IllegalArgumentException`. Nobody should catch this in production code; it shows up in a unit test and the caller gets fixed. This is the [Fail Fast Principle](#fail-fast-principle) in action.
 - Inside `flatMap`, the checked exception is wrapped in an unchecked one with the original as its cause. For the most common case the JDK has a ready-made wrapper, `java.io.UncheckedIOException`.
 
 ### Converting at the boundary
@@ -259,7 +266,7 @@ Concrete trade-off: a checked `CatalogUnavailableException` costs a `throws` cla
 
 - **JDK I/O**: `IOException` is checked, while `Files.lines` and `BufferedReader.lines` return streams that report read failures as unchecked `UncheckedIOException`, because a stream pipeline cannot throw checked exceptions.
 - **JDK concurrency**: `Future.get()` throws checked `InterruptedException`, `ExecutionException` and (with a timeout) `TimeoutException`, while `CompletableFuture.join()` throws the unchecked `CompletionException`, designed for chaining in lambdas.
-- **Spring Framework**: `JdbcTemplate` and repository support translate checked `SQLException` into the unchecked `DataAccessException` hierarchy, such as `DuplicateKeyException`.
+- **JDK collections and functions**: `java.util.function` interfaces declare no checked exceptions, and the JDK's own unchecked types (`IllegalArgumentException`, `IllegalStateException`, `NoSuchElementException` from `Optional.get()`) signal caller bugs throughout the standard library.
 - **JPA and Hibernate**: `jakarta.persistence.PersistenceException` and Hibernate's `HibernateException` are both unchecked, so entity code is not littered with `throws` clauses.
 - **JDBC**: `SQLException` remains checked, the classic example of a checked type that most teams wrap at the repository boundary.
 
@@ -299,8 +306,8 @@ When the immediate caller can and should recover, and forgetting to handle the c
 **Q: How do you call a method that throws a checked exception inside a stream lambda?**
 Standard functional interfaces cannot throw checked exceptions, so wrap the call in a `try/catch` inside the lambda and rethrow an unchecked exception with the original as the cause. `UncheckedIOException` exists for the `IOException` case. If the wrapping gets noisy, a plain loop is often clearer.
 
-**Q: Why does Spring convert SQLException into DataAccessException?**
-`SQLException` is checked and its error codes are vendor-specific, so it would spread through every DAO signature and couple services to JDBC. Spring's `DataAccessException` hierarchy is unchecked and portable, with subclasses such as `DuplicateKeyException` that callers catch only when they care.
+**Q: Why do repositories usually translate SQLException into an unchecked exception?**
+`SQLException` is checked and its error codes are vendor-specific, so it would spread through every DAO signature and couple services to JDBC. A small unchecked hierarchy of your own, such as `DataAccessFailure` with a `DuplicateKey` subclass, is portable across databases, and callers catch the subclass only when they care.
 
 **Q: How should you handle InterruptedException?**
 Either declare it and let it propagate, or, if you must catch it, restore the flag with `Thread.currentThread().interrupt()` and stop the work. Swallowing it breaks cancellation for executors, because `shutdownNow()` relies on interrupts.
@@ -340,10 +347,10 @@ class VendorException extends Exception {
 class VendorSmsSdk {                                 // third-party code we cannot change
     void send(String phone, String text) throws VendorException, InterruptedException {
         switch (phone) {
-            case "+100" -> throw new VendorException("throttled", true);
-            case "+200" -> throw new VendorException("invalid number", false);
-            case "+300" -> throw new InterruptedException("rate limiter wait interrupted");
-            default -> { }
+            case "+100": throw new VendorException("throttled", true);
+            case "+200": throw new VendorException("invalid number", false);
+            case "+300": throw new InterruptedException("rate limiter wait interrupted");
+            default: break;
         }
     }
 }
@@ -412,7 +419,7 @@ interrupt flag preserved: true
 | Lambdas | Functional interfaces cannot throw checked; wrap with cause |
 | Overriding | May narrow checked exceptions, never widen |
 | Interrupts | Rethrow or call `Thread.currentThread().interrupt()` |
-| Frameworks | Spring `DataAccessException`, JPA `PersistenceException` are unchecked |
+| Libraries | JPA `PersistenceException` and `UncheckedIOException` are unchecked |
 
 ## Quiz
 

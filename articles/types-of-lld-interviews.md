@@ -68,7 +68,7 @@ class ChatSender {
     List<String> delivered = new ArrayList<>();
 
     void send(String user, String text) {
-        if (text.isBlank()) { System.out.println("dropped: empty"); return; }
+        if (text.trim().isEmpty()) { System.out.println("dropped: empty"); return; }
         if (text.length() > 40) { System.out.println("dropped: too long"); return; }
         if (user.equals("spammer")) { System.out.println("dropped: muted user"); return; }
         text = text.trim();
@@ -99,7 +99,12 @@ Adding one more `if` is tempting, but every rule is hard-wired into `send`, and 
 ```java
 import java.util.*;
 
-record Message(String user, String text) {}
+final class Message {
+    private final String user, text;
+    Message(String user, String text) { this.user = user; this.text = text; }
+    String user() { return user; }
+    String text() { return text; }
+}
 
 interface MessageRule {
     /** Returns the possibly changed message, or empty to drop it. */
@@ -107,7 +112,7 @@ interface MessageRule {
 }
 
 class NotBlank implements MessageRule {
-    public Optional<Message> apply(Message m) { return m.text().isBlank() ? Optional.empty() : Optional.of(m); }
+    public Optional<Message> apply(Message m) { return m.text().trim().isEmpty() ? Optional.empty() : Optional.of(m); }
 }
 class MaxLength implements MessageRule {
     private final int max; MaxLength(int max) { this.max = max; }
@@ -124,9 +129,14 @@ class MaskBannedWords implements MessageRule {   // the new requirement: one new
     private final Set<String> banned; MaskBannedWords(Set<String> banned) { this.banned = banned; }
     public Optional<Message> apply(Message m) {
         String masked = Arrays.stream(m.text().split(" "))
-            .map(w -> banned.contains(w.toLowerCase()) ? "*".repeat(w.length()) : w)
+            .map(w -> banned.contains(w.toLowerCase()) ? stars(w.length()) : w)
             .reduce((a, b) -> a + " " + b).orElse("");
         return Optional.of(new Message(m.user(), masked));
+    }
+    private static String stars(int n) {
+        char[] c = new char[n];
+        Arrays.fill(c, '*');
+        return new String(c);
     }
 }
 
@@ -139,7 +149,7 @@ class ChatSender {
         Optional<Message> current = Optional.of(new Message(user, text));
         for (MessageRule rule : rules) {
             current = current.flatMap(rule::apply);
-            if (current.isEmpty()) { System.out.println("dropped by " + rule.getClass().getSimpleName()); return; }
+            if (!current.isPresent()) { System.out.println("dropped by " + rule.getClass().getSimpleName()); return; }
         }
         delivered.add(current.get().user() + ": " + current.get().text());
     }
@@ -147,9 +157,9 @@ class ChatSender {
 
 public class Main {
     public static void main(String[] args) {
-        ChatSender sender = new ChatSender(List.of(
-            new NotBlank(), new MaxLength(40), new MutedUsers(Set.of("spammer")),
-            new Trim(), new MaskBannedWords(Set.of("darn", "heck"))));
+        ChatSender sender = new ChatSender(Arrays.asList(
+            new NotBlank(), new MaxLength(40), new MutedUsers(Collections.singleton("spammer")),
+            new Trim(), new MaskBannedWords(new HashSet<>(Arrays.asList("darn", "heck")))));
         sender.send("asha", "  hello team  ");
         sender.send("spammer", "buy now");
         sender.send("ravi", "   ");
@@ -223,7 +233,7 @@ The single-component prompts mirror real library classes, which makes them good 
 - **LRU cache:** `java.util.LinkedHashMap` supports access order through its three-argument constructor and evicts when you override `removeEldestEntry`, which is the standard JDK building block for an LRU cache.
 - **Rate limiter:** Guava's `com.google.common.util.concurrent.RateLimiter` implements a token-bucket style limiter with `acquire()` and `tryAcquire()`.
 - **Logger:** SLF4J separates the `Logger` API from bindings such as Logback, and `java.util.logging` separates `Logger` from `Handler` and `Formatter`, the same split interviewers look for.
-- **Rule pipelines like the chat example:** Jakarta Servlet `Filter` and `FilterChain` run request checks in a configured order, each filter deciding whether to continue.
+- **Rule pipelines like the chat example:** `java.util.function.Predicate.and()` and `Function.andThen()` compose small checks and transformations into one ordered pipeline, the same idea as the `MessageRule` list in plain JDK types.
 - **Concurrency rounds:** `ConcurrentHashMap.compute` and `putIfAbsent` give atomic check-and-update on a map, the usual fix for a check-then-act race in a booking or counter problem.
 
 ## In an LLD interview
@@ -277,7 +287,7 @@ It is closer to daily work, where most code already exists, and it reveals wheth
 To remove a node from the middle in O(1) when it is accessed, you need its previous node. A doubly linked node knows its predecessor, so unlinking is constant time; with a singly linked list you would have to walk from the head.
 
 **Q: Follow-up: your refactored chat rules are now called from many threads. Is the design still safe?**
-The rules hold only immutable configuration and return new `Message` records, so they are safe to share. The risk is the `delivered` `ArrayList` in `ChatSender`, which is not thread-safe; replace it with a concurrent queue or guard it with a lock.
+The rules hold only immutable configuration and return new immutable `Message` objects, so they are safe to share. The risk is the `delivered` `ArrayList` in `ChatSender`, which is not thread-safe; replace it with a concurrent queue or guard it with a lock.
 
 ## Practice
 

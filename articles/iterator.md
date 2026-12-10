@@ -61,7 +61,17 @@ In Java this pattern is built into the language: anything that implements `Itera
 import java.util.ArrayList;
 import java.util.List;
 
-record Track(String title, String artist, boolean available) {}
+final class Track {
+    private final String title;
+    private final String artist;
+    private final boolean available;
+    Track(String title, String artist, boolean available) {
+        this.title = title; this.artist = artist; this.available = available;
+    }
+    String title() { return title; }
+    String artist() { return artist; }
+    boolean available() { return available; }
+}
 
 class Playlist {
     // Internal list leaked to every caller
@@ -100,7 +110,17 @@ The filtering rule lives in the caller, and any caller can mutate or clear the l
 ```java
 import java.util.*;
 
-record Track(String title, String artist, boolean available) {}
+final class Track {
+    private final String title;
+    private final String artist;
+    private final boolean available;
+    Track(String title, String artist, boolean available) {
+        this.title = title; this.artist = artist; this.available = available;
+    }
+    String title() { return title; }
+    String artist() { return artist; }
+    boolean available() { return available; }
+}
 
 class Playlist implements Iterable<Track> {
     private final List<Track> tracks = new ArrayList<>();
@@ -316,11 +336,17 @@ The iterator holds the current page's iterator and the token for the next page. 
 ```java
 import java.util.*;
 
-record Page(List<String> items, Integer nextToken) {}
+final class Page {
+    private final List<String> items;
+    private final Integer nextToken;
+    Page(List<String> items, Integer nextToken) { this.items = items; this.nextToken = nextToken; }
+    List<String> items() { return items; }
+    Integer nextToken() { return nextToken; }
+}
 
 // Simulates a remote API that returns orders 3 at a time
 class OrderApi {
-    private final List<String> all = List.of("ORD-1", "ORD-2", "ORD-3", "ORD-4", "ORD-5", "ORD-6", "ORD-7");
+    private final List<String> all = Arrays.asList("ORD-1", "ORD-2", "ORD-3", "ORD-4", "ORD-5", "ORD-6", "ORD-7");
     int calls = 0;
 
     Page fetch(int token) {
@@ -337,7 +363,7 @@ class OrderHistory implements Iterable<String> {
     OrderHistory(OrderApi api) { this.api = api; }
 
     public Iterator<String> iterator() {
-        return new Iterator<>() {
+        return new Iterator<String>() {
             private Iterator<String> current = Collections.emptyIterator();
             private Integer nextToken = 0;           // null means no more pages
 

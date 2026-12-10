@@ -2,12 +2,12 @@
 title: Thread Pools and Executors
 importance: High
 minutes: 17
-summary: Why reuse threads, how ThreadPoolExecutor's core, max, queue and rejection settings interact, how to size pools, and where Java 21 virtual threads fit.
+summary: Why reuse threads, how ThreadPoolExecutor's core, max, queue and rejection settings interact, how to size pools, and how to run blocking I/O work safely in Java 8.
 ---
 
 > **In one line:** A thread pool keeps a set of worker threads that take tasks from a queue, and the `Executor` framework separates *what* to run (tasks) from *how* it runs (threads, queueing, scheduling, overload policy).
 
-> **Analogy:** A taxi rank with a fixed fleet. Passengers (tasks) join a queue of limited length; free taxis (worker threads) pick up the next passenger and come back for more, so you never buy a new car per passenger. When the queue is full, the rank manager decides: call in a few spare cars, turn people away, or ask the passenger to drive themselves (that is `CallerRunsPolicy`). Where it breaks down: virtual threads are more like ride-share bikes, so cheap that you give every passenger their own and only limit the scarce thing they all need, such as parking at the destination.
+> **Analogy:** A taxi rank with a fixed fleet. Passengers (tasks) join a queue of limited length; free taxis (worker threads) pick up the next passenger and come back for more, so you never buy a new car per passenger. When the queue is full, the rank manager decides: call in a few spare cars, turn people away, or ask the passenger to drive themselves (that is `CallerRunsPolicy`). Where it breaks down: a taxi stuck in traffic is obviously idle, but a thread blocked on a slow network call looks busy to the pool, so blocking work needs its own, larger fleet and a separate limit on the scarce thing every passenger needs, such as parking at the destination.
 
 A hotel booking platform generates a PDF invoice when a guest checks out. The first version did `new Thread(() -> renderInvoice(b)).start()` for each checkout. On a conference weekend, 3,000 checkouts in ten minutes created 3,000 threads; memory spiked, the CPU spent its time switching between threads, and the JVM eventually failed with `OutOfMemoryError: unable to create native thread`. Nothing about the invoice code was wrong. The problem was unbounded thread creation, and the fix is a bounded pool with a bounded queue and a clear policy for overload.
 
@@ -20,7 +20,7 @@ Creating a platform thread is relatively expensive (an OS thread plus a stack th
 | Type | Role |
 |---|---|
 | `Executor` | `execute(Runnable)`: the minimal "run this somehow" |
-| `ExecutorService` | Adds `submit` (returns a `Future`), `invokeAll`, `invokeAny`, `shutdown`, `awaitTermination`, and `close()` since Java 19 |
+| `ExecutorService` | Adds `submit` (returns a `Future`), `invokeAll`, `invokeAny`, `shutdown`, `shutdownNow`, `awaitTermination` |
 | `ScheduledExecutorService` | Delayed and periodic tasks (`schedule`, `scheduleAtFixedRate`, `scheduleWithFixedDelay`) |
 | `Future` / `CompletableFuture` | Handle to a result; `get()` waits and re-throws task failures as `ExecutionException` |
 | `ThreadPoolExecutor` | The configurable implementation behind most factory methods |
@@ -49,7 +49,7 @@ Rejection policies: `AbortPolicy` (default, throws `RejectedExecutionException`)
 | `newCachedThreadPool()` | 0 core, `Integer.MAX_VALUE` max, `SynchronousQueue` | Can create unlimited threads under load |
 | `newSingleThreadExecutor()` | 1 thread, unbounded queue | Sequential; queue can grow |
 | `newScheduledThreadPool(n)` | Delay queue | An exception thrown by a periodic task silently cancels all its future runs |
-| `newVirtualThreadPerTaskExecutor()` (Java 21+) | New virtual thread per task, no pooling | Limit access to scarce resources with a semaphore, not pool size |
+| `newWorkStealingPool()` | `ForkJoinPool` with parallelism = available cores | Daemon threads, meant for CPU-bound work; blocking calls starve it |
 
 For production services, many teams construct `ThreadPoolExecutor` directly so that the queue bound, thread names and rejection policy are explicit.
 
@@ -62,11 +62,11 @@ For production services, many teams construct `ThreadPoolExecutor` directly so t
 
 > **Watch out:** In containers, `availableProcessors()` reflects the container's CPU limit on modern JDKs (container awareness has been on by default since JDK 10 and was backported to 8u191). On old JVMs it reported the host's cores, producing pools many times too large.
 
-### Virtual threads (Java 21+)
+### Blocking I/O work in Java 8
 
-Virtual threads (JEP 444, final in Java 21) are lightweight threads scheduled by the JVM onto a small set of carrier platform threads, by default a `ForkJoinPool` sized to the core count. When a virtual thread blocks on I/O, `sleep`, or most `java.util.concurrent` waits, it unmounts and frees its carrier. That makes "one thread per task" practical for hundreds of thousands of concurrent blocking tasks.
+In Java 8 every pool thread is a platform (OS) thread, and a thread blocked on a socket or JDBC call holds that OS thread for the whole wait. So blocking work gets its **own** pool, sized well above the core count using the wait-to-compute ratio, and kept separate from CPU-bound pools so slow I/O cannot starve them. The pool size then answers "how many calls can be waiting at once", which is a throughput question. A different question, "how many calls may hit this downstream at once", deserves a separate, explicit limit: a [`Semaphore`](#locks-vs-semaphores) in front of the gateway, or the connection pool's own maximum with a timeout. Keeping the two limits apart lets you grow the pool without accidentally flooding the database.
 
-Guidelines: do not pool virtual threads; create one per task. They do not make CPU-bound work faster ([Concurrency vs Parallelism](#concurrency-vs-parallelism) explains why). To cap load on a database or API, use a [`Semaphore`](#locks-vs-semaphores) rather than a small pool. In Java 21 to 23, blocking inside a `synchronized` block *pins* the virtual thread to its carrier; JDK 24 (JEP 491) removed that for `synchronized`, though some cases such as native calls still pin. Spring Boot 3.2+ can run request handling on virtual threads with `spring.threads.virtual.enabled=true`. Structured concurrency (`StructuredTaskScope`) is still a preview API in JDK 25, so treat it as an option to mention rather than a default.
+> **Background note:** Newer JDKs (21 and later) add virtual threads, which the JVM schedules onto a few carrier threads and unmounts while they block, making one-thread-per-task cheap. The same rule carries over: they are not pooled, and scarce resources are still capped with a semaphore. Everything in this article's code uses the Java 8 executors.
 
 ## How it works in code
 
@@ -110,7 +110,15 @@ import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.*;
 
-record Invoice(int hotelBookingId, int nights, int ratePerNight) {}
+final class Invoice {
+    private final int hotelBookingId, nights, ratePerNight;
+    Invoice(int hotelBookingId, int nights, int ratePerNight) {
+        this.hotelBookingId = hotelBookingId; this.nights = nights; this.ratePerNight = ratePerNight;
+    }
+    int hotelBookingId() { return hotelBookingId; }
+    int nights() { return nights; }
+    int ratePerNight() { return ratePerNight; }
+}
 
 public class Main {
     public static void main(String[] args) throws Exception {
@@ -166,37 +174,58 @@ The output is fixed: the total is the sum of `nights * 2000` for the 20 bookings
 
 > **Interview tip:** Say "`submit` swallows exceptions until someone calls `get()`" before the interviewer asks. Fire-and-forget `submit` calls whose futures are never checked are one of the most common sources of silently lost work in production.
 
-The next program runs 10,000 blocking tasks with Java 21's virtual-thread executor. With a 4-thread platform pool, 10,000 tasks sleeping 50 ms would take over two minutes; with virtual threads they overlap and finish in well under a second on typical hardware.
+The next program is the Java 8 recipe for blocking work. Two hundred payment-gateway calls, each sleeping 20 ms to simulate the network, run on a dedicated I/O pool of 50 named threads. The gateway's contract allows only 20 concurrent calls, so a `Semaphore` with 20 permits guards the call itself, and an atomic "peak" counter records the highest concurrency ever observed.
 
 ```java
-import java.time.Duration;
 import java.util.*;
 import java.util.concurrent.*;
-import java.util.stream.*;
+import java.util.concurrent.atomic.*;
 
 public class Main {
     public static void main(String[] args) throws Exception {
-        // Java 21+: one cheap virtual thread per task. Good for blocking I/O-style work.
-        try (ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor()) {
-            List<Future<Integer>> futures = IntStream.range(0, 10_000)
-                    .mapToObj(i -> executor.submit(() -> {
-                        Thread.sleep(Duration.ofMillis(50));   // simulated remote call
-                        return Thread.currentThread().isVirtual() ? 1 : 0;
-                    }))
-                    .toList();
-            int virtualCount = 0;
-            for (Future<Integer> f : futures) virtualCount += f.get();
-            System.out.println("tasks completed on virtual threads: " + virtualCount);
-        } // close() waits for all tasks, then shuts the executor down
+        AtomicInteger threadsCreated = new AtomicInteger();
+        ThreadFactory ioFactory = r -> new Thread(r, "gateway-io-" + threadsCreated.incrementAndGet());
+        ExecutorService ioPool = Executors.newFixedThreadPool(50, ioFactory);   // I/O pool: many waiters
+        Semaphore gatewayPermits = new Semaphore(20);                           // downstream contract: 20
+        AtomicInteger inFlight = new AtomicInteger();
+        AtomicInteger peak = new AtomicInteger();
+
+        List<Future<Boolean>> futures = new ArrayList<>();
+        for (int i = 0; i < 200; i++) {
+            futures.add(ioPool.submit(() -> {
+                gatewayPermits.acquire();
+                try {
+                    int now = inFlight.incrementAndGet();
+                    peak.accumulateAndGet(now, Math::max);
+                    Thread.sleep(20);                                           // simulated remote call
+                    inFlight.decrementAndGet();
+                    return true;
+                } finally {
+                    gatewayPermits.release();
+                }
+            }));
+        }
+        int ok = 0;
+        for (Future<Boolean> f : futures) if (f.get()) ok++;
+
+        ioPool.shutdown();
+        boolean finished = ioPool.awaitTermination(5, TimeUnit.SECONDS);
+        System.out.println("gateway calls completed: " + ok);
+        System.out.println("I/O threads created: " + threadsCreated.get());
+        System.out.println("peak concurrent gateway calls within limit of 20: " + (peak.get() <= 20));
+        System.out.println("pool terminated cleanly: " + finished);
     }
 }
 ```
 
 ```output
-tasks completed on virtual threads: 10000
+gateway calls completed: 200
+I/O threads created: 50
+peak concurrent gateway calls within limit of 20: true
+pool terminated cleanly: true
 ```
 
-`ExecutorService` implements `AutoCloseable` since Java 19, so the try-with-resources block waits for every task before closing.
+Fifty threads can be waiting at once, but never more than 20 of them are inside the gateway call. The two numbers are tuned independently: raise the pool size for throughput, and change the permit count only when the gateway's contract changes. Java 8's `ExecutorService` is not `AutoCloseable`, so the explicit `shutdown` and `awaitTermination` pair is required.
 
 ### Shutting down properly
 
@@ -233,7 +262,7 @@ This is the decision path of the invoice pool above: with core and max both 4, a
 | Bounded `ThreadPoolExecutor` | Server-side background work where overload must be controlled |
 | `ScheduledExecutorService` | Periodic jobs such as cache refresh and heartbeats (catch exceptions inside the task) |
 | `ForkJoinPool` / parallel streams | CPU-bound divide-and-conquer |
-| Virtual thread per task | Many concurrent blocking calls (HTTP, JDBC), request-per-thread servers |
+| Separate I/O pool plus a `Semaphore` | Many concurrent blocking calls (HTTP, JDBC) with a downstream limit |
 | `CompletableFuture` with an explicit executor | Composing asynchronous steps without blocking |
 
 Trade-offs:
@@ -246,25 +275,25 @@ Trade-offs:
 ## Real-world usage
 
 - `java.util.concurrent.ThreadPoolExecutor` sits behind `Executors.newFixedThreadPool`, `newCachedThreadPool` and `newSingleThreadExecutor`, and exposes core size, max size, queue and `RejectedExecutionHandler`.
-- Tomcat's connector uses its own thread pool, configured with `maxThreads` (default 200), to handle HTTP requests; Spring Boot exposes it as `server.tomcat.threads.max`.
-- Spring's `ThreadPoolTaskExecutor` wraps a `ThreadPoolExecutor` for `@Async` methods, with `corePoolSize`, `maxPoolSize` and `queueCapacity` properties.
+- Tomcat's connector uses its own thread pool, configured with `maxThreads` (default 200), to handle HTTP requests, with a bounded accept queue (`acceptCount`) behind it.
+- `java.util.concurrent.ScheduledThreadPoolExecutor`, returned by `Executors.newScheduledThreadPool`, runs heartbeats, cache refreshes and timeout checks in JDK-based services.
 - `ForkJoinPool.commonPool()` runs parallel streams and `CompletableFuture.supplyAsync` calls that do not pass an executor.
-- `Executors.newVirtualThreadPerTaskExecutor()` (Java 21+) and Spring Boot's `spring.threads.virtual.enabled` move blocking request handling onto virtual threads.
+- `java.util.concurrent.Semaphore` is the standard way to cap calls to a scarce downstream (a partner API, a legacy database) independently of how many pool threads exist.
 
 ## In an LLD interview
 
 - **Notification service**: separate bounded pools (bulkheads) per channel, so a slow SMS provider cannot starve email; `CallerRunsPolicy` or a dead-letter queue when saturated.
-- **Food delivery or cab booking**: the `CheckoutService` fans out price, ETA and coupon calls on an I/O executor (or virtual threads) and combines results with `CompletableFuture`; a scheduled executor expires unpaid orders.
+- **Food delivery or cab booking**: the `CheckoutService` fans out price, ETA and coupon calls on a dedicated I/O executor and combines results with `CompletableFuture`; a scheduled executor expires unpaid orders.
 - **Logger or report generator**: an async logger is a single-thread executor writing to disk; nightly reports go to a separate small pool so they never block request handling.
 
-**What to say:** "I won't create threads per request. Invoice rendering goes to a bounded `ThreadPoolExecutor`, four to eight threads because it's CPU-heavy, with a bounded queue of a few hundred and `CallerRunsPolicy`, so overload slows callers instead of exhausting memory. Network-bound calls like the payment gateway run on virtual threads, with a semaphore capping concurrent calls to what the gateway allows. I'll name the threads, check every future so failures aren't lost, and shut the pools down gracefully on exit."
+**What to say:** "I won't create threads per request. Invoice rendering goes to a bounded `ThreadPoolExecutor`, four to eight threads because it's CPU-heavy, with a bounded queue of a few hundred and `CallerRunsPolicy`, so overload slows callers instead of exhausting memory. Network-bound calls like the payment gateway run on a separate, larger I/O pool, with a semaphore capping concurrent calls to what the gateway allows. I'll name the threads, check every future so failures aren't lost, and shut the pools down gracefully on exit."
 
 **Red flags interviewers notice:**
 
 - `Executors.newFixedThreadPool` in a server with no mention of its unbounded queue.
 - `submit` with ignored futures, or no plan for task failures.
 - Blocking calls inside `parallelStream()` or the common pool.
-- Pooling virtual threads, or sizing a pool without asking what the work waits on.
+- Mixing CPU and blocking I/O work in one pool, or sizing a pool without asking what the work waits on.
 
 ## Common mistakes
 
@@ -272,7 +301,7 @@ Trade-offs:
 - **Never calling `get()` on futures**, so task exceptions disappear. Fix: check futures, or attach `exceptionally`/`whenComplete` handlers.
 - **Tasks that submit subtasks to the same bounded pool and wait for them**, which deadlocks once all workers wait. Fix: separate pools or non-blocking composition.
 - **Not shutting the executor down**, so the JVM never exits, or calling `shutdownNow()` on tasks that ignore interruption. Fix: `shutdown`, `awaitTermination`, then `shutdownNow`, and make tasks respond to interrupts.
-- **Pooling virtual threads** or using a tiny virtual-thread "pool" as a concurrency limiter. Fix: one per task plus a `Semaphore`.
+- **Using pool size as the only limit on a downstream.** Growing the pool for throughput then silently floods the database or partner API. Fix: size the pool for throughput and put a `Semaphore` (or the connection pool's maximum) in front of the scarce resource.
 - **Sharing one pool for fast and slow workloads**, letting slow jobs starve latency-sensitive ones. Fix: bulkhead pools.
 
 ## Interview questions
@@ -289,8 +318,8 @@ For CPU-bound work, about the number of cores. For I/O-bound work, more, based o
 **Q: What does `CallerRunsPolicy` do and why is it useful?**
 When the pool and queue are full, the submitting thread runs the task itself. That slows the producer down, giving natural back-pressure without dropping work. The cost is that a request thread may suddenly do a slow job.
 
-**Q: What are virtual threads and when should you use them?**
-Java 21 virtual threads are cheap JVM-managed threads that unmount from their carrier while blocked. Use one per task for high-concurrency blocking workloads like HTTP handlers or JDBC calls. They do not speed up CPU-bound work, and you limit resource use with semaphores rather than pool size.
+**Q: How should a Java 8 service run blocking I/O calls?**
+On a dedicated I/O pool sized from the wait-to-compute ratio, separate from CPU-bound pools so slow calls cannot starve them. Each Java 8 pool thread is an OS thread that stays occupied while it waits, so the pool must be larger than the core count. The downstream's capacity is enforced separately with a `Semaphore` or the connection pool's maximum. Newer JDKs add virtual threads for this case, but the semaphore rule stays the same.
 
 **Q: What is the difference between `submit` and `execute`?**
 `execute` takes a `Runnable` and returns nothing; uncaught exceptions go to the worker thread's handler. `submit` returns a `Future` and captures any exception, which you only see by calling `get()`.
@@ -301,8 +330,8 @@ The exception is captured in that task's `ScheduledFuture` and all later executi
 **Q: Follow-up: you set core 10, max 50, and a `LinkedBlockingQueue` with no capacity. Under load you still see only 10 threads. Why?**
 Extra threads beyond core are only created when the queue rejects a task, and an unbounded queue never does. Tasks pile up in the queue while 40 allowed threads never start. Give the queue a capacity, or deliberately use a `SynchronousQueue` if you want threads to grow first.
 
-**Q: Follow-up: after moving to virtual threads, your database starts refusing connections. What happened?**
-The old pool of, say, 50 threads was implicitly limiting concurrent queries to 50. With a virtual thread per request, thousands of requests reach the database layer at once. Put an explicit limit back, such as a `Semaphore` or the connection pool's own maximum with a timeout, sized to what the database can handle.
+**Q: Follow-up: after raising the I/O pool from 50 to 1,000 threads, your database starts refusing connections. What happened?**
+The old pool of 50 threads was implicitly limiting concurrent queries to 50. With 1,000 threads, up to 1,000 requests reach the database layer at once. Put an explicit limit back, such as a `Semaphore` or the connection pool's own maximum with a timeout, sized to what the database can handle.
 
 ## Practice
 
@@ -373,14 +402,14 @@ rendered: 5, terminated: true
 | Sizing | CPU-bound about cores; I/O-bound more, measured; respect downstream limits |
 | Futures | `get()` surfaces task exceptions; unchecked futures lose them |
 | Shutdown | shutdown, awaitTermination, then shutdownNow |
-| Virtual threads | Java 21+, one per task, limit with semaphores |
+| Blocking I/O | Separate, larger I/O pool; cap the downstream with a semaphore |
 
 ## Quiz
 
 ```quiz
 [
   {"q": "A ThreadPoolExecutor has core 4, max 16 and an unbounded LinkedBlockingQueue. Under heavy load, how many threads run?", "options": ["16", "4", "Unlimited", "0"], "answer": 1, "why": "Extra threads are created only when the queue is full, and an unbounded queue never fills."},
-  {"q": "How should virtual threads be used in Java 21+?", "options": ["Pool them in a fixed-size pool", "Use them only for CPU-bound work", "Create one per task and limit scarce resources with a semaphore", "Avoid them with blocking I/O"], "answer": 2, "why": "Virtual threads are cheap to create and are meant to be one per task, especially for blocking work."},
+  {"q": "A Java 8 I/O pool has 50 threads, but the partner gateway allows only 20 concurrent calls. What is the cleanest fix?", "options": ["Shrink the pool to 20 and share it with CPU work", "Use newCachedThreadPool", "Keep the pool and guard the call with a Semaphore of 20 permits", "Catch the gateway's errors and retry immediately"], "answer": 2, "why": "The pool size controls waiting capacity; a semaphore enforces the downstream limit independently."},
   {"q": "A task submitted with submit() throws an exception. Where does it appear?", "options": ["It crashes the JVM", "It is printed and lost", "It kills the pool", "It is re-thrown, wrapped in ExecutionException, when calling Future.get()"], "answer": 3, "why": "submit captures the exception in the Future, and get() re-throws it wrapped."},
   {"q": "A cache-refresh task scheduled with scheduleAtFixedRate throws once. What happens next?", "options": ["Its future runs are silently cancelled", "It retries immediately", "The executor shuts down", "The exception is logged and the schedule continues"], "answer": 0, "why": "A periodic task that throws has its subsequent executions suppressed; the exception is only visible through its ScheduledFuture."},
   {"q": "Which policy gives back-pressure without dropping tasks when a bounded pool is saturated?", "options": ["DiscardPolicy", "DiscardOldestPolicy", "CallerRunsPolicy", "AbortPolicy"], "answer": 2, "why": "The submitting thread runs the task itself, which slows the producer while keeping the work."}
