@@ -224,7 +224,7 @@ classDiagram
     class PricingStrategy {
         <<interface>>
         +price(seat) int
-        +forDay(day)$ PricingStrategy
+        +forDay(day) PricingStrategy$
     }
     class StandardPricing
     class WeekendPricing {

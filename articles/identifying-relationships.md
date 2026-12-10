@@ -263,7 +263,7 @@ classDiagram
         ~expenses() List
     }
     class BalanceSheet {
-        ~net(Group group)$ Map
+        ~net(Group group) Map$
     }
     Group "1" o-- "1..*" User : members
     Group "1" *-- "*" Expense
