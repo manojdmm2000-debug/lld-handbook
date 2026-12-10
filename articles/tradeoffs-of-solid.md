@@ -232,7 +232,7 @@ If all three answers are "no", keep the code direct, with small methods and cons
 ```mermaid
 classDiagram
     class Main {
-        +main()
+        +main()$
     }
     class Garage {
         -policy

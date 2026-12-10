@@ -104,7 +104,7 @@ classDiagram
         -boolean walk
         ~show(Map next, boolean walkOn)
         ~failSafe()
-        ~aspect(Axis axis, Light light) Map
+        ~aspect(Axis axis, Light light) Map$
     }
     class TimingPlan {
         <<interface>>

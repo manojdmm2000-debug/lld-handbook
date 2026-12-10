@@ -93,7 +93,7 @@ classDiagram
         ~undoMove(Position from, Position to, Piece captured) void
     }
     class BoardFactory {
-        ~standard() Board
+        ~standard() Board$
     }
     class Piece {
         <<abstract>>
@@ -110,7 +110,7 @@ classDiagram
     class Position {
         -int file
         -int rank
-        ~of(String square) Position
+        ~of(String square) Position$
     }
     class Move {
         -Player player

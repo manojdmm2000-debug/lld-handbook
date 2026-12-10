@@ -84,7 +84,7 @@ classDiagram
         -Map allowed
         ~allow(Status from, Status to) Workflow
         ~canMove(Status from, Status to) boolean
-        ~standard() Workflow
+        ~standard() Workflow$
     }
     class Task {
         ~String id

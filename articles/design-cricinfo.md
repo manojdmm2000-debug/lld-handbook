@@ -93,8 +93,8 @@ classDiagram
         +inningsPerSide() int
     }
     class LimitedOvers {
-        ~t20() LimitedOvers
-        ~odi() LimitedOvers
+        ~t20() LimitedOvers$
+        ~odi() LimitedOvers$
     }
     class TestMatch
     class Event {
@@ -130,7 +130,7 @@ classDiagram
         ~int wickets
         ~int legalBalls
         ~Player striker
-        ~replay(List events) Scorecard
+        ~replay(List events) Scorecard$
     }
     class MatchListener {
         <<interface>>

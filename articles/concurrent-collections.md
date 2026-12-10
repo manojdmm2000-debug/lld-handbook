@@ -225,7 +225,7 @@ classDiagram
         ~qty() int
     }
     class Main {
-        +main(String[] args)
+        +main(String[] args)$
     }
     Main --> InventoryTracker : 4 till threads call record()
     Main --> InventoryTracker : admin thread calls addWatcher()

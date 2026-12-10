@@ -180,7 +180,7 @@ classDiagram
         ~earlyAttempts() int
     }
     class Main {
-        +main(String[] args)
+        +main(String[] args)$
     }
     Main --> Show : 8 agent threads call awaitOpen() then book()
     Main --> Show : main thread calls openSales()

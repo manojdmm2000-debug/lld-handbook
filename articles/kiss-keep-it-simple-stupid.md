@@ -183,10 +183,10 @@ KISS applies to class design, not just methods. In an LLD interview, a parking l
 ```mermaid
 classDiagram
     class TicketPricer {
-        -RECLINER_SURCHARGE
-        -MATINEE_PERCENT
-        -STUDENT_DISCOUNT
-        -MINIMUM_PRICE
+        -RECLINER_SURCHARGE$
+        -MATINEE_PERCENT$
+        -STUDENT_DISCOUNT$
+        -MINIMUM_PRICE$
         ~price()
     }
     class Ticket {

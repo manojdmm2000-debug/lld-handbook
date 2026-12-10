@@ -103,7 +103,7 @@ classDiagram
     }
     class Tag {
         ~String name
-        ~of(String raw) Tag
+        ~of(String raw) Tag$
     }
     class VoteType {
         <<enumeration>>

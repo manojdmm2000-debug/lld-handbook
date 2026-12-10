@@ -238,8 +238,8 @@ Mocking libraries such as Mockito generate this kind of object for you (`mock(..
 ```mermaid
 classDiagram
     class LateFeeService {
-        ~FEE_PER_DAY int
-        ~MAX_FEE int
+        ~FEE_PER_DAY int$
+        ~MAX_FEE int$
         ~settleReturn(loan) int
     }
     class Loan {

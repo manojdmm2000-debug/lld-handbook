@@ -196,8 +196,8 @@ classDiagram
         ~spendByCategory Map
     }
     class Main {
-        ~summarize(txns) Summary
-        ~rupees(paise) String
+        ~summarize(txns) Summary$
+        ~rupees(paise) String$
     }
     Main ..> Txn : reads
     Main ..> Summary : returns

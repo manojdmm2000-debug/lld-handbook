@@ -87,7 +87,7 @@ classDiagram
         -Map~Integer,Jump~ jumps
         ~size() int
         ~jumpAt(int square) Jump
-        ~builder(int size) Builder
+        ~builder(int size) Builder$
     }
     class Builder {
         ~snake(int head, int tail) Builder

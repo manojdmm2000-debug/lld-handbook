@@ -119,7 +119,7 @@ classDiagram
         -String id
     }
     class Money {
-        ~fmt(long paise) String
+        ~fmt(long paise) String$
     }
     Group *-- Ledger
     Group *-- Expense

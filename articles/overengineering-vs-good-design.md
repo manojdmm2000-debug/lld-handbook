@@ -227,8 +227,8 @@ classDiagram
         +shares(total, people) Map
     }
     class Main {
-        +main(args)
-        ~print(label, shares)
+        +main(args)$
+        ~print(label, shares)$
     }
     Split <|.. EqualSplit
     Split <|.. ExactSplit

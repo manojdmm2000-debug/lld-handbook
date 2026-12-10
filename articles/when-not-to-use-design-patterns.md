@@ -160,7 +160,7 @@ classDiagram
         ~build() GradeCalculator
     }
     class Grades {
-        ~of(marks) String
+        ~of(marks) String$
     }
     GradeStrategy <|.. StandardGradeStrategy
     GradeStrategyFactory <|.. StandardGradeStrategyFactory

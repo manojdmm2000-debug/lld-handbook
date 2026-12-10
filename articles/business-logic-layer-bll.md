@@ -207,10 +207,10 @@ Tax is computed in SQL, the coupon rule is duplicated with different numbers, an
 ```mermaid
 classDiagram
     class Main {
-        ~show(checkout, cart, coupon)
+        ~show(checkout, cart, coupon)$
     }
     class CheckoutService {
-        ~GST_PERCENT int
+        ~GST_PERCENT int$
         ~quote(cart, couponCode) Quote
         -discountFor(code, subtotal) int
     }

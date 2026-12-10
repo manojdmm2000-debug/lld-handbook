@@ -265,9 +265,9 @@ classDiagram
         ~amount() int
     }
     class Main {
-        ~apply(rule, c) Cart
-        ~describe(rule) String
-        ~sumOf(c, cat) int
+        ~apply(rule, c) Cart$
+        ~describe(rule) String$
+        ~sumOf(c, cat) int$
     }
     Rule <|.. CategoryPercent
     Rule <|.. FlatAbove

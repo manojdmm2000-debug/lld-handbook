@@ -196,7 +196,7 @@ classDiagram
         #overdraftLimit() long
         ~ledgerView() List
         -record(type, paise)
-        -requirePositive(paise)
+        -requirePositive(paise)$
     }
     class CurrentAccount {
         #withdrawalFee(paise) long

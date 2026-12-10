@@ -177,7 +177,7 @@ classDiagram
         ~run()
     }
     class Main {
-        +main(String[] args)
+        +main(String[] args)$
     }
     Step <|.. OrderTask
     RoundRobinLoop o-- Step : ready queue

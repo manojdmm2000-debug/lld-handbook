@@ -155,11 +155,11 @@ In a discussion round on the same problem, you might never write `returnCopy`. I
 ```mermaid
 classDiagram
     class Main {
-        +main(args)
-        ~run(label, action)
+        +main(args)$
+        ~run(label, action)$
     }
     class LibraryService {
-        -MAX_LOANS int
+        -MAX_LOANS int$
         ~issue(copyId, memberId, day)
         ~returnCopy(copyId, day) int
     }
