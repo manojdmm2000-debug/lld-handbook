@@ -71,30 +71,30 @@ Maps, routing and ETAs, live location streaming, payments and payouts, ratings, 
 ```mermaid
 classDiagram
     class Location {
-        +int x
-        +int y
-        +distanceTo(Location o) long
+        ~int x
+        ~int y
+        ~distanceTo(Location o) long
     }
     class Rider {
-        +String name
+        ~String name
     }
     class Driver {
-        +String id
-        +Location location
-        +tryClaim() boolean
-        +release()
-        +isFree() boolean
+        ~String id
+        ~Location location
+        ~tryClaim() boolean
+        ~release()
+        ~isFree() boolean
     }
     class Ride {
-        +String id
-        +String otp
-        +FareStrategy pricing
+        ~String id
+        ~String otp
+        ~FareStrategy pricing
         -RideState state
-        +accept(Driver d) boolean
-        +start(String otp)
-        +complete(long metres, int minutes)
-        +riderCancel()
-        +driverCancel()
+        ~accept(Driver d) boolean
+        ~start(String otp)
+        ~complete(long metres, int minutes)
+        ~riderCancel()
+        ~driverCancel()
     }
     class RideState {
         <<interface>>
@@ -120,12 +120,12 @@ classDiagram
     }
     class StandardFare
     class SurgeFare {
-        +int percent
+        ~int percent
     }
     class RideService {
-        +request(Rider rider, Location pickup, VehicleType type) Ride
-        +match(Ride ride) boolean
-        +serveWaiting()
+        ~request(Rider rider, Location pickup, VehicleType type) Ride
+        ~match(Ride ride) boolean
+        ~serveWaiting()
     }
     Ride --> Rider
     Ride --> Driver : assigned

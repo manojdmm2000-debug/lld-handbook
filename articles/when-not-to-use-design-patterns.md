@@ -153,14 +153,14 @@ classDiagram
     }
     class StandardGradeStrategyFactory
     class GradeCalculator {
-        +calculate(marks) String
+        ~calculate(marks) String
     }
     class Builder {
-        +withFactory(f) Builder
-        +build() GradeCalculator
+        ~withFactory(f) Builder
+        ~build() GradeCalculator
     }
     class Grades {
-        +of(marks) String
+        ~of(marks) String
     }
     GradeStrategy <|.. StandardGradeStrategy
     GradeStrategyFactory <|.. StandardGradeStrategyFactory

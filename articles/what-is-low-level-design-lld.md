@@ -218,12 +218,12 @@ The code is longer, but each new requirement now has an obvious place to go. A p
 classDiagram
     class Order {
         -status OrderStatus
-        +add(item, qty)
-        +total() int
-        +startPreparing()
-        +pickUp(rider)
-        +deliver()
-        +cancel()
+        ~add(item, qty)
+        ~total() int
+        ~startPreparing()
+        ~pickUp(rider)
+        ~deliver()
+        ~cancel()
     }
     class OrderStatus {
         <<enumeration>>
@@ -234,7 +234,7 @@ classDiagram
         CANCELLED
     }
     class OrderLine {
-        +amount() int
+        ~amount() int
     }
     class MenuItem
     class Rider

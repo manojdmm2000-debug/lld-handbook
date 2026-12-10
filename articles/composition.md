@@ -187,19 +187,19 @@ classDiagram
         -id String
         -lines List
         -shipped boolean
-        +addLine(sku, qty, unitPrice)
-        +ship()
-        +total() int
-        +lines() List
+        ~addLine(sku, qty, unitPrice)
+        ~ship()
+        ~total() int
+        ~lines() List
     }
     class OrderLine {
         -sku String
         -qty int
         -unitPrice int
-        +sku() String
-        +qty() int
-        +unitPrice() int
-        +total() int
+        ~sku() String
+        ~qty() int
+        ~unitPrice() int
+        ~total() int
     }
     Order "1" *-- "*" OrderLine : owns
 ```

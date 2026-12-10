@@ -242,19 +242,19 @@ classDiagram
         +ship(weightKg, to) Shipment
     }
     class SwiftShipSdk {
-        +quotePaise(grams, address) long
-        +createConsignment(grams, address) String
+        ~quotePaise(grams, address) long
+        ~createConsignment(grams, address) String
     }
     class BlueParcelAdapter {
         -BlueParcelClient client
         +ship(weightKg, to) Shipment
     }
     class BlueParcelClient {
-        +rateUsdCents(kg) long
-        +book(pin) int
+        ~rateUsdCents(kg) long
+        ~book(pin) int
     }
     class CheckoutService {
-        +placeOrder(kg, to) String
+        ~placeOrder(kg, to) String
     }
     CheckoutService --> ShippingProvider
     ShippingProvider <|.. SwiftShipAdapter

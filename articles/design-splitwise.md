@@ -75,9 +75,9 @@ classDiagram
         -Set~User~ members
         -Ledger ledger
         -List~Expense~ expenses
-        +addExpense(String desc, User paidBy, long amount, List~User~ participants, SplitStrategy strategy) Expense
-        +settle(User from, User to, long amount) void
-        +ledger() Ledger
+        ~addExpense(String desc, User paidBy, long amount, List~User~ participants, SplitStrategy strategy) Expense
+        ~settle(User from, User to, long amount) void
+        ~ledger() Ledger
     }
     class SplitStrategy {
         <<interface>>
@@ -96,10 +96,10 @@ classDiagram
     }
     class Ledger {
         -Map~User,Map~User,Long~~ owes
-        +record(Expense e) void
-        +recordPayment(Payment p) void
-        +netBalances() Map~User,Long~
-        +pairwiseDebts() List~String~
+        ~record(Expense e) void
+        ~recordPayment(Payment p) void
+        ~netBalances() Map~User,Long~
+        ~pairwiseDebts() List~String~
     }
     class Expense {
         -String description
@@ -108,18 +108,18 @@ classDiagram
         -Map~User,Long~ shares
     }
     class DebtSimplifier {
-        +simplify(Map~User,Long~ net) List~Payment~
+        ~simplify(Map~User,Long~ net) List~Payment~
     }
     class Payment {
-        +User from
-        +User to
-        +long amount
+        ~User from
+        ~User to
+        ~long amount
     }
     class User {
         -String id
     }
     class Money {
-        +fmt(long paise) String
+        ~fmt(long paise) String
     }
     Group *-- Ledger
     Group *-- Expense

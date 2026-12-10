@@ -75,8 +75,8 @@ classDiagram
     class AuctionHouse {
         -Map~String,Auction~ auctions
         -Clock clock
-        +list(Item item, long start, long reserve, long startTime, long endTime) Auction
-        +tickAll() void
+        ~list(Item item, long start, long reserve, long startTime, long endTime) Auction
+        ~tickAll() void
     }
     class Auction {
         -Item item
@@ -85,22 +85,22 @@ classDiagram
         -long endTime
         -List~Bid~ history
         -AuctionStatus status
-        +placeBid(User bidder, long amount) Bid
-        +tick() void
-        +highest() Bid
-        +status() AuctionStatus
+        ~placeBid(User bidder, long amount) Bid
+        ~tick() void
+        ~highest() Bid
+        ~status() AuctionStatus
     }
     class Bid {
-        +User bidder
-        +long amount
-        +long at
+        ~User bidder
+        ~long amount
+        ~long at
     }
     class Item {
-        +String title
-        +User seller
+        ~String title
+        ~User seller
     }
     class User {
-        +String name
+        ~String name
     }
     class AuctionStatus {
         <<enumeration>>

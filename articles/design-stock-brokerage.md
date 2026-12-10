@@ -73,51 +73,51 @@ classDiagram
         -Map~String,Account~ accounts
         -Map~Long,Order~ orders
         -MatchingEngine engine
-        +place(String accountId, String symbol, Side side, OrderType type, long limit, long qty) Order
-        +cancel(long orderId) void
+        ~place(String accountId, String symbol, Side side, OrderType type, long limit, long qty) Order
+        ~cancel(long orderId) void
         -settle(Trade t) void
         -release(Order o) void
     }
     class MatchingEngine {
         -Map~String,OrderBook~ books
-        +match(Order in) List~Trade~
-        +book(String symbol) OrderBook
+        ~match(Order in) List~Trade~
+        ~book(String symbol) OrderBook
     }
     class OrderBook {
         -PriorityQueue~Order~ bids
         -PriorityQueue~Order~ asks
-        +rest(Order o) void
-        +bestBid() Order
-        +bestAsk() Order
+        ~rest(Order o) void
+        ~bestBid() Order
+        ~bestAsk() Order
     }
     class Order {
-        +long id
-        +String account
-        +String symbol
-        +Side side
-        +OrderType type
-        +long price
-        +long quantity
+        ~long id
+        ~String account
+        ~String symbol
+        ~Side side
+        ~OrderType type
+        ~long price
+        ~long quantity
         -long filled
         -OrderStatus status
-        +fill(long qty) void
-        +cancel() void
-        +remaining() long
+        ~fill(long qty) void
+        ~cancel() void
+        ~remaining() long
     }
     class Trade {
-        +Order buy
-        +Order sell
-        +long qty
-        +long price
+        ~Order buy
+        ~Order sell
+        ~long qty
+        ~long price
     }
     class Account {
-        +String id
-        +long cash
-        +long blockedCash
-        +Map~String,Long~ shares
-        +Map~String,Long~ blockedShares
-        +availableCash() long
-        +availableShares(String s) long
+        ~String id
+        ~long cash
+        ~long blockedCash
+        ~Map~String,Long~ shares
+        ~Map~String,Long~ blockedShares
+        ~availableCash() long
+        ~availableShares(String s) long
     }
     class OrderStatus {
         <<enumeration>>

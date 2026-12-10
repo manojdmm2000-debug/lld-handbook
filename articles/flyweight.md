@@ -208,20 +208,20 @@ The factory in this demo is single-threaded. If flyweights are requested from ma
 classDiagram
     class PinStyleFactory {
         -Map cache
-        +get(cuisine) PinStyle
+        ~get(cuisine) PinStyle
     }
     class PinStyle {
         -String cuisine
         -bytes iconBitmap
         -String colorHex
-        +draw(label, lat, lng) String
+        ~draw(label, lat, lng) String
     }
     class RestaurantPin {
         -String name
         -double lat
         -double lng
         -PinStyle style
-        +render() String
+        ~render() String
     }
     PinStyleFactory o-- PinStyle : caches one per cuisine
     RestaurantPin --> PinStyle : shares

@@ -196,8 +196,8 @@ classDiagram
         +fare(km, minutes) long
     }
     class Printer {
-        +describe(RideType r) String$
-        +describe(Premium p) String$
+        ~describe(RideType r) String$
+        ~describe(Premium p) String$
     }
     RideType <|.. Mini
     RideType <|.. Auto

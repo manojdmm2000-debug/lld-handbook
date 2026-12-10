@@ -217,8 +217,8 @@ classDiagram
         -String sku
         -Quantity quantity
         -BinLocation bin
-        +pick(q)
-        +moveTo(newBin)
+        ~pick(q)
+        ~moveTo(newBin)
         +equals(o) boolean
         +hashCode() int
     }
@@ -226,9 +226,9 @@ classDiagram
         <<ValueObject>>
         -int amount
         -String unit
-        +amount() int
-        +unit() String
-        +minus(other) Quantity
+        ~amount() int
+        ~unit() String
+        ~minus(other) Quantity
         +equals(o) boolean
     }
     class BinLocation {

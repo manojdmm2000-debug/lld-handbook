@@ -81,16 +81,16 @@ classDiagram
         +get(K key) V
         +put(K key, V value)
         +remove(K key) boolean
-        +keysByRecency() List
+        ~keysByRecency() List
         -addAfterHead(Node n)
         -unlink(Node n)
         -moveToFront(Node n)
     }
     class Node {
-        -K key
-        -V value
-        -Node prev
-        -Node next
+        ~K key
+        ~V value
+        ~Node prev
+        ~Node next
     }
     class EvictionListener {
         <<interface>>

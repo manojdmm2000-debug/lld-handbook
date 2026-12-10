@@ -156,12 +156,12 @@ In a discussion round on the same problem, you might never write `returnCopy`. I
 classDiagram
     class Main {
         +main(args)
-        +run(label, action)
+        ~run(label, action)
     }
     class LibraryService {
         -MAX_LOANS int
-        +issue(copyId, memberId, day)
-        +returnCopy(copyId, day) int
+        ~issue(copyId, memberId, day)
+        ~returnCopy(copyId, day) int
     }
     class LibraryStore {
         ~copies Map

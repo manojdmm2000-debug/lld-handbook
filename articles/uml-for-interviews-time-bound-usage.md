@@ -240,21 +240,21 @@ Every box in the diagram exists in the code, and nothing important in the code i
 ```mermaid
 classDiagram
     class ParkingLot {
-        +park(v, hour) Optional
-        +unpark(ticketId, hour) int
+        ~park(v, hour) Optional
+        ~unpark(ticketId, hour) int
     }
     class Spot {
-        +String id
-        +SpotSize size
-        +fits(v) boolean
+        ~String id
+        ~SpotSize size
+        ~fits(v) boolean
     }
     class Vehicle {
-        +String plate
-        +SpotSize needs
+        -String plate
+        -SpotSize needs
     }
     class Ticket {
-        +String id
-        +int entryHour
+        -String id
+        -int entryHour
     }
     class FeePolicy {
         <<interface>>
@@ -360,12 +360,12 @@ Add two boxes and one field: `ChargingSpot` extends `Spot` and only fits electri
 ```mermaid
 classDiagram
     class Spot {
-        +fits(v) boolean
+        ~fits(v) boolean
     }
     class ChargingSpot {
-        +fits(v) boolean
-        +deliver(kwh)
-        +takeMeterReading() int
+        ~fits(v) boolean
+        ~deliver(kwh)
+        ~takeMeterReading() int
     }
     class FeePolicy {
         <<interface>>

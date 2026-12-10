@@ -194,7 +194,7 @@ Something still has to know about every concrete class: the composition root. In
 classDiagram
     class ChatService {
         -maxLength
-        +send(from, to, text)
+        ~send(from, to, text)
     }
     class MessageStore {
         <<interface>>
@@ -205,13 +205,13 @@ classDiagram
         +notify(user, body)
     }
     class Message {
-        +from()
-        +to()
-        +text()
+        ~from()
+        ~to()
+        ~text()
     }
     class InMemoryMessageStore {
         +save(m)
-        +all()
+        ~all()
     }
     class RecordingNotifier {
         ~sent

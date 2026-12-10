@@ -199,8 +199,8 @@ FareStrategy chosen = byType.getOrDefault(rideType, new MiniFare());
 classDiagram
     class RideQuote {
         -FareStrategy strategy
-        +setStrategy(FareStrategy s)
-        +quote(Trip t) String
+        ~setStrategy(FareStrategy s)
+        ~quote(Trip t) String
     }
     class FareStrategy {
         <<interface>>
@@ -218,8 +218,8 @@ classDiagram
         +fare(Trip t) BigDecimal
     }
     class Trip {
-        +km() double
-        +minutes() int
+        ~km() double
+        ~minutes() int
     }
     RideQuote --> FareStrategy : uses
     FareStrategy <|.. MiniFare

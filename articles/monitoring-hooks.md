@@ -273,7 +273,7 @@ classDiagram
         +onFailure(show, reason, latencyMs)
     }
     class TicketService {
-        +book(show, seats) boolean
+        ~book(show, seats) boolean
         -fire(event)
     }
     class MetricsHook

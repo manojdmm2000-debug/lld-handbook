@@ -197,26 +197,26 @@ In a relational database the same idea becomes a foreign key (many-to-one) or a 
 classDiagram
     class Doctor {
         -name String
-        +name() String
-        +addAppointment(a)
-        +patients() List
+        ~name() String
+        ~addAppointment(a)
+        ~patients() List
     }
     class Patient {
         -name String
-        +name() String
-        +addAppointment(a)
-        +doctors() List
+        ~name() String
+        ~addAppointment(a)
+        ~doctors() List
     }
     class Appointment {
         -doctor Doctor
         -patient Patient
         -slot String
-        +doctor() Doctor
-        +patient() Patient
-        +slot() String
+        ~doctor() Doctor
+        ~patient() Patient
+        ~slot() String
     }
     class Clinic {
-        +book(d, p, slot) Appointment
+        ~book(d, p, slot) Appointment
     }
     Doctor "1" -- "*" Appointment : has
     Patient "1" -- "*" Appointment : has

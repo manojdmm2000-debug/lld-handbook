@@ -75,20 +75,20 @@ classDiagram
         -int turn
         -GameStatus status
         -List~Move~ history
-        +play(Symbol who, int row, int col) GameStatus
-        +run() GameStatus
-        +current() Player
-        +status() GameStatus
+        ~play(Symbol who, int row, int col) GameStatus
+        ~run() GameStatus
+        ~current() Player
+        ~status() GameStatus
     }
     class Board {
         -int size
         -Symbol[][] cells
         -int filled
-        +inside(int r, int c) boolean
-        +isFree(int r, int c) boolean
-        +place(Move m)
-        +isFull() boolean
-        +render() String
+        ~inside(int r, int c) boolean
+        ~isFree(int r, int c) boolean
+        ~place(Move m)
+        ~isFull() boolean
+        ~render() String
     }
     class WinTracker {
         -int n
@@ -96,12 +96,12 @@ classDiagram
         -int[] cols
         -int diag
         -int anti
-        +record(Move m) boolean
+        ~record(Move m) boolean
     }
     class Move {
-        +int row
-        +int col
-        +Symbol symbol
+        ~int row
+        ~int col
+        ~Symbol symbol
     }
     class Symbol {
         <<enumeration>>
@@ -116,9 +116,9 @@ classDiagram
         DRAW
     }
     class Player {
-        +String name
-        +Symbol symbol
-        +MoveStrategy strategy
+        ~String name
+        ~Symbol symbol
+        ~MoveStrategy strategy
     }
     class MoveStrategy {
         <<interface>>

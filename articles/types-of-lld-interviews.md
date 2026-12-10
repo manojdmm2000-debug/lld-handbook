@@ -186,15 +186,15 @@ classDiagram
     class ChatSender {
         -rules List
         ~delivered List
-        +send(user, text)
+        ~send(user, text)
     }
     class MessageRule {
         <<interface>>
         +apply(m) Optional
     }
     class Message {
-        +user() String
-        +text() String
+        ~user() String
+        ~text() String
     }
     class NotBlank
     class MaxLength

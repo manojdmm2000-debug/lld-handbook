@@ -201,11 +201,11 @@ The class-per-state version earns its keep when each state has real behaviour, s
 classDiagram
     class Player {
         -state PlayerState
-        +play()
-        +pause()
-        +stop()
-        +log(msg)
-        +status() String
+        ~play()
+        ~pause()
+        ~stop()
+        ~log(msg)
+        ~status() String
     }
     class PlayerState {
         <<interface>>

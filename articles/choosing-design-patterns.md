@@ -217,9 +217,9 @@ classDiagram
     class Show {
         -PricingStrategy pricing
         -List listeners
-        +subscribe(listener)
-        +hold(user, seats) boolean
-        +confirm(user, seats)
+        ~subscribe(listener)
+        ~hold(user, seats) boolean
+        ~confirm(user, seats)
     }
     class PricingStrategy {
         <<interface>>

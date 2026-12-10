@@ -230,7 +230,7 @@ classDiagram
     }
     class RadioStation
     class Player {
-        +start(p)
+        ~start(p)
     }
     Playable <|.. LocalTrack
     Seekable <|.. LocalTrack

@@ -206,17 +206,17 @@ classDiagram
     class Inventory {
         -products
         -reorderList
-        +addProduct()
-        +sell()
-        +reorderList()
+        ~addProduct()
+        ~sell()
+        ~reorderList()
     }
     class Product {
         -name
         -stock
         -reorderLevel
-        +remove()
-        +belowReorderLevel()
-        +name()
+        ~remove()
+        ~belowReorderLevel()
+        ~name()
     }
     Inventory "1" o-- "*" Product : holds
 ```

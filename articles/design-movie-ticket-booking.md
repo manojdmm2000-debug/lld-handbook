@@ -70,17 +70,17 @@ Search and recommendations, the seat-map UI, coupons and offers, food and bevera
 ```mermaid
 classDiagram
     class Theatre {
-        +String name
-        +List~Screen~ screens
+        ~String name
+        ~List~Screen~ screens
     }
     class Screen {
-        +String name
-        +Map~String,Seat~ seats
-        +add(SeatType type, String ids) Screen
+        ~String name
+        ~Map~String,Seat~ seats
+        ~add(SeatType type, String ids) Screen
     }
     class Seat {
-        +String id
-        +SeatType type
+        ~String id
+        ~SeatType type
     }
     class SeatType {
         <<enumeration>>
@@ -89,22 +89,22 @@ classDiagram
         RECLINER
     }
     class Movie {
-        +String title
-        +int minutes
+        ~String title
+        ~int minutes
     }
     class Show {
-        +String id
-        +LocalDateTime startsAt
+        ~String id
+        ~LocalDateTime startsAt
         -Set~String~ booked
         -Map~String,SeatLock~ locks
-        +tryLock(List seatIds, String userId, Instant now, Duration ttl) String
-        +isHeldBy(List seatIds, String userId, Instant now) boolean
-        +confirm(List seatIds, String userId, Instant now) boolean
-        +release(List seatIds, String userId)
+        ~tryLock(List seatIds, String userId, Instant now, Duration ttl) String
+        ~isHeldBy(List seatIds, String userId, Instant now) boolean
+        ~confirm(List seatIds, String userId, Instant now) boolean
+        ~release(List seatIds, String userId)
     }
     class SeatLock {
-        +String userId
-        +Instant expiresAt
+        ~String userId
+        ~Instant expiresAt
     }
     class PricingStrategy {
         <<interface>>
@@ -117,11 +117,11 @@ classDiagram
         +refund(String bookingId)
     }
     class Booking {
-        +String id
-        +String userId
-        +List~String~ seats
-        +long amount
-        +BookingStatus status
+        ~String id
+        ~String userId
+        ~List~String~ seats
+        ~long amount
+        ~BookingStatus status
     }
     class BookingStatus {
         <<enumeration>>
@@ -132,8 +132,8 @@ classDiagram
     }
     class BookingService {
         -Clock clock
-        +hold(String userId, Show show, String seatIds) Booking
-        +pay(String bookingId) Booking
+        ~hold(String userId, Show show, String seatIds) Booking
+        ~pay(String bookingId) Booking
     }
     Theatre *-- Screen
     Screen *-- Seat

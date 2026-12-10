@@ -173,8 +173,8 @@ classDiagram
     }
     class RoundRobinLoop {
         -ready Deque
-        +submit(Step s)
-        +run()
+        ~submit(Step s)
+        ~run()
     }
     class Main {
         +main(String[] args)

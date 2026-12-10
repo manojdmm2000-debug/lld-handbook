@@ -69,41 +69,41 @@ Edits and revision history, close and reopen votes, moderation queues, badges, f
 ```mermaid
 classDiagram
     class User {
-        +String name
+        ~String name
         -int reputation
-        +reputation() int
-        +addReputation(int delta)
+        ~reputation() int
+        ~addReputation(int delta)
     }
     class Post {
         <<abstract>>
-        +long id
-        +User author
-        +String body
+        ~long id
+        ~User author
+        ~String body
         -Map votes
         -List comments
-        +voteOf(User u) VoteType
-        +putVote(User u, VoteType v)
-        +score() int
-        +addComment(Comment c)
+        ~voteOf(User u) VoteType
+        ~putVote(User u, VoteType v)
+        ~score() int
+        ~addComment(Comment c)
     }
     class Question {
-        +String title
-        +Set tags
-        +List answers
-        +Answer accepted
-        +int bounty
-        +User bountyOwner
+        ~String title
+        ~Set tags
+        ~List answers
+        ~Answer accepted
+        ~int bounty
+        ~User bountyOwner
     }
     class Answer {
-        +Question question
+        ~Question question
     }
     class Comment {
-        +User author
-        +String text
+        ~User author
+        ~String text
     }
     class Tag {
-        +String name
-        +of(String raw) Tag
+        ~String name
+        ~of(String raw) Tag
     }
     class VoteType {
         <<enumeration>>
@@ -123,14 +123,14 @@ classDiagram
     class StackOverflow {
         -ReputationPolicy rep
         -Map byTag
-        +ask(User u, String title, String body, String tags) Question
-        +answer(User u, Question q, String body) Answer
-        +comment(User u, Post p, String text)
-        +vote(User voter, Post p, VoteType type)
-        +accept(User u, Answer a)
-        +offerBounty(User u, Question q, int amount)
-        +awardBounty(User u, Answer a)
-        +searchByTag(String tag) List
+        ~ask(User u, String title, String body, String tags) Question
+        ~answer(User u, Question q, String body) Answer
+        ~comment(User u, Post p, String text)
+        ~vote(User voter, Post p, VoteType type)
+        ~accept(User u, Answer a)
+        ~offerBounty(User u, Question q, int amount)
+        ~awardBounty(User u, Answer a)
+        ~searchByTag(String tag) List
     }
     Post <|-- Question
     Post <|-- Answer

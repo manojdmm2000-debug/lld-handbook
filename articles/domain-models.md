@@ -207,34 +207,34 @@ classDiagram
         <<AggregateRoot>>
         -String plate
         -long dailyRate
-        +reserve(rentalId, customerId, period) Rental
-        +dailyRate() long
-        +plate() String
+        ~reserve(rentalId, customerId, period) Rental
+        ~dailyRate() long
+        ~plate() String
     }
     class Rental {
         <<Entity>>
         -String id
         -String customerId
-        +period() RentalPeriod
+        ~period() RentalPeriod
     }
     class RentalPeriod {
         <<ValueObject>>
         -int startDay
         -int endDay
-        +startDay() int
-        +endDay() int
-        +overlaps(o) boolean
-        +days() int
+        ~startDay() int
+        ~endDay() int
+        ~overlaps(o) boolean
+        ~days() int
     }
     class PricingPolicy {
         <<DomainService>>
-        +quote(car, p) long
-        +lateFee(car, lateDays) long
+        ~quote(car, p) long
+        ~lateFee(car, lateDays) long
     }
     class CarRepository {
         <<Repository>>
-        +findByPlate(plate) Car
-        +save(car)
+        ~findByPlate(plate) Car
+        ~save(car)
     }
     Car "1" *-- "*" Rental
     Rental --> RentalPeriod

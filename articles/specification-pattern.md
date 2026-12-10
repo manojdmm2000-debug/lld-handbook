@@ -219,19 +219,19 @@ classDiagram
         +not() Spec
     }
     class CapacityAtLeast {
-        +guests int
+        ~guests int
     }
     class PriceAtMost {
-        +rupees int
+        ~rupees int
     }
     class RoomCatalog {
-        +find(spec) List
+        ~find(spec) List
     }
     class Room {
-        +capacity() int
-        +pricePerNight() int
-        +seaView() boolean
-        +available() boolean
+        ~capacity() int
+        ~pricePerNight() int
+        ~seaView() boolean
+        ~available() boolean
     }
     Spec <|.. CapacityAtLeast
     Spec <|.. PriceAtMost

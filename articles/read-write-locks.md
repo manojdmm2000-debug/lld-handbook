@@ -211,11 +211,11 @@ classDiagram
         -rw ReentrantReadWriteLock
         -read Lock
         -write Lock
-        +price(String dish) Integer
-        +updatePrice(String dish, int price)
-        +readLock() Lock
-        +tryWrite(long ms) boolean
-        +releaseWrite()
+        ~price(String dish) Integer
+        ~updatePrice(String dish, int price)
+        ~readLock() Lock
+        ~tryWrite(long ms) boolean
+        ~releaseWrite()
     }
     class ReentrantReadWriteLock {
         +readLock() Lock

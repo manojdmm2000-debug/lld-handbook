@@ -207,18 +207,18 @@ Tax is computed in SQL, the coupon rule is duplicated with different numbers, an
 ```mermaid
 classDiagram
     class Main {
-        +show(checkout, cart, coupon)
+        ~show(checkout, cart, coupon)
     }
     class CheckoutService {
-        +GST_PERCENT int
-        +quote(cart, couponCode) Quote
+        ~GST_PERCENT int
+        ~quote(cart, couponCode) Quote
         -discountFor(code, subtotal) int
     }
     class ProductDao {
-        +find(sku) Optional
+        ~find(sku) Optional
     }
     class CouponDao {
-        +find(code) Optional
+        ~find(code) Optional
     }
     class Quote
     class CheckoutException

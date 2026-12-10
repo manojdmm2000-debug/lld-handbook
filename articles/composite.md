@@ -253,11 +253,11 @@ classDiagram
     class Bundle {
         -List children
         -int discountPct
-        +add(item) Bundle
+        ~add(item) Bundle
         +price() long
     }
     class Cart {
-        +total() long
+        ~total() long
     }
     CartItem <|.. Product
     CartItem <|.. GiftCard

@@ -207,7 +207,7 @@ Notice also that `place` takes an immutable `Order` object rather than four loos
 ```mermaid
 classDiagram
     class OrderService {
-        +place(order, notifier) String
+        ~place(order, notifier) String
     }
     class DeliveryFeeRule {
         <<interface>>

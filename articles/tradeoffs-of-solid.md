@@ -236,7 +236,7 @@ classDiagram
     }
     class Garage {
         -policy
-        +charge()
+        ~charge()
     }
     class FeePolicy {
         <<interface>>

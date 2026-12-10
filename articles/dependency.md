@@ -169,7 +169,7 @@ When the same collaborator is used on every call, passing it in each time gets n
 ```mermaid
 classDiagram
     class FareCalculator {
-        +fare(ride, surge) BigDecimal
+        ~fare(ride, surge) BigDecimal
     }
     class SurgePolicy {
         <<interface>>
@@ -181,8 +181,8 @@ classDiagram
     class Ride {
         -km double
         -zone String
-        +km() double
-        +zone() String
+        ~km() double
+        ~zone() String
     }
     FareCalculator ..> SurgePolicy : uses
     FareCalculator ..> Ride : uses

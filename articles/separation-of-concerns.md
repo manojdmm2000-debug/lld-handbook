@@ -204,36 +204,36 @@ The store and notifier are concrete classes here to keep the example short. In a
 ```mermaid
 classDiagram
     class RequestParser {
-        +parse()
+        ~parse()
     }
     class OrderRequest {
         -customer
         -restaurant
         -items
-        +customer()
-        +restaurant()
-        +items()
+        ~customer()
+        ~restaurant()
+        ~items()
     }
     class OrderService {
-        +place()
+        ~place()
     }
     class Menu {
-        +isOpen()
-        +totalFor()
+        ~isOpen()
+        ~totalFor()
     }
     class InMemoryOrderStore {
-        +save()
+        ~save()
     }
     class SmsNotifier {
-        +confirmation()
+        ~confirmation()
     }
     class Order {
         -id
         -customer
         -total
-        +id()
-        +customer()
-        +total()
+        ~id()
+        ~customer()
+        ~total()
     }
     RequestParser ..> OrderRequest : creates
     OrderService ..> OrderRequest : reads

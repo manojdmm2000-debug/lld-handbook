@@ -73,10 +73,10 @@ Messaging, endorsements, companies and schools as entities, search, ads, feed ra
 ```mermaid
 classDiagram
     class Member {
-        +String id
-        +String name
-        +String headline
-        +Visibility visibility
+        ~String id
+        ~String name
+        ~String headline
+        ~Visibility visibility
     }
     class Visibility {
         <<enumeration>>
@@ -85,12 +85,12 @@ classDiagram
         CONNECTIONS
     }
     class ConnectionRequest {
-        +Member from
-        +Member to
+        ~Member from
+        ~Member to
         -RequestState state
-        +accept()
-        +decline()
-        +withdraw()
+        ~accept()
+        ~decline()
+        ~withdraw()
     }
     class RequestState {
         <<enumeration>>
@@ -98,58 +98,58 @@ classDiagram
         ACCEPTED
         DECLINED
         WITHDRAWN
-        +accept() RequestState
-        +decline() RequestState
-        +withdraw() RequestState
+        ~accept() RequestState
+        ~decline() RequestState
+        ~withdraw() RequestState
     }
     class SocialGraph {
         -Map adj
-        +connect(Member a, Member b)
-        +connected(Member a, Member b) boolean
-        +connections(Member m) Set
-        +degree(Member from, Member to, int maxDepth) int
+        ~connect(Member a, Member b)
+        ~connected(Member a, Member b) boolean
+        ~connections(Member m) Set
+        ~degree(Member from, Member to, int maxDepth) int
     }
     class ConnectionService {
         -Map pending
-        +request(Member from, Member to) ConnectionRequest
-        +accept(ConnectionRequest r)
-        +decline(ConnectionRequest r)
-        +withdraw(ConnectionRequest r)
+        ~request(Member from, Member to) ConnectionRequest
+        ~accept(ConnectionRequest r)
+        ~decline(ConnectionRequest r)
+        ~withdraw(ConnectionRequest r)
     }
     class ProfileService {
-        +view(Member viewer, Member target) String
+        ~view(Member viewer, Member target) String
     }
     class Post {
-        +Member author
-        +String text
-        +Instant at
+        ~Member author
+        ~String text
+        ~Instant at
     }
     class FeedService {
         -List posts
-        +post(Member author, String text)
-        +feed(Member viewer, int limit) List
+        ~post(Member author, String text)
+        ~feed(Member viewer, int limit) List
     }
     class JobPosting {
-        +String id
-        +String title
+        ~String id
+        ~String title
         -boolean open
-        +close()
+        ~close()
     }
     class JobBoard {
-        +post(Member poster, String title) JobPosting
-        +apply(String jobId, Member applicant)
+        ~post(Member poster, String title) JobPosting
+        ~apply(String jobId, Member applicant)
     }
     class Notification {
-        +Member to
-        +String text
+        ~Member to
+        ~String text
     }
     class NotificationListener {
         <<interface>>
         +onNotification(Notification n)
     }
     class NotificationHub {
-        +subscribe(NotificationListener l)
-        +publish(Member to, String text)
+        ~subscribe(NotificationListener l)
+        ~publish(Member to, String text)
     }
     class Inbox
     Member --> Visibility

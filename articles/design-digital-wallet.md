@@ -74,42 +74,42 @@ classDiagram
         -Map~String,IdempotencyRecord~ keys
         -Ledger ledger
         -FeePolicy fees
-        +topUp(String key, String walletId, long amount) Transaction
-        +withdraw(String key, String walletId, long amount) Transaction
-        +transfer(String key, String from, String to, long amount) Transaction
+        ~topUp(String key, String walletId, long amount) Transaction
+        ~withdraw(String key, String walletId, long amount) Transaction
+        ~transfer(String key, String from, String to, long amount) Transaction
         -move(String key, TxnType type, Wallet from, Wallet to, long amount) Transaction
     }
     class Wallet {
-        +String id
-        +boolean system
-        +ReentrantLock lock
+        ~String id
+        ~boolean system
+        ~ReentrantLock lock
         -long balance
-        +balance() long
-        +apply(long delta) void
+        ~balance() long
+        ~apply(long delta) void
     }
     class Ledger {
         -List~LedgerEntry~ entries
-        +append(List~LedgerEntry~ batch) void
-        +entriesFor(String txnId) List~LedgerEntry~
+        ~append(List~LedgerEntry~ batch) void
+        ~entriesFor(String txnId) List~LedgerEntry~
     }
     class LedgerEntry {
-        +String txnId
-        +String walletId
-        +EntryType type
-        +long amount
+        ~String txnId
+        ~String walletId
+        ~EntryType type
+        ~long amount
     }
     class Transaction {
-        +String id
-        +String key
-        +TxnType type
-        +long amount
-        +long fee
-        +TxnStatus status
-        +String reason
+        ~String id
+        ~String key
+        ~TxnType type
+        ~long amount
+        ~long fee
+        ~TxnStatus status
+        ~String reason
     }
     class IdempotencyRecord {
-        +String fingerprint
-        +Transaction result
+        ~String fingerprint
+        ~Transaction result
     }
     class FeePolicy {
         <<interface>>

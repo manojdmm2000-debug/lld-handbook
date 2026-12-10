@@ -68,26 +68,26 @@ Persistence to disk, replication, networking and wire protocols, authentication,
 ```mermaid
 classDiagram
     class Message {
-        +String topic
-        +long offset
-        +String key
-        +String payload
+        ~String topic
+        ~long offset
+        ~String key
+        ~String payload
     }
     class Topic {
-        +String name
+        ~String name
         -int capacity
         -List~Message~ log
         -long baseOffset
-        +append(String key, String payload) Message
-        +at(long offset) Message
-        +endOffset() long
-        +trim()
+        ~append(String key, String payload) Message
+        ~at(long offset) Message
+        ~endOffset() long
+        ~trim()
     }
     class Subscription {
-        +long committed
-        +Message inFlight
-        +int attempts
-        +Instant dueAt
+        ~long committed
+        ~Message inFlight
+        ~int attempts
+        ~Instant dueAt
     }
     class Subscriber {
         <<interface>>
@@ -95,22 +95,22 @@ classDiagram
         +onMessage(Delivery d)
     }
     class Delivery {
-        +Message message
-        +int attempt
-        +ack()
-        +nack(String reason)
+        ~Message message
+        ~int attempt
+        ~ack()
+        ~nack(String reason)
     }
     class Broker {
         -Clock clock
         -RetryPolicy retry
         -Duration ackTimeout
         -Topic deadLetters
-        +createTopic(String name, int capacity)
-        +subscribe(String topicName, Subscriber s)
-        +publish(String topicName, String key, String payload) long
-        +dispatch()
-        +ack(Subscription s, long offset)
-        +nack(Subscription s, long offset, String reason)
+        ~createTopic(String name, int capacity)
+        ~subscribe(String topicName, Subscriber s)
+        ~publish(String topicName, String key, String payload) long
+        ~dispatch()
+        ~ack(Subscription s, long offset)
+        ~nack(Subscription s, long offset, String reason)
     }
     class RetryPolicy {
         <<interface>>

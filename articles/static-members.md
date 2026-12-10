@@ -174,16 +174,16 @@ In a production system, ticket numbers would come from a database sequence or an
 ```mermaid
 classDiagram
     class Ticket {
-        +int MAX_SEATS_PER_BOOKING$
+        ~int MAX_SEATS_PER_BOOKING$
         -AtomicInteger SEQUENCE$
         -Map ROW_CLASS$
         -int number
         -String screen
         -String seat
         -Ticket(screen, seat)
-        +book(screen, seats) List$
-        +issuedSoFar() int$
-        +seatClass() String
+        ~book(screen, seats) List$
+        ~issuedSoFar() int$
+        ~seatClass() String
         +toString() String
     }
     class Summary {

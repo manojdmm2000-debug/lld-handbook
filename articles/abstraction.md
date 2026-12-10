@@ -186,7 +186,7 @@ ORD-5 on hold, ref U-ravi (awaiting approval)
 ```mermaid
 classDiagram
     class Checkout {
-        +placeOrder(orderId, rupees, method) String
+        ~placeOrder(orderId, rupees, method) String
     }
     class PaymentMethod {
         <<interface>>
@@ -194,9 +194,9 @@ classDiagram
     }
     class PaymentResult {
         <<immutable>>
-        +status() PaymentStatus
-        +reference() String
-        +reason() String
+        ~status() PaymentStatus
+        ~reference() String
+        ~reason() String
     }
     class PaymentStatus {
         <<enumeration>>

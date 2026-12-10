@@ -185,10 +185,10 @@ classDiagram
     class Inventory {
         -List~StockListener~ listeners
         -int stock
-        +subscribe(StockListener l)
-        +unsubscribe(StockListener l)
-        +restock(String sku, int qty)
-        +sell(int qty)
+        ~subscribe(StockListener l)
+        ~unsubscribe(StockListener l)
+        ~restock(String sku, int qty)
+        ~sell(int qty)
     }
     class StockListener {
         <<interface>>

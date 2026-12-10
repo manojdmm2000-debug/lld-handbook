@@ -75,39 +75,39 @@ classDiagram
         -Instant closes
         -List rules
         -List listeners
-        +register(String studentId, String sectionId) Result
-        +drop(String studentId, String sectionId) Result
-        +promoteFromWaitlist(Section sec)
-        +subscribe(RegistrationListener l)
+        ~register(String studentId, String sectionId) Result
+        ~drop(String studentId, String sectionId) Result
+        ~promoteFromWaitlist(Section sec)
+        ~subscribe(RegistrationListener l)
     }
     class Section {
-        +String id
-        +int capacity
+        ~String id
+        ~int capacity
         -Set enrolled
         -Deque waitlist
-        +hasOpenSeat() boolean
-        +enroll(String studentId)
-        +joinWaitlist(String studentId) int
-        +pollWaitlist() String
-        +clashWith(Section other) TimeSlot
+        ~hasOpenSeat() boolean
+        ~enroll(String studentId)
+        ~joinWaitlist(String studentId) int
+        ~pollWaitlist() String
+        ~clashWith(Section other) TimeSlot
     }
     class Course {
-        +String code
-        +int credits
-        +Set prerequisites
+        ~String code
+        ~int credits
+        ~Set prerequisites
     }
     class TimeSlot {
-        +DayOfWeek day
-        +LocalTime start
-        +LocalTime end
-        +overlaps(TimeSlot o) boolean
+        ~DayOfWeek day
+        ~LocalTime start
+        ~LocalTime end
+        ~overlaps(TimeSlot o) boolean
     }
     class Student {
-        +String id
-        +int maxCredits
-        +Set completed
-        +sections() List
-        +credits() int
+        ~String id
+        ~int maxCredits
+        ~Set completed
+        ~sections() List
+        ~credits() int
     }
     class RegistrationRule {
         <<interface>>
@@ -126,8 +126,8 @@ classDiagram
     class WaitlistPromoter
     class EmailNotifier
     class Result {
-        +Outcome outcome
-        +String detail
+        ~Outcome outcome
+        ~String detail
     }
     class Outcome {
         <<enumeration>>

@@ -210,20 +210,20 @@ enum IdGenerator {
 classDiagram
     class AuditLogger {
         -volatile AuditLogger instance$
-        +constructed AtomicInteger$
+        ~constructed AtomicInteger$
         -AuditLogger()
-        +getInstance() AuditLogger$
+        ~getInstance() AuditLogger$
     }
     class FeatureFlags {
-        +constructed AtomicInteger$
+        ~constructed AtomicInteger$
         -FeatureFlags()
-        +getInstance() FeatureFlags$
+        ~getInstance() FeatureFlags$
     }
     class Holder {
-        +INSTANCE FeatureFlags$
+        ~INSTANCE FeatureFlags$
     }
     class Main {
-        +distinctResults(Callable getter) int$
+        ~distinctResults(Callable getter) int$
         +main(String[] args)$
     }
     FeatureFlags *-- Holder : private static nested

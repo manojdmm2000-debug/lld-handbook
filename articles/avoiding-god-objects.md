@@ -232,24 +232,24 @@ IntelliJ IDEA automates the mechanical steps with refactorings such as Extract D
 ```mermaid
 classDiagram
     class CheckoutFlow {
-        +checkOut(bookingId) Invoice
+        ~checkOut(bookingId) Invoice
     }
     class BookingService {
-        +book(guest, room, nights) Booking
-        +close(bookingId) Booking
+        ~book(guest, room, nights) Booking
+        ~close(bookingId) Booking
     }
     class RoomInventory {
-        +occupy(room)
-        +release(room)
-        +rateFor(room) int
-        +freeRooms() List
+        ~occupy(room)
+        ~release(room)
+        ~rateFor(room) int
+        ~freeRooms() List
     }
     class Billing {
-        +invoiceFor(booking, nightlyRate) Invoice
+        ~invoiceFor(booking, nightlyRate) Invoice
     }
     class Housekeeping {
-        +requestCleaning(room)
-        +pending() List
+        ~requestCleaning(room)
+        ~pending() List
     }
     CheckoutFlow --> BookingService
     CheckoutFlow --> RoomInventory

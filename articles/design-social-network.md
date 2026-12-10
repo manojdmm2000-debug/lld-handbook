@@ -71,8 +71,8 @@ Media upload, hashtags and search, ranking and ads, direct messages, stories, sh
 ```mermaid
 classDiagram
     class User {
-        +String id
-        +String name
+        ~String id
+        ~String name
     }
     class Visibility {
         <<enumeration>>
@@ -81,46 +81,46 @@ classDiagram
         ONLY_ME
     }
     class Post {
-        +long id
-        +User author
-        +String text
-        +Instant at
-        +Visibility visibility
+        ~long id
+        ~User author
+        ~String text
+        ~Instant at
+        ~Visibility visibility
         -Set likedBy
-        +like(User u) boolean
-        +likes() int
-        +addComment(Comment c)
+        ~like(User u) boolean
+        ~likes() int
+        ~addComment(Comment c)
     }
     class Comment {
-        +User author
-        +String text
+        ~User author
+        ~String text
     }
     class FollowGraph {
         -Map following
         -Map followers
         -Set blocks
-        +follow(User from, User to) boolean
-        +block(User blocker, User blocked)
-        +follows(User a, User b) boolean
-        +isBlocked(User a, User b) boolean
-        +followingOf(User u) List
+        ~follow(User from, User to) boolean
+        ~block(User blocker, User blocked)
+        ~follows(User a, User b) boolean
+        ~isBlocked(User a, User b) boolean
+        ~followingOf(User u) List
     }
     class PrivacyPolicy {
-        +canView(User viewer, Post p) boolean
+        ~canView(User viewer, Post p) boolean
     }
     class PostStore {
         -Map timelines
-        +add(User author, String text, Instant at, Visibility v) Post
-        +timeline(User author) List
-        +get(long id) Post
+        ~add(User author, String text, Instant at, Visibility v) Post
+        ~timeline(User author) List
+        ~get(long id) Post
     }
     class FeedService {
-        +feed(User viewer, int limit, Post before) List
+        ~feed(User viewer, int limit, Post before) List
     }
     class Cursor {
-        +List posts
-        +int idx
-        +head() Post
+        ~List posts
+        ~int idx
+        ~head() Post
     }
     class ActivityListener {
         <<interface>>
@@ -128,11 +128,11 @@ classDiagram
     }
     class NotificationCenter
     class SocialNetwork {
-        +post(User u, String text, Visibility v) Post
-        +follow(User from, User to)
-        +like(User u, long postId)
-        +comment(User u, long postId, String text)
-        +profile(User viewer, User author) List
+        ~post(User u, String text, Visibility v) Post
+        ~follow(User from, User to)
+        ~like(User u, long postId)
+        ~comment(User u, long postId, String text)
+        ~profile(User viewer, User author) List
     }
     SocialNetwork *-- FollowGraph
     SocialNetwork *-- PostStore

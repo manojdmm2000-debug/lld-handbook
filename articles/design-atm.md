@@ -100,9 +100,9 @@ classDiagram
     }
     class InMemoryBank
     class DebitResult {
-        +boolean ok
-        +String message
-        +long balanceAfter
+        ~boolean ok
+        ~String message
+        ~long balanceAfter
     }
     class PinResult {
         <<enumeration>>
@@ -111,16 +111,16 @@ classDiagram
         BLOCKED
     }
     class CashDispenser {
-        +plan(int amount) Optional
-        +dispense(Map plan) boolean
+        ~plan(int amount) Optional
+        ~dispense(Map plan) boolean
     }
     class NoteDispenser {
         -int denomination
         -int count
         -NoteDispenser next
-        +plan(int amount, Map plan) boolean
-        +commit(Map plan)
-        +linkTo(NoteDispenser next) NoteDispenser
+        ~plan(int amount, Map plan) boolean
+        ~commit(Map plan)
+        ~linkTo(NoteDispenser next) NoteDispenser
     }
     class DispenseMechanism {
         <<interface>>

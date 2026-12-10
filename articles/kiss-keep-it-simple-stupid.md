@@ -187,15 +187,15 @@ classDiagram
         -MATINEE_PERCENT
         -STUDENT_DISCOUNT
         -MINIMUM_PRICE
-        +price()
+        ~price()
     }
     class Ticket {
         -seat
         -matinee
         -student
-        +seat()
-        +matinee()
-        +student()
+        ~seat()
+        ~matinee()
+        ~student()
     }
     class Seat {
         <<enumeration>>

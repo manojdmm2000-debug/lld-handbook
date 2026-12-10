@@ -231,23 +231,23 @@ In layered designs, this "facade" role is often what a service class in the [Bus
 classDiagram
     class AppController
     class TicketBookingFacade {
-        +book(user, show, seats) BookingResult
+        ~book(user, show, seats) BookingResult
     }
     class SeatInventory {
-        +hold(show, seat) boolean
-        +release(show, seat)
+        ~hold(show, seat) boolean
+        ~release(show, seat)
     }
     class PricingEngine {
-        +priceFor(show, seat) int
+        ~priceFor(show, seat) int
     }
     class PaymentGateway {
-        +charge(user, amount) String
+        ~charge(user, amount) String
     }
     class TicketIssuer {
-        +issue(show, seat, paymentId) String
+        ~issue(show, seat, paymentId) String
     }
     class Notifier {
-        +send(user, msg)
+        ~send(user, msg)
     }
     AppController --> TicketBookingFacade
     TicketBookingFacade --> SeatInventory

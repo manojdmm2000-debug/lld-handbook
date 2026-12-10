@@ -178,23 +178,23 @@ Notice that `Library` to `Song` is closer to composition (the library creates an
 classDiagram
     class Library {
         -songs Map
-        +add(title) Song
-        +all() Collection
+        ~add(title) Song
+        ~all() Collection
     }
     class Playlist {
         -name String
         -songs List
-        +add(s)
-        +remove(s)
-        +playAll()
-        +titles() List
+        ~add(s)
+        ~remove(s)
+        ~playAll()
+        ~titles() List
     }
     class Song {
         -title String
         -plays int
-        +title() String
-        +play()
-        +plays() int
+        ~title() String
+        ~play()
+        ~plays() int
     }
     Library "1" *-- "*" Song : owns
     Playlist "*" o-- "*" Song : groups

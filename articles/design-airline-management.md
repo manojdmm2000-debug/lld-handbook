@@ -71,36 +71,36 @@ classDiagram
     class AirlineSystem {
         -Map bookings
         -Clock clock
-        +book(FlightInstance fi, FareClass fc, List passengers) Booking
-        +chooseSeat(String pnr, String passenger, String seatNo)
-        +autoSeat(String pnr) Map
-        +cancel(String pnr) long
+        ~book(FlightInstance fi, FareClass fc, List passengers) Booking
+        ~chooseSeat(String pnr, String passenger, String seatNo)
+        ~autoSeat(String pnr) Map
+        ~cancel(String pnr) long
     }
     class Flight {
-        +String number
-        +String origin
-        +String destination
+        ~String number
+        ~String origin
+        ~String destination
     }
     class FlightInstance {
-        +LocalDateTime departure
+        ~LocalDateTime departure
         -Map sold
         -Map seatOwner
-        +sell(Cabin cabin, int n) boolean
-        +unsell(Cabin cabin, int n)
-        +claimSeat(String seatNo, Cabin cabin, String passenger)
-        +claimTogether(Cabin cabin, List passengers) List
-        +freeSeats(Collection seatNos)
+        ~sell(Cabin cabin, int n) boolean
+        ~unsell(Cabin cabin, int n)
+        ~claimSeat(String seatNo, Cabin cabin, String passenger)
+        ~claimTogether(Cabin cabin, List passengers) List
+        ~freeSeats(Collection seatNos)
     }
     class Aircraft {
-        +String model
-        +List seats
-        +capacity(Cabin cabin) int
+        ~String model
+        ~List seats
+        ~capacity(Cabin cabin) int
     }
     class Seat {
-        +String number
-        +int row
-        +char letter
-        +Cabin cabin
+        ~String number
+        ~int row
+        ~char letter
+        ~Cabin cabin
     }
     class Cabin {
         <<enumeration>>
@@ -112,9 +112,9 @@ classDiagram
         ECONOMY_SAVER
         ECONOMY_FLEX
         BUSINESS_FLEX
-        +Cabin cabin
-        +long fare
-        +RefundPolicy refunds
+        ~Cabin cabin
+        ~long fare
+        ~RefundPolicy refunds
     }
     class RefundPolicy {
         <<interface>>
@@ -123,11 +123,11 @@ classDiagram
     class SaverRefund
     class FlexRefund
     class Booking {
-        +String pnr
-        +List passengers
-        +Map seats
-        +long paid
-        +BookingStatus status
+        ~String pnr
+        ~List passengers
+        ~Map seats
+        ~long paid
+        ~BookingStatus status
     }
     class BookingStatus {
         <<enumeration>>

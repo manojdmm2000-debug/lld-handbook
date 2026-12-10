@@ -253,17 +253,17 @@ classDiagram
     class Expense {
         -String note
         -long amount
-        +paidBy() User
-        +shares() List
+        ~paidBy() User
+        ~shares() List
     }
     class Group {
         -String name
-        +addExpense(note, paidBy, amount, people, rule)
-        +members() Set
-        +expenses() List
+        ~addExpense(note, paidBy, amount, people, rule)
+        ~members() Set
+        ~expenses() List
     }
     class BalanceSheet {
-        +net(Group group)$ Map
+        ~net(Group group)$ Map
     }
     Group "1" o-- "1..*" User : members
     Group "1" *-- "*" Expense
@@ -365,17 +365,17 @@ Identify and justify the relationships for the core of a food delivery app. A re
 ```mermaid
 classDiagram
     class Restaurant {
-        +addItem(item, price) MenuItem
-        +item(item) MenuItem
+        ~addItem(item, price) MenuItem
+        ~item(item) MenuItem
     }
     class MenuItem {
         -long price
-        +reprice(long newPrice)
+        ~reprice(long newPrice)
     }
     class Order {
-        +add(item, qty)
-        +assign(DeliveryAgent a)
-        +total() long
+        ~add(item, qty)
+        ~assign(DeliveryAgent a)
+        ~total() long
     }
     class OrderLine {
         -int quantity

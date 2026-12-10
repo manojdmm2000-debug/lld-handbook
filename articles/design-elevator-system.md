@@ -71,9 +71,9 @@ classDiagram
         -List cars
         -DispatchStrategy strategy
         -Queue inbox
-        +submit(Request r)
-        +tick()
-        +car(int id) ElevatorCar
+        ~submit(Request r)
+        ~tick()
+        ~car(int id) ElevatorCar
     }
     class DispatchStrategy {
         <<interface>>
@@ -83,16 +83,16 @@ classDiagram
         -cost(ElevatorCar car, HallCall call, int floors) int
     }
     class ElevatorCar {
-        +int id
+        ~int id
         -int floor
         -Direction direction
         -CarState state
         -TreeSet stops
         -int doorTimer
-        +addStop(int f)
-        +tick(int now)
-        +pressOpenDoor(int now)
-        +isIdle() boolean
+        ~addStop(int f)
+        ~tick(int now)
+        ~pressOpenDoor(int now)
+        ~isIdle() boolean
         ~stopHere() boolean
         ~moveBy(int delta)
         ~openDoors() CarState
@@ -104,20 +104,20 @@ classDiagram
         MOVING_UP
         MOVING_DOWN
         DOORS_OPEN
-        +tick(ElevatorCar car) CarState
-        +openDoorButton(ElevatorCar car) CarState
+        ~tick(ElevatorCar car) CarState
+        ~openDoorButton(ElevatorCar car) CarState
     }
     class Request {
         <<interface>>
         +floor() int
     }
     class HallCall {
-        +int floor
-        +Direction direction
+        ~int floor
+        ~Direction direction
     }
     class CarCall {
-        +int carId
-        +int floor
+        ~int carId
+        ~int floor
     }
     class Direction {
         <<enumeration>>

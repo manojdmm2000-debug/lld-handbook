@@ -74,26 +74,26 @@ classDiagram
         -Map reservations
         -PricingStrategy pricing
         -LateFeePolicy lateFees
-        +reserve(String customer, VehicleType type, Branch from, Branch to, TimeRange range, EnumSet addOns) Reservation
-        +pickUp(String id, Branch at)
-        +returnVehicle(String id, Branch at, LocalDateTime when, List damage) List
-        +cancel(String id)
+        ~reserve(String customer, VehicleType type, Branch from, Branch to, TimeRange range, EnumSet addOns) Reservation
+        ~pickUp(String id, Branch at)
+        ~returnVehicle(String id, Branch at, LocalDateTime when, List damage) List
+        ~cancel(String id)
     }
     class Branch {
-        +String id
+        ~String id
     }
     class Vehicle {
-        +String plate
-        +VehicleType type
+        ~String plate
+        ~VehicleType type
         -Branch parkedAt
         -List calendar
-        +tryHold(TimeRange range, Branch from, Branch to) boolean
-        +release(TimeRange range)
-        +park(Branch b)
+        ~tryHold(TimeRange range, Branch from, Branch to) boolean
+        ~release(TimeRange range)
+        ~park(Branch b)
     }
     class Hold {
-        +TimeRange range
-        +Branch returnTo
+        ~TimeRange range
+        ~Branch returnTo
     }
     class VehicleType {
         <<enumeration>>
@@ -102,16 +102,16 @@ classDiagram
         LUXURY
     }
     class TimeRange {
-        +LocalDateTime start
-        +LocalDateTime end
-        +overlaps(TimeRange o) boolean
-        +billableDays() long
+        ~LocalDateTime start
+        ~LocalDateTime end
+        ~overlaps(TimeRange o) boolean
+        ~billableDays() long
     }
     class Reservation {
-        +String id
-        +String customer
+        ~String id
+        ~String customer
         -RentalStatus status
-        +moveTo(RentalStatus next)
+        ~moveTo(RentalStatus next)
     }
     class RentalStatus {
         <<enumeration>>
@@ -119,7 +119,7 @@ classDiagram
         PICKED_UP
         RETURNED
         CANCELLED
-        +canMoveTo(RentalStatus next) boolean
+        ~canMoveTo(RentalStatus next) boolean
     }
     class AddOn {
         <<enumeration>>
@@ -138,8 +138,8 @@ classDiagram
     }
     class HourlyLateFee
     class DamageItem {
-        +String what
-        +long cost
+        ~String what
+        ~long cost
     }
     RentalService o-- Vehicle : fleet
     RentalService *-- Reservation

@@ -201,13 +201,13 @@ classDiagram
     class ChatRoom {
         -Map members
         -Map mutes
-        +mute(String who, String target)
+        ~mute(String who, String target)
     }
     class Member {
-        +String name
-        +say(String text)
-        +tell(String to, String text)
-        +receive(String from, String text)
+        ~String name
+        ~say(String text)
+        ~tell(String to, String text)
+        ~receive(String from, String text)
     }
     ChatMediator <|.. ChatRoom
     Member --> ChatMediator : talks to

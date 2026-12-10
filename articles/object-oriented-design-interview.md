@@ -276,9 +276,9 @@ classDiagram
     class Spot {
         -String id
         -String plate
-        +id() String
-        +tryOccupy(String plate) boolean
-        +release()
+        ~id() String
+        ~tryOccupy(String plate) boolean
+        ~release()
     }
     class Notifier {
         <<interface>>
@@ -288,7 +288,7 @@ classDiagram
         <<abstract>>
         -int sent
         +send(String to, String message)
-        +sentCount() int
+        ~sentCount() int
         #deliver(String to, String text)
     }
     class SmsNotifier {
@@ -300,8 +300,8 @@ classDiagram
     class EntryDesk {
         -List~Spot~ spots
         -Notifier notifier
-        +spots() List~Spot~
-        +park(String plate, String phone) String
+        ~spots() List~Spot~
+        ~park(String plate, String phone) String
     }
     EntryDesk *-- Spot : owns
     EntryDesk --> Notifier : uses

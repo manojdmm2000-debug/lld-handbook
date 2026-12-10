@@ -221,11 +221,11 @@ The last line depends on the default `Integer` cache range; the lesson is to com
 classDiagram
     class ReportCard {
         -scores
-        +average()
-        +averageDroppingLowest()
-        +median()
-        +scores()
-        +examWithScore()
+        ~average()
+        ~averageDroppingLowest()
+        ~median()
+        ~scores()
+        ~examWithScore()
     }
     class Optional {
         +isPresent()

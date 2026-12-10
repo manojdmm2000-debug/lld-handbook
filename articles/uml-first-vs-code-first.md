@@ -239,7 +239,7 @@ classDiagram
     class Hotel {
         -List rooms
         -List bookings
-        +book(guest, type, stay) Optional
+        ~book(guest, type, stay) Optional
         -isFree(room, stay) boolean
     }
     class Room {
@@ -260,7 +260,7 @@ classDiagram
     class DateRange {
         -LocalDate checkIn
         -LocalDate checkOut
-        +overlaps(other) boolean
+        ~overlaps(other) boolean
     }
     Hotel "1" *-- "*" Room : owns
     Hotel "1" --> "*" Booking : keeps
@@ -281,16 +281,16 @@ classDiagram
         -Map index
         -Node head
         -Node tail
-        +get(key) V
-        +put(key, value)
+        ~get(key) V
+        ~put(key, value)
         -unlink(n)
         -pushFront(n)
     }
     class Node {
-        +key
-        +value
-        +Node prev
-        +Node next
+        ~key
+        ~value
+        ~Node prev
+        ~Node next
     }
     LRUCache "1" *-- "*" Node : owns
     Node --> Node : prev and next

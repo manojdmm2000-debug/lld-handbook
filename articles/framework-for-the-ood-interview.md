@@ -305,14 +305,14 @@ classDiagram
     class Inventory {
         -Map stock
         -int threshold
-        +refill(Ingredient i, int units)
-        +tryConsume(Map recipe) boolean
-        +addListener(LowStockListener l)
-        +snapshot() String
+        ~refill(Ingredient i, int units)
+        ~tryConsume(Map recipe) boolean
+        ~addListener(LowStockListener l)
+        ~snapshot() String
     }
     class CoffeeMachine {
         -Inventory inventory
-        +order(Beverage drink, long paid) String
+        ~order(Beverage drink, long paid) String
     }
     Beverage <|.. BaseDrink
     Beverage <|.. ExtraShot

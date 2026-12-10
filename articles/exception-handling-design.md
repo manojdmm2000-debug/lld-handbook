@@ -251,21 +251,21 @@ What changed:
 classDiagram
     class RuntimeException
     class BookingException {
-        +code() String
+        ~code() String
     }
     class RoomUnavailableException {
-        +roomType String
+        ~roomType String
     }
     class BookingSystemException
     class InventoryDbException
     class BookingController {
-        +handle(guest, roomType) String
+        ~handle(guest, roomType) String
     }
     class BookingService {
-        +book(guest, roomType) String
+        ~book(guest, roomType) String
     }
     class RoomInventory {
-        +freeRooms(type) int
+        ~freeRooms(type) int
     }
     RuntimeException <|-- BookingException
     RuntimeException <|-- InventoryDbException

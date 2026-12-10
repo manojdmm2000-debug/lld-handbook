@@ -76,27 +76,27 @@ classDiagram
         -Catalog catalog
         -Map holdQueues
         -Map loansByBarcode
-        +checkout(String memberId, String barcode) String
-        +returnItem(String barcode) String
-        +reserve(String memberId, String isbn) String
-        +payFine(String memberId, long amount) String
+        ~checkout(String memberId, String barcode) String
+        ~returnItem(String barcode) String
+        ~reserve(String memberId, String isbn) String
+        ~payFine(String memberId, long amount) String
     }
     class Catalog {
         -Map byTitleWord
         -Map byAuthorWord
-        +add(Book b)
-        +searchTitle(String query) List
-        +searchAuthor(String query) List
+        ~add(Book b)
+        ~searchTitle(String query) List
+        ~searchAuthor(String query) List
     }
     class Book {
-        +String isbn
-        +String title
-        +String author
+        ~String isbn
+        ~String title
+        ~String author
     }
     class BookItem {
-        +String barcode
-        +ItemStatus status
-        +String heldFor
+        ~String barcode
+        ~ItemStatus status
+        ~String heldFor
     }
     class ItemStatus {
         <<enumeration>>
@@ -106,20 +106,20 @@ classDiagram
         LOST
     }
     class Member {
-        +String id
-        +List activeLoans
-        +long finesOwed
+        ~String id
+        ~List activeLoans
+        ~long finesOwed
     }
     class MembershipType {
         <<enumeration>>
         STUDENT
         FACULTY
-        +int maxLoans
-        +int loanDays
+        ~int maxLoans
+        ~int loanDays
     }
     class Loan {
-        +LocalDate borrowedOn
-        +LocalDate dueOn
+        ~LocalDate borrowedOn
+        ~LocalDate dueOn
     }
     class FinePolicy {
         <<interface>>

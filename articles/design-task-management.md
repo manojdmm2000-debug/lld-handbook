@@ -71,37 +71,37 @@ Sub-tasks, epics and sprints, custom fields, attachments, roles and permissions 
 ```mermaid
 classDiagram
     class User {
-        +String id
-        +String name
+        ~String id
+        ~String name
     }
     class Project {
-        +String key
-        +Workflow workflow
-        +isMember(User u) boolean
-        +nextTaskId() String
+        ~String key
+        ~Workflow workflow
+        ~isMember(User u) boolean
+        ~nextTaskId() String
     }
     class Workflow {
         -Map allowed
-        +allow(Status from, Status to) Workflow
-        +canMove(Status from, Status to) boolean
-        +standard() Workflow
+        ~allow(Status from, Status to) Workflow
+        ~canMove(Status from, Status to) boolean
+        ~standard() Workflow
     }
     class Task {
-        +String id
-        +String title
+        ~String id
+        ~String title
         -Status status
         -Priority priority
         -User assignee
         -LocalDate due
         -long version
-        +setStatus(Status s)
-        +setAssignee(User u)
-        +addComment(Comment c)
+        ~setStatus(Status s)
+        ~setAssignee(User u)
+        ~addComment(Comment c)
     }
     class Comment {
-        +User author
-        +String text
-        +Instant at
+        ~User author
+        ~String text
+        ~Instant at
     }
     class Status {
         <<enumeration>>
@@ -115,26 +115,26 @@ classDiagram
         -Clock clock
         -Map tasks
         -List listeners
-        +create(Project p, User by, String title, Priority pr, LocalDate due) Task
-        +assign(String id, long expectedVersion, User by, User to) long
-        +move(String id, long expectedVersion, User by, Status to) long
-        +comment(String id, User by, String text)
-        +search(TaskSpec spec) List
+        ~create(Project p, User by, String title, Priority pr, LocalDate due) Task
+        ~assign(String id, long expectedVersion, User by, User to) long
+        ~move(String id, long expectedVersion, User by, Status to) long
+        ~comment(String id, User by, String text)
+        ~search(TaskSpec spec) List
     }
     class StaleVersionException
     class TaskEvent {
-        +EventType type
-        +String taskId
-        +User actor
-        +User assignee
-        +String detail
+        ~EventType type
+        ~String taskId
+        ~User actor
+        ~User assignee
+        ~String detail
     }
     class TaskListener {
         <<interface>>
         +onEvent(TaskEvent e)
     }
     class ActivityLog {
-        +history(String taskId) List
+        ~history(String taskId) List
     }
     class AssigneeNotifier
     class TaskSpec {

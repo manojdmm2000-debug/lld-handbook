@@ -160,15 +160,15 @@ classDiagram
     class Cart {
         -Customer owner
         -List items
-        +add(p, qty)
-        +total() long
-        +checkout(d, m) String
+        ~add(p, qty)
+        ~total() long
+        ~checkout(d, m) String
     }
     class CartItem {
         -Product product
         -int quantity
-        +subtotal() long
-        +describe() String
+        ~subtotal() long
+        ~describe() String
     }
     class Product {
         -String sku
@@ -179,11 +179,11 @@ classDiagram
     }
     class Discount {
         <<abstract>>
-        +apply(total) long*
+        ~apply(total) long*
     }
     class FlatDiscount {
         -long off
-        +apply(total) long
+        ~apply(total) long
     }
     class PaymentMethod {
         <<interface>>
@@ -300,16 +300,16 @@ classDiagram
         -Restaurant restaurant
         -List items
         -DeliveryPartner partner
-        +addItem(m, qty)
-        +assign(p)
-        +partner() Optional
-        +total(rule) int
-        +summary(rule) String
+        ~addItem(m, qty)
+        ~assign(p)
+        ~partner() Optional
+        ~total(rule) int
+        ~summary(rule) String
     }
     class OrderItem {
         -MenuItem menuItem
         -int qty
-        +cost() int
+        ~cost() int
     }
     class MenuItem {
         -String name

@@ -172,12 +172,12 @@ classDiagram
         -rejectedRequests int
         -rejectedWhileClosed int
         -salesOpen boolean
-        +awaitOpen()
-        +openSales()
-        +book(String seatId) boolean
-        +booked() int
-        +rejected() int
-        +earlyAttempts() int
+        ~awaitOpen()
+        ~openSales()
+        ~book(String seatId) boolean
+        ~booked() int
+        ~rejected() int
+        ~earlyAttempts() int
     }
     class Main {
         +main(String[] args)

@@ -75,13 +75,13 @@ classDiagram
         -int elapsed
         -boolean pedestrianWaiting
         -Axis preemptAxis
-        +tick()
-        +pressPedestrianButton()
-        +requestPreemption(Axis axis)
-        +clearPreemption()
-        +setPlan(TimingPlan p)
-        +manualControl(Map lights)
-        +resume()
+        ~tick()
+        ~pressPedestrianButton()
+        ~requestPreemption(Axis axis)
+        ~clearPreemption()
+        ~setPlan(TimingPlan p)
+        ~manualControl(Map lights)
+        ~resume()
     }
     class Phase {
         <<interface>>
@@ -102,9 +102,9 @@ classDiagram
     class SignalBoard {
         -Map lamps
         -boolean walk
-        +show(Map next, boolean walkOn)
-        +failSafe()
-        +aspect(Axis axis, Light light) Map
+        ~show(Map next, boolean walkOn)
+        ~failSafe()
+        ~aspect(Axis axis, Light light) Map
     }
     class TimingPlan {
         <<interface>>

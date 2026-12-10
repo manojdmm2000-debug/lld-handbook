@@ -245,9 +245,9 @@ classDiagram
     class Player {
         -order
         -output
-        +play()
-        +setOrder()
-        +setOutput()
+        ~play()
+        ~setOrder()
+        ~setOutput()
     }
     class PlayOrder {
         <<interface>>

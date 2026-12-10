@@ -238,9 +238,9 @@ Mocking libraries such as Mockito generate this kind of object for you (`mock(..
 ```mermaid
 classDiagram
     class LateFeeService {
-        +FEE_PER_DAY int
-        +MAX_FEE int
-        +settleReturn(loan) int
+        ~FEE_PER_DAY int
+        ~MAX_FEE int
+        ~settleReturn(loan) int
     }
     class Loan {
         -memberId String
@@ -251,7 +251,7 @@ classDiagram
         +send(memberId, message)
     }
     class FakeNotifier {
-        +sent List
+        ~sent List
         +send(memberId, message)
     }
     class Clock {

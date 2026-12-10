@@ -244,28 +244,28 @@ Exposing the read-only `LiveData` type and keeping `MutableLiveData` private gua
 ```mermaid
 classDiagram
     class PlayerView {
-        +PlayerView(vm)
+        ~PlayerView(vm)
     }
     class PlayerViewModel {
-        +nowPlaying Observable
-        +playButtonLabel Observable
-        +progress Observable
-        +togglePlay()
-        +next()
-        +tick(seconds)
+        ~nowPlaying Observable
+        ~playButtonLabel Observable
+        ~progress Observable
+        ~togglePlay()
+        ~next()
+        ~tick(seconds)
     }
     class Observable {
-        +get() T
-        +set(value)
-        +bind(listener)
+        ~get() T
+        ~set(value)
+        ~bind(listener)
     }
     class Playlist {
-        +current() Track
-        +advance()
+        ~current() Track
+        ~advance()
     }
     class Track {
-        +title() String
-        +seconds() int
+        ~title() String
+        ~seconds() int
     }
     PlayerView --> PlayerViewModel : binds and sends commands
     PlayerViewModel *-- Observable : exposes

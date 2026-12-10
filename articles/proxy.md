@@ -350,7 +350,7 @@ classDiagram
         +load(patientId) String
     }
     class Screen {
-        +open(patientId)
+        ~open(patientId)
     }
     PatientRecords <|.. DbPatientRecords
     PatientRecords <|.. SecureCachingRecordsProxy

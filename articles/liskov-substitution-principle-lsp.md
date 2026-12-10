@@ -226,10 +226,10 @@ classDiagram
     }
     class MonthlyFeeJob {
         -fee
-        +run(accounts)
+        ~run(accounts)
     }
     class InterestJob {
-        +run(accounts)
+        ~run(accounts)
     }
     Account <|-- Withdrawable
     Withdrawable <|.. SavingsAccount

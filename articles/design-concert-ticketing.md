@@ -67,31 +67,31 @@ Payment provider integration (payment is a status change here), seat maps, resal
 ```mermaid
 classDiagram
     class Event {
-        +String name
-        +int perUserLimit
-        +Map~String,Tier~ tiers
+        ~String name
+        ~int perUserLimit
+        ~Map~String,Tier~ tiers
     }
     class Tier {
-        +String name
-        +long price
-        +int capacity
+        ~String name
+        ~long price
+        ~int capacity
         -AtomicInteger available
-        +tryTake(int qty) boolean
-        +giveBack(int qty)
-        +available() int
+        ~tryTake(int qty) boolean
+        ~giveBack(int qty)
+        ~available() int
     }
     class UserQuota {
         -int limit
         -ConcurrentHashMap~String,Integer~ used
-        +tryReserve(String user, int qty) boolean
-        +release(String user, int qty)
+        ~tryReserve(String user, int qty) boolean
+        ~release(String user, int qty)
     }
     class Hold {
-        +String id
-        +String user
-        +int qty
-        +Instant expiresAt
-        +HoldStatus status
+        ~String id
+        ~String user
+        ~int qty
+        ~Instant expiresAt
+        ~HoldStatus status
     }
     class HoldStatus {
         <<enumeration>>
@@ -100,9 +100,9 @@ classDiagram
         EXPIRED
     }
     class PurchaseResult {
-        +Outcome outcome
-        +Hold hold
-        +String detail
+        ~Outcome outcome
+        ~Hold hold
+        ~String detail
     }
     class Outcome {
         <<enumeration>>
@@ -112,8 +112,8 @@ classDiagram
         INVALID
     }
     class WaitEntry {
-        +String user
-        +int qty
+        ~String user
+        ~int qty
     }
     class OfferListener {
         <<interface>>
@@ -125,9 +125,9 @@ classDiagram
         -ConcurrentHashMap~String,Hold~ holds
         -Map~String,Deque~ waitlists
         -Map~String,AtomicInteger~ waiting
-        +request(String requestId, String user, String tierName, int qty) PurchaseResult
-        +pay(String holdId) Hold
-        +sweepExpired()
+        ~request(String requestId, String user, String tierName, int qty) PurchaseResult
+        ~pay(String holdId) Hold
+        ~sweepExpired()
     }
     Event *-- Tier
     TicketingService --> Event

@@ -271,18 +271,18 @@ Pure horizontal layers group code by technical role, so one feature ("book appoi
 ```mermaid
 classDiagram
     class AppointmentController {
-        +post(doctorId, patientId, hourText) String
-        +get(doctorId) String
+        ~post(doctorId, patientId, hourText) String
+        ~get(doctorId) String
     }
     class KioskController {
-        +press(doctorId, patientId, hour) String
+        ~press(doctorId, patientId, hour) String
     }
     class AppointmentService {
-        +book(doctorId, patientId, hour) Appointment
-        +scheduleFor(doctorId) List
+        ~book(doctorId, patientId, hour) Appointment
+        ~scheduleFor(doctorId) List
     }
     class Appointment {
-        +checkClinicHours(hour)$
+        ~checkClinicHours(hour)$
     }
     class AppointmentRepository {
         <<interface>>

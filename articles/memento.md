@@ -205,11 +205,11 @@ classDiagram
         -StringBuilder text
         -int cursor
         -String fontSize
-        +type(String s)
-        +moveCursor(int pos)
-        +setFontSize(String size)
-        +save() Snapshot
-        +restore(Snapshot s)
+        ~type(String s)
+        ~moveCursor(int pos)
+        ~setFontSize(String size)
+        ~save() Snapshot
+        ~restore(Snapshot s)
     }
     class Snapshot {
         -String text
@@ -219,8 +219,8 @@ classDiagram
     class History {
         -Deque stack
         -int limit
-        +checkpoint(Editor e)
-        +undo(Editor e) boolean
+        ~checkpoint(Editor e)
+        ~undo(Editor e) boolean
     }
     Editor ..> Snapshot : creates and reads
     History o-- Snapshot : stores, opaque

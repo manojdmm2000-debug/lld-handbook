@@ -78,26 +78,26 @@ classDiagram
         -Deque~Player~ queue
         -Map~Player,Integer~ positions
         -Player winner
-        +playTurn() TurnResult
-        +playUntilWinner(int maxTurns) List~TurnResult~
-        +winner() Player
+        ~playTurn() TurnResult
+        ~playUntilWinner(int maxTurns) List~TurnResult~
+        ~winner() Player
     }
     class Board {
         -int size
         -Map~Integer,Jump~ jumps
-        +size() int
-        +jumpAt(int square) Jump
-        +builder(int size) Builder
+        ~size() int
+        ~jumpAt(int square) Jump
+        ~builder(int size) Builder
     }
     class Builder {
-        +snake(int head, int tail) Builder
-        +ladder(int bottom, int top) Builder
-        +build() Board
+        ~snake(int head, int tail) Builder
+        ~ladder(int bottom, int top) Builder
+        ~build() Board
     }
     class Jump {
         -int start
         -int end
-        +isSnake() boolean
+        ~isSnake() boolean
     }
     class Dice {
         <<interface>>
@@ -118,12 +118,12 @@ classDiagram
         -String name
     }
     class TurnResult {
-        +Player player
-        +int roll
-        +int from
-        +int to
-        +Jump jump
-        +boolean won
+        ~Player player
+        ~int roll
+        ~int from
+        ~int to
+        ~Jump jump
+        ~boolean won
     }
     Game --> Board
     Game --> Dice

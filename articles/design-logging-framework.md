@@ -77,15 +77,15 @@ classDiagram
         WARN
         ERROR
         OFF
-        +atLeast(Level other) boolean
+        ~atLeast(Level other) boolean
     }
     class LogEvent {
-        +Instant time
-        +Level level
-        +String logger
-        +String thread
-        +String message
-        +Throwable error
+        ~Instant time
+        ~Level level
+        ~String logger
+        ~String thread
+        ~String message
+        ~Throwable error
     }
     class Logger {
         -String name
@@ -93,18 +93,18 @@ classDiagram
         -Level level
         -boolean additive
         -List~Appender~ appenders
-        +effectiveLevel() Level
-        +isEnabled(Level lv) boolean
-        +log(Level lv, String msg, Throwable err)
-        +addAppender(Appender a)
+        ~effectiveLevel() Level
+        ~isEnabled(Level lv) boolean
+        ~log(Level lv, String msg, Throwable err)
+        ~addAppender(Appender a)
     }
     class LoggerContext {
         -Clock clock
         -Logger root
         -ConcurrentHashMap loggers
-        +getLogger(String name) Logger
-        +safeAppend(Appender a, LogEvent e)
-        +shutdown()
+        ~getLogger(String name) Logger
+        ~safeAppend(Appender a, LogEvent e)
+        ~shutdown()
     }
     class Appender {
         <<interface>>
@@ -127,7 +127,7 @@ classDiagram
         -Thread worker
         +append(LogEvent e)
         +close()
-        +dropped() long
+        ~dropped() long
     }
     class Formatter {
         <<interface>>

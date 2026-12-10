@@ -247,11 +247,11 @@ classDiagram
     class ManualClock {
         -now long
         +nowMillis() long
-        +advance(long ms)
+        ~advance(long ms)
     }
     class RateLimiterRegistry {
         -perKey ConcurrentHashMap
-        +allow(String apiKey) boolean
+        ~allow(String apiKey) boolean
     }
     RateLimiter <|.. TokenBucket
     RateLimiter <|.. LeakyBucket

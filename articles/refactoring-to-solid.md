@@ -275,10 +275,10 @@ We did not add a factory, an abstract payment base class, an event bus, or inter
 ```mermaid
 classDiagram
     class BookingService {
-        +book()
+        ~book()
     }
     class TicketPricer {
-        +total()
+        ~total()
     }
     class CustomerType {
         <<enumeration>>

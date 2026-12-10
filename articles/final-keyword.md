@@ -177,20 +177,20 @@ classDiagram
     class GradingRules {
         <<final>>
         -List PASS_MARKS$
-        +List SUBJECTS$
+        ~List SUBJECTS$
         -GradingRules()
-        +passMark(level) int$
+        ~passMark(level) int$
     }
     class ReportCard {
         -String rollNo
         -int level
         -Map marks
         +passedAll() boolean
-        +rollNo() String
-        +marks() Map
+        ~rollNo() String
+        ~marks() Map
     }
     class HonoursReportCard {
-        +HonoursReportCard(r, m)
+        ~HonoursReportCard(r, m)
     }
     ReportCard <|-- HonoursReportCard
     ReportCard ..> GradingRules : passMark(level)

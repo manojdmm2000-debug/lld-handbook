@@ -187,24 +187,24 @@ The class view of the fixed design:
 ```mermaid
 classDiagram
     class Group {
-        +String name
-        +join(u)
-        +post(u, text)
+        ~String name
+        ~join(u)
+        ~post(u, text)
     }
     class User {
-        +String handle
-        +rename(name)
-        +displayName()
+        ~String handle
+        ~rename(name)
+        ~displayName()
     }
     class Message {
         -long id
         -String text
     }
     class UserDirectory {
-        +get(handle)
+        ~get(handle)
     }
     class MessageIds {
-        +next()
+        ~next()
     }
     Group "*" o-- "*" User : members
     Group "1" *-- "*" Message : messages

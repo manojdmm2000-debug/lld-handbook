@@ -233,18 +233,18 @@ Many teams treat a few hundred lines as a prompt to review a class. Static analy
 ```mermaid
 classDiagram
     class ReportCardService {
-        +publish(student)
+        ~publish(student)
     }
     class Gradebook {
-        +record(student, subject, marks)
-        +scoresOf(student) List
+        ~record(student, subject, marks)
+        ~scoresOf(student) List
     }
     class GradingPolicy {
-        +average(scores) double
-        +letterFor(average) String
+        ~average(scores) double
+        ~letterFor(average) String
     }
     class ReportCardFormatter {
-        +format(student, scores, average, letter) String
+        ~format(student, scores, average, letter) String
     }
     class ParentNotifier {
         <<interface>>
@@ -252,8 +252,8 @@ classDiagram
     }
     class ConsoleNotifier
     class Score {
-        +getSubject() String
-        +getMarks() int
+        ~getSubject() String
+        ~getMarks() int
     }
     ReportCardService --> Gradebook
     ReportCardService --> GradingPolicy

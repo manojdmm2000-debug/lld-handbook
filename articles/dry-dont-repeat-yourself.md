@@ -182,14 +182,14 @@ Notice that `quote`, `charge` and `refund` still have identical bodies. That is 
 classDiagram
     class BookingScreens {
         -pricer
-        +quote()
-        +charge()
-        +refund()
+        ~quote()
+        ~charge()
+        ~refund()
     }
     class StayPricer {
         -taxRate
         -weekendSurcharge
-        +totalFor()
+        ~totalFor()
         -isWeekend()
     }
     BookingScreens --> StayPricer : asks for price

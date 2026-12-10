@@ -95,20 +95,20 @@ classDiagram
     }
     class OutOfStockState
     class Inventory {
-        +find(String code) Product
-        +count(String code) int
-        +takeOne(String code)
-        +allSoldOut() boolean
+        ~find(String code) Product
+        ~count(String code) int
+        ~takeOne(String code)
+        ~allSoldOut() boolean
     }
     class CashBox {
-        +deposit(List coins)
-        +withdraw(List coins)
-        +planChange(int amount, List incoming) Optional
+        ~deposit(List coins)
+        ~withdraw(List coins)
+        ~planChange(int amount, List incoming) Optional
     }
     class Product {
-        +String code
-        +String name
-        +int price
+        ~String code
+        ~String name
+        ~int price
     }
     class Denomination {
         <<enumeration>>
@@ -131,7 +131,7 @@ classDiagram
     CashBox ..> Denomination
 ```
 
-The `~` methods are package-private helpers that only the state classes call; customers can reach the machine only through the four public buttons.
+`~` marks package-private members. On `VendingMachine`, the `~` methods are helpers that only the state classes call; customers can reach the machine only through the four public buttons.
 
 ## Patterns and why
 

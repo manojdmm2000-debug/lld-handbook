@@ -72,20 +72,20 @@ classDiagram
         -Map rooms
         -Map reservations
         -Clock clock
-        +book(String guest, RoomType type, DateRange range, CancellationPolicy policy) Reservation
-        +available(RoomType type, DateRange range) int
-        +checkIn(String id)
-        +addCharge(String id, String item, long amount)
-        +checkOut(String id) Invoice
-        +cancel(String id) long
+        ~book(String guest, RoomType type, DateRange range, CancellationPolicy policy) Reservation
+        ~available(RoomType type, DateRange range) int
+        ~checkIn(String id)
+        ~addCharge(String id, String item, long amount)
+        ~checkOut(String id) Invoice
+        ~cancel(String id) long
     }
     class Room {
-        +String number
-        +RoomType type
+        ~String number
+        ~RoomType type
         -List held
-        +tryHold(DateRange range) boolean
-        +isFree(DateRange range) boolean
-        +release(DateRange range)
+        ~tryHold(DateRange range) boolean
+        ~isFree(DateRange range) boolean
+        ~release(DateRange range)
     }
     class RoomType {
         <<enumeration>>
@@ -94,20 +94,20 @@ classDiagram
         SUITE
     }
     class DateRange {
-        +LocalDate checkIn
-        +LocalDate checkOut
-        +nights() long
-        +overlaps(DateRange o) boolean
+        ~LocalDate checkIn
+        ~LocalDate checkOut
+        ~nights() long
+        ~overlaps(DateRange o) boolean
     }
     class Reservation {
-        +String id
-        +String guest
+        ~String id
+        ~String guest
         -ReservationState state
-        +checkIn(LocalDate today)
-        +addCharge(Charge c)
-        +checkOut() Invoice
-        +cancel(LocalDate today) long
-        +roomCharge() long
+        ~checkIn(LocalDate today)
+        ~addCharge(Charge c)
+        ~checkOut() Invoice
+        ~cancel(LocalDate today) long
+        ~roomCharge() long
     }
     class ReservationState {
         <<interface>>
@@ -127,13 +127,13 @@ classDiagram
     class FlexiblePolicy
     class NonRefundablePolicy
     class Charge {
-        +String item
-        +long amount
+        ~String item
+        ~long amount
     }
     class Invoice {
-        +long subtotal
-        +long tax
-        +long total
+        ~long subtotal
+        ~long tax
+        ~long total
     }
     Hotel *-- Room
     Hotel *-- Reservation

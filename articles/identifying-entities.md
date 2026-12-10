@@ -251,15 +251,15 @@ classDiagram
         <<entity>>
         -String barcode
         -CopyStatus status
-        +isAvailable() boolean
-        +markOnLoan()
+        ~isAvailable() boolean
+        ~markOnLoan()
     }
     class Member {
         <<entity>>
         -String id
         -String name
-        +canBorrow() boolean
-        +addLoan(Loan loan)
+        ~canBorrow() boolean
+        ~addLoan(Loan loan)
     }
     class Loan {
         <<entity>>
@@ -268,8 +268,8 @@ classDiagram
         -int dueDay
     }
     class LoanService {
-        +addCopy(BookCopy c)
-        +lend(Isbn isbn, Member member, int today) Optional
+        ~addCopy(BookCopy c)
+        ~lend(Isbn isbn, Member member, int today) Optional
     }
     Book --> Isbn
     BookCopy "*" --> "1" Book

@@ -251,7 +251,7 @@ A common pressure is to add one method per screen: `findByAuthorAndYearAndGenreA
 ```mermaid
 classDiagram
     class LoanService {
-        +borrow(id)
+        ~borrow(id)
     }
     class BookRepository {
         <<interface>>
@@ -262,7 +262,7 @@ classDiagram
     }
     class InMemoryBookRepository
     class Book {
-        +markLoaned() Book
+        ~markLoaned() Book
     }
     LoanService --> BookRepository : depends on
     BookRepository <|.. InMemoryBookRepository

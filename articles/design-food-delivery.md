@@ -71,33 +71,33 @@ Search and ranking, payments gateway integration, ETAs and routing, ratings, pro
 ```mermaid
 classDiagram
     class Location {
-        +int x
-        +int y
-        +distanceTo(Location o) int
+        ~int x
+        ~int y
+        ~distanceTo(Location o) int
     }
     class Restaurant {
-        +String name
-        +boolean open
-        +item(String name, long paise) MenuItem
+        ~String name
+        ~boolean open
+        ~item(String name, long paise) MenuItem
     }
     class MenuItem {
-        +String name
-        +long pricePaise
-        +boolean available
+        ~String name
+        ~long pricePaise
+        ~boolean available
     }
     class Cart {
-        +add(Restaurant r, MenuItem item, int qty) boolean
-        +subtotal() long
+        ~add(Restaurant r, MenuItem item, int qty) boolean
+        ~subtotal() long
     }
     class Order {
-        +String id
-        +long subtotal
-        +long deliveryFee
+        ~String id
+        ~long subtotal
+        ~long deliveryFee
         -OrderStatus status
         -DeliveryAgent agent
-        +moveTo(OrderStatus to) OrderStatus
-        +assign(DeliveryAgent a)
-        +subscribe(OrderListener l)
+        ~moveTo(OrderStatus to) OrderStatus
+        ~assign(DeliveryAgent a)
+        ~subscribe(OrderListener l)
     }
     class OrderStatus {
         <<enumeration>>
@@ -108,8 +108,8 @@ classDiagram
         PICKED_UP
         DELIVERED
         CANCELLED
-        +next() Set
-        +refundPercent() int
+        ~next() Set
+        ~refundPercent() int
     }
     class OrderListener {
         <<interface>>
@@ -118,12 +118,12 @@ classDiagram
     class CustomerApp
     class DispatchService {
         -Deque waiting
-        +tryAssign(Order o) boolean
+        ~tryAssign(Order o) boolean
     }
     class DeliveryAgent {
-        +String id
-        +tryClaim() boolean
-        +release()
+        ~String id
+        ~tryClaim() boolean
+        ~release()
     }
     class AssignmentStrategy {
         <<interface>>
@@ -131,8 +131,8 @@ classDiagram
     }
     class NearestAvailableStrategy
     class FoodApp {
-        +place(String customer, Cart cart) Order
-        +cancel(Order o)
+        ~place(String customer, Cart cart) Order
+        ~cancel(Order o)
     }
     Restaurant *-- MenuItem
     Restaurant --> Location

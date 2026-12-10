@@ -213,14 +213,14 @@ classDiagram
         -machines Semaphore
         -inUse AtomicInteger
         -peak AtomicInteger
-        +scan(String patient, ScanLog log)
-        +peak() int
+        ~scan(String patient, ScanLog log)
+        ~peak() int
     }
     class ScanLog {
         -lock ReentrantLock
         -entries List
-        +record(String patient)
-        +size() int
+        ~record(String patient)
+        ~size() int
     }
     class Semaphore {
         +acquire()

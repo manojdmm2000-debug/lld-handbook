@@ -302,8 +302,8 @@ Map each smell to its fix: `reverse` is a contract every method can honour, so t
 ```mermaid
 classDiagram
     class PaymentService {
-        +checkout(type, amt, email)
-        +cancel(type, amt)
+        ~checkout(type, amt, email)
+        ~cancel(type, amt)
     }
     class PaymentMethod {
         <<interface>>
@@ -316,11 +316,11 @@ classDiagram
         +send(to, body)
     }
     class Ledger {
-        +record(type, amt)
-        +entries()
+        ~record(type, amt)
+        ~entries()
     }
     class SettlementReport {
-        +csv()
+        ~csv()
     }
     PaymentService --> PaymentMethod
     PaymentService --> ReceiptSender

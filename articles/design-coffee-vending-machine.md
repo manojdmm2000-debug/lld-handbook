@@ -102,24 +102,24 @@ classDiagram
     class BrewingState
     class MaintenanceState
     class Recipe {
-        +String name
-        +int price
-        +BrewMethod method
-        +Map needs
-        +qty(Ingredient i) int
+        ~String name
+        ~int price
+        ~BrewMethod method
+        ~Map needs
+        ~qty(Ingredient i) int
     }
     class Inventory {
         -Map onHand
         -Map reserved
         -Map threshold
-        +missingFor(Recipe r) Optional
-        +reserve(Recipe r) Optional
-        +commit(Reservation res)
-        +release(Reservation res)
-        +refill(Ingredient i, int qty)
+        ~missingFor(Recipe r) Optional
+        ~reserve(Recipe r) Optional
+        ~commit(Reservation res)
+        ~release(Reservation res)
+        ~refill(Ingredient i, int qty)
     }
     class Reservation {
-        +Map held
+        ~Map held
     }
     class LowStockListener {
         <<interface>>
@@ -127,7 +127,7 @@ classDiagram
     }
     class BrewProcess {
         <<abstract>>
-        +brew(Recipe r, Consumer log)
+        ~brew(Recipe r, Consumer log)
         #extract(Recipe r, Consumer log)
         #addMilk(int ml, Consumer log)
     }

@@ -223,12 +223,12 @@ classDiagram
     }
     class ExactSplit {
         -amounts Map
-        +ExactSplit(amounts)
+        ~ExactSplit(amounts)
         +shares(total, people) Map
     }
     class Main {
         +main(args)
-        +print(label, shares)
+        ~print(label, shares)
     }
     Split <|.. EqualSplit
     Split <|.. ExactSplit

@@ -68,21 +68,21 @@ Fielder names on catches, run-outs of the non-striker, penalty runs, declaration
 ```mermaid
 classDiagram
     class Match {
-        +MatchFormat format
-        +Team home
-        +Team away
+        ~MatchFormat format
+        ~Team home
+        ~Team away
         -List innings
-        +startInnings(Team batting, Player opener1, Player opener2) Innings
-        +subscribe(MatchListener l)
-        +over() boolean
-        +result() String
+        ~startInnings(Team batting, Player opener1, Player opener2) Innings
+        ~subscribe(MatchListener l)
+        ~over() boolean
+        ~result() String
     }
     class Team {
-        +String name
-        +List squad
+        ~String name
+        ~List squad
     }
     class Player {
-        +String name
+        ~String name
     }
     class MatchFormat {
         <<interface>>
@@ -93,8 +93,8 @@ classDiagram
         +inningsPerSide() int
     }
     class LimitedOvers {
-        +t20() LimitedOvers
-        +odi() LimitedOvers
+        ~t20() LimitedOvers
+        ~odi() LimitedOvers
     }
     class TestMatch
     class Event {
@@ -102,35 +102,35 @@ classDiagram
         +applyTo(Scorecard s)
     }
     class OverStarted {
-        +Player bowler
+        ~Player bowler
     }
     class BatterIn {
-        +Player batter
+        ~Player batter
     }
     class Delivery {
-        +int batRuns
-        +Extra extra
-        +int extraRuns
-        +Dismissal out
-        +legal() boolean
+        ~int batRuns
+        ~Extra extra
+        ~int extraRuns
+        ~Dismissal out
+        ~legal() boolean
     }
     class Innings {
-        +Team batting
-        +Integer target
+        ~Team batting
+        ~Integer target
         -List log
         -Scorecard card
-        +startOver(Player bowler)
-        +bowl(Delivery d)
-        +newBatter(Player p)
-        +correctLast(Delivery fixed)
-        +complete() boolean
+        ~startOver(Player bowler)
+        ~bowl(Delivery d)
+        ~newBatter(Player p)
+        ~correctLast(Delivery fixed)
+        ~complete() boolean
     }
     class Scorecard {
-        +int total
-        +int wickets
-        +int legalBalls
-        +Player striker
-        +replay(List events) Scorecard
+        ~int total
+        ~int wickets
+        ~int legalBalls
+        ~Player striker
+        ~replay(List events) Scorecard
     }
     class MatchListener {
         <<interface>>

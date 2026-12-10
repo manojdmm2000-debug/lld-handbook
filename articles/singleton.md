@@ -212,14 +212,14 @@ classDiagram
         -BookingIdGenerator INSTANCE$
         -int next
         -BookingIdGenerator()
-        +getInstance() BookingIdGenerator$
-        +nextId() String
+        ~getInstance() BookingIdGenerator$
+        ~nextId() String
     }
     class RoomService {
-        +book(guest) String
+        ~book(guest) String
     }
     class SpaService {
-        +book(guest) String
+        ~book(guest) String
     }
     RoomService --> BookingIdGenerator : uses
     SpaService --> BookingIdGenerator : uses

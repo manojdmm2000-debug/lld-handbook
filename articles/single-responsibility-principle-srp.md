@@ -211,15 +211,15 @@ Stop splitting when each remaining class has a single actor and a sentence witho
 ```mermaid
 classDiagram
     class Invoice {
-        +id()
-        +lines()
+        ~id()
+        ~lines()
     }
     class Line {
-        +name()
-        +qty()
-        +unitPrice()
-        +category()
-        +net()
+        ~name()
+        ~qty()
+        ~unitPrice()
+        ~category()
+        ~net()
     }
     class Category {
         <<enumeration>>
@@ -227,14 +227,14 @@ classDiagram
         ELECTRONICS
     }
     class TaxCalculator {
-        +net(Invoice)
-        +gross(Invoice)
+        ~net(Invoice)
+        ~gross(Invoice)
     }
     class CustomerInvoicePrinter {
-        +print(Invoice)
+        ~print(Invoice)
     }
     class AccountsCsvExporter {
-        +row(Invoice)
+        ~row(Invoice)
     }
     Invoice *-- Line
     Line --> Category

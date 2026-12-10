@@ -160,20 +160,20 @@ The structural view of the code above:
 classDiagram
     class AppointmentService {
         -List booked
-        +book(p, d, time) Optional
-        +count() int
+        ~book(p, d, time) Optional
+        ~count() int
     }
     class Appointment {
         -patient Patient
         -doctor Doctor
         -time String
-        +doctor() Doctor
+        ~doctor() Doctor
     }
     class Doctor {
         -name String
         -slots Map
-        +isFree(time) boolean
-        +block(time)
+        ~isFree(time) boolean
+        ~block(time)
     }
     class Patient {
         -name String
@@ -304,20 +304,20 @@ classDiagram
     class Book {
         -title String
         -copies List
-        +addCopy(id) BookCopy
+        ~addCopy(id) BookCopy
     }
     class BookCopy {
-        -id String
-        -onLoan boolean
+        ~id String
+        ~onLoan boolean
     }
     class Member {
-        -name String
-        -loans List
-        +canBorrow() boolean
+        ~name String
+        ~loans List
+        ~canBorrow() boolean
     }
     class LibraryService {
-        +borrow(m, c) String
-        +giveBack(m, c) String
+        ~borrow(m, c) String
+        ~giveBack(m, c) String
     }
     Book "1" *-- "*" BookCopy
     Member "0..1" --> "0..2" BookCopy : loans

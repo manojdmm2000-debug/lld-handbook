@@ -73,28 +73,28 @@ Reviews and ratings, recommendations, wishlists, multiple sellers and warehouses
 ```mermaid
 classDiagram
     class Product {
-        +String sku
-        +String name
-        +long pricePaise
+        ~String sku
+        ~String name
+        ~long pricePaise
     }
     class Catalog {
-        +add(Product p)
-        +get(String sku) Product
-        +search(String keyword) List
+        ~add(Product p)
+        ~get(String sku) Product
+        ~search(String keyword) List
     }
     class Inventory {
         -Map onHand
         -Map reserved
-        +reserve(Map lines)
-        +commit(Map lines)
-        +release(Map lines)
-        +restock(String sku, int qty)
-        +available(String sku) int
+        ~reserve(Map lines)
+        ~commit(Map lines)
+        ~release(Map lines)
+        ~restock(String sku, int qty)
+        ~available(String sku) int
     }
     class Cart {
-        +String customer
-        +Map lines
-        +add(String sku, int qty) Cart
+        ~String customer
+        ~Map lines
+        ~add(String sku, int qty) Cart
     }
     class DiscountStrategy {
         <<interface>>
@@ -119,31 +119,31 @@ classDiagram
     class Paid
     class Shipped
     class Order {
-        +String id
-        +Map lines
-        +long subtotal
-        +long discount
+        ~String id
+        ~Map lines
+        ~long subtotal
+        ~long discount
         -OrderState state
-        +total() long
-        +pay()
-        +ship()
-        +deliver()
-        +cancel()
+        ~total() long
+        ~pay()
+        ~ship()
+        ~deliver()
+        ~cancel()
     }
     class Shipment {
-        +String trackingId
-        +subscribe(TrackingListener l)
-        +update(String status)
+        ~String trackingId
+        ~subscribe(TrackingListener l)
+        ~update(String status)
     }
     class TrackingListener {
         <<interface>>
         +onUpdate(Shipment s, String status)
     }
     class OrderService {
-        +checkout(Cart cart, String coupon, String paymentMethod) Order
-        +ship(Order o, TrackingListener notifier) Shipment
-        +cancel(Order o)
-        +addCoupon(String code, DiscountStrategy d)
+        ~checkout(Cart cart, String coupon, String paymentMethod) Order
+        ~ship(Order o, TrackingListener notifier) Shipment
+        ~cancel(Order o)
+        ~addCoupon(String code, DiscountStrategy d)
     }
     Catalog o-- Product
     DiscountStrategy <|.. PercentOff

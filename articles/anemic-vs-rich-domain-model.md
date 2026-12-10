@@ -211,10 +211,10 @@ classDiagram
         -int checkInHour
         -Status status
         -long refund
-        +cancel(nowHour)
-        +checkIn(nowHour)
-        +markNoShow(nowHour)
-        +summary() String
+        ~cancel(nowHour)
+        ~checkIn(nowHour)
+        ~markNoShow(nowHour)
+        ~summary() String
         -requireStatus(expected, action)
     }
     class Status {
@@ -226,7 +226,7 @@ classDiagram
     }
     class FrontDeskService {
         -Map repo
-        +noShow(id, nowHour) String
+        ~noShow(id, nowHour) String
     }
     Reservation --> Status
     FrontDeskService --> Reservation : tells markNoShow

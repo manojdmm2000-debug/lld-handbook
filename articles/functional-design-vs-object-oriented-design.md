@@ -257,17 +257,17 @@ classDiagram
     class Cart {
         -items List
         -discount int
-        +subtotal() int
-        +total() int
-        +withExtraDiscount(d) Cart
+        ~subtotal() int
+        ~total() int
+        ~withExtraDiscount(d) Cart
     }
     class Item {
-        +amount() int
+        ~amount() int
     }
     class Main {
-        +apply(rule, c) Cart
-        +describe(rule) String
-        +sumOf(c, cat) int
+        ~apply(rule, c) Cart
+        ~describe(rule) String
+        ~sumOf(c, cat) int
     }
     Rule <|.. CategoryPercent
     Rule <|.. FlatAbove

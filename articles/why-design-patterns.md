@@ -168,7 +168,7 @@ In real Java 8 code you would often express the same Strategy with lambdas, for 
 classDiagram
     class CheckoutService {
         -policies Map
-        +totalWithFee(method, amount) double
+        ~totalWithFee(method, amount) double
     }
     class FeePolicy {
         <<interface>>

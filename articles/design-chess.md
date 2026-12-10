@@ -76,30 +76,30 @@ classDiagram
         -Player current
         -GameStatus status
         -List~Move~ history
-        +makeMove(Player player, String fromSq, String toSq) Move
-        +status() GameStatus
-        +sideToMoveInCheck() boolean
+        ~makeMove(Player player, String fromSq, String toSq) Move
+        ~status() GameStatus
+        ~sideToMoveInCheck() boolean
         -updateStatus() void
     }
     class Board {
         -Piece[][] grid
-        +at(Position p) Piece
-        +isPathClear(Position from, Position to) boolean
-        +isPseudoLegal(Position from, Position to) boolean
-        +leavesKingInCheck(Position from, Position to) boolean
-        +isInCheck(Color color) boolean
-        +hasAnyLegalMove(Color color) boolean
-        +applyMove(Position from, Position to) Piece
-        +undoMove(Position from, Position to, Piece captured) void
+        ~at(Position p) Piece
+        ~isPathClear(Position from, Position to) boolean
+        ~isPseudoLegal(Position from, Position to) boolean
+        ~leavesKingInCheck(Position from, Position to) boolean
+        ~isInCheck(Color color) boolean
+        ~hasAnyLegalMove(Color color) boolean
+        ~applyMove(Position from, Position to) Piece
+        ~undoMove(Position from, Position to, Piece captured) void
     }
     class BoardFactory {
-        +standard() Board
+        ~standard() Board
     }
     class Piece {
         <<abstract>>
         -Color color
-        +letter() char
-        +canMove(Board board, Position from, Position to) boolean
+        ~letter() char
+        ~canMove(Board board, Position from, Position to) boolean
     }
     class King
     class Queen
@@ -110,7 +110,7 @@ classDiagram
     class Position {
         -int file
         -int rank
-        +of(String square) Position
+        ~of(String square) Position
     }
     class Move {
         -Player player

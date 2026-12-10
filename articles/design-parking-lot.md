@@ -79,7 +79,7 @@ classDiagram
         MOTORCYCLE
         CAR
         TRUCK
-        +minSize() SpotSize
+        ~minSize() SpotSize
     }
     class SpotSize {
         <<enumeration>>
@@ -90,27 +90,27 @@ classDiagram
     class Vehicle {
         -String plate
         -VehicleType type
-        +plate() String
-        +type() VehicleType
+        ~plate() String
+        ~type() VehicleType
     }
     class ParkingSpot {
         -String id
         -SpotSize size
         -AtomicReference occupant
-        +canFit(Vehicle v) boolean
-        +isFree() boolean
-        +tryOccupy(Vehicle v) boolean
-        +release()
+        ~canFit(Vehicle v) boolean
+        ~isFree() boolean
+        ~tryOccupy(Vehicle v) boolean
+        ~release()
     }
     class ParkingFloor {
         -int number
-        +spots() List~ParkingSpot~
+        ~spots() List~ParkingSpot~
     }
     class Ticket {
         -String id
         -Instant entryTime
-        +spot() ParkingSpot
-        +vehicle() Vehicle
+        ~spot() ParkingSpot
+        ~vehicle() Vehicle
     }
     class Receipt {
         -String ticketId
@@ -135,14 +135,14 @@ classDiagram
     class ParkingLot {
         -Map activeTickets
         -Clock clock
-        +park(Vehicle v) Ticket
-        +unpark(String ticketId) Receipt
+        ~park(Vehicle v) Ticket
+        ~unpark(String ticketId) Receipt
     }
     class EntryGate {
-        +enter(Vehicle v) Ticket
+        ~enter(Vehicle v) Ticket
     }
     class ExitGate {
-        +exit(String ticketId) Receipt
+        ~exit(String ticketId) Receipt
     }
     ParkingLot *-- ParkingFloor
     ParkingFloor *-- ParkingSpot

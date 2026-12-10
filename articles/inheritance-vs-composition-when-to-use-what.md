@@ -225,7 +225,7 @@ The JDK uses designed-for-extension bases like `AbstractList`, which you subclas
 classDiagram
     class Notifier {
         -channels List
-        +send(user, msg) List
+        ~send(user, msg) List
     }
     class Channel {
         <<interface>>

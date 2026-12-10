@@ -208,17 +208,17 @@ classDiagram
         -String vehicle
         -int seats
         -RideRequest(builder)
-        +from(pickup, drop) Builder$
+        ~from(pickup, drop) Builder$
     }
     class Builder {
         -String pickup
         -String drop
         -String vehicle
         -int seats
-        +vehicle(v) Builder
-        +seats(n) Builder
-        +quietRide() Builder
-        +build() RideRequest
+        ~vehicle(v) Builder
+        ~seats(n) Builder
+        ~quietRide() Builder
+        ~build() RideRequest
     }
     class Main
     RideRequest -- Builder : nested class

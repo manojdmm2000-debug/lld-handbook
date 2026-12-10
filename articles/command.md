@@ -230,8 +230,8 @@ classDiagram
     }
     class Remote {
         -Deque history
-        +press(Command c)
-        +undo()
+        ~press(Command c)
+        ~undo()
     }
     class LightOn {
         +execute()
@@ -249,12 +249,12 @@ classDiagram
         +undo()
     }
     class Light {
-        +on()
-        +off()
+        ~on()
+        ~off()
     }
     class Thermostat {
-        +get() int
-        +set(int c)
+        ~get() int
+        ~set(int c)
     }
     Remote --> Command : invokes
     Command <|.. LightOn

@@ -195,7 +195,7 @@ The refactor also removed hidden coupling: each surge factor now belongs to its 
 classDiagram
     class FareEngine {
         -rules
-        +fare(type, trip)
+        ~fare(type, trip)
     }
     class FareRule {
         <<interface>>
@@ -212,8 +212,8 @@ classDiagram
         +fare(trip)
     }
     class Trip {
-        +km()
-        +surge()
+        ~km()
+        ~surge()
     }
     FareEngine --> FareRule
     FareRule <|.. StandardFare

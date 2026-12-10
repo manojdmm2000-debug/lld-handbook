@@ -319,14 +319,14 @@ The controller never builds HTML or JSON; it returns a view name and data. The f
 ```mermaid
 classDiagram
     class BookingController {
-        +onSeatClicked(seat)
+        ~onSeatClicked(seat)
     }
     class ShowModel {
-        +exists(seat) boolean
-        +isBooked(seat) boolean
-        +book(seat)
-        +title() String
-        +seats() Map
+        ~exists(seat) boolean
+        ~isBooked(seat) boolean
+        ~book(seat)
+        ~title() String
+        ~seats() Map
     }
     class SeatMapView {
         <<interface>>

@@ -199,8 +199,8 @@ classDiagram
     class PaymentResult {
         -ok boolean
         -reference String
-        +ok() boolean
-        +reference() String
+        ~ok() boolean
+        ~reference() String
     }
     class CardGateway
     class UpiGateway
@@ -209,7 +209,7 @@ classDiagram
     }
     class Checkout {
         -gateways Map
-        +pay(method, orderId, amountPaise) String
+        ~pay(method, orderId, amountPaise) String
     }
     CardGateway ..|> PaymentGateway
     UpiGateway ..|> PaymentGateway

@@ -70,26 +70,26 @@ Audio decoding, streaming protocols, offline downloads, DRM, royalties accountin
 ```mermaid
 classDiagram
     class Artist {
-        +String name
+        ~String name
     }
     class Album {
-        +String title
-        +add(String id, String title, int seconds) Song
+        ~String title
+        ~add(String id, String title, int seconds) Song
     }
     class Song {
-        +String id
-        +String title
-        +int seconds
-        +artist() Artist
+        ~String id
+        ~String title
+        ~int seconds
+        ~artist() Artist
     }
     class Playlist {
-        +String name
-        +List songs
+        ~String name
+        ~List songs
     }
     class User {
-        +String name
-        +SubscriptionTier tier
-        +List history
+        ~String name
+        ~SubscriptionTier tier
+        ~List history
     }
     class SubscriptionTier {
         <<enumeration>>
@@ -109,10 +109,10 @@ classDiagram
         ALL
     }
     class PlaybackQueue {
-        +load(List songs)
-        +setOrder(PlayOrder o)
-        +playNext(Song s)
-        +advance(RepeatMode repeat, boolean userSkip) Song
+        ~load(List songs)
+        ~setOrder(PlayOrder o)
+        ~playNext(Song s)
+        ~advance(RepeatMode repeat, boolean userSkip) Song
     }
     class PlayerState {
         <<interface>>

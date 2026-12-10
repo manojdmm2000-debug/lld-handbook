@@ -74,20 +74,20 @@ Payment processing, inventory of ingredients, staff scheduling, delivery and tak
 ```mermaid
 classDiagram
     class Table {
-        +String id
-        +int seats
+        ~String id
+        ~int seats
     }
     class Reservation {
-        +String guest
-        +int partySize
-        +LocalDateTime start
-        +LocalDateTime end
-        +overlaps(LocalDateTime s, LocalDateTime e) boolean
+        ~String guest
+        ~int partySize
+        ~LocalDateTime start
+        ~LocalDateTime end
+        ~overlaps(LocalDateTime s, LocalDateTime e) boolean
     }
     class ReservationBook {
         -List tables
         -List reservations
-        +reserve(String guest, int partySize, LocalDateTime start) Optional
+        ~reserve(String guest, int partySize, LocalDateTime start) Optional
     }
     class TableAssignmentStrategy {
         <<interface>>
@@ -100,26 +100,26 @@ classDiagram
         +find(String name) Optional
     }
     class MenuItem {
-        +String name
-        +long price
+        ~String name
+        ~long price
     }
     class MenuSection {
-        +String name
-        +add(MenuComponent c) MenuSection
+        ~String name
+        ~add(MenuComponent c) MenuSection
     }
     class Order {
-        +int id
-        +String tableId
-        +List items
+        ~int id
+        ~String tableId
+        ~List items
     }
     class OrderItem {
-        +int qty
-        +total() long
+        ~int qty
+        ~total() long
     }
     class KitchenTicket {
         -TicketStatus status
-        +advance(TicketStatus expected, String by) String
-        +cancel(String by) String
+        ~advance(TicketStatus expected, String by) String
+        ~cancel(String by) String
     }
     class TicketStatus {
         <<enumeration>>
@@ -128,8 +128,8 @@ classDiagram
         READY
         SERVED
         CANCELLED
-        +next() TicketStatus
-        +cancellable() boolean
+        ~next() TicketStatus
+        ~cancellable() boolean
     }
     class TicketListener {
         <<interface>>
@@ -137,15 +137,15 @@ classDiagram
     }
     class Waiter
     class Kitchen {
-        +place(String tableId, List items) KitchenTicket
-        +subscribe(TicketListener l)
+        ~place(String tableId, List items) KitchenTicket
+        ~subscribe(TicketListener l)
     }
     class Bill {
-        +long subtotal
-        +long tax
-        +long tip
-        +total() long
-        +splitEqually(int ways)
+        ~long subtotal
+        ~long tax
+        ~long tip
+        ~total() long
+        ~splitEqually(int ways)
     }
     ReservationBook o-- Table
     ReservationBook *-- Reservation

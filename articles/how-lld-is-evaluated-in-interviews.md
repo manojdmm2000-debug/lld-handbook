@@ -156,12 +156,12 @@ classDiagram
     class Show {
         -seats Map
         -bookings Map
-        +book(user, seatId) Booking
-        +bookedCount() int
+        ~book(user, seatId) Booking
+        ~bookedCount() int
     }
     class Seat {
-        +id() String
-        +type() SeatType
+        ~id() String
+        ~type() SeatType
     }
     class SeatType {
         <<enumeration>>

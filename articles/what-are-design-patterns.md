@@ -154,8 +154,8 @@ You have almost certainly used patterns without naming them:
 classDiagram
     class OrderService {
         -listeners List
-        +subscribe(l)
-        +markShipped(orderId, customer)
+        ~subscribe(l)
+        ~markShipped(orderId, customer)
     }
     class OrderListener {
         <<interface>>

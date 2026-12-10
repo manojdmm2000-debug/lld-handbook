@@ -204,9 +204,9 @@ classDiagram
         -long paise
         -String currency
         -Money(paise, currency)
-        +inr(rupees) Money$
-        +minusPercent(percent) Money
-        +plus(other) Money
+        ~inr(rupees) Money$
+        ~minusPercent(percent) Money
+        ~plus(other) Money
         +equals(o) boolean
         +hashCode() int
     }
@@ -215,10 +215,10 @@ classDiagram
         -String id
         -Money amount
         -List tags
-        +id() String
-        +amount() Money
-        +tags() List
-        +withTag(tag) Payment
+        ~id() String
+        ~amount() Money
+        ~tags() List
+        ~withTag(tag) Payment
     }
     Payment --> Money : amount
 ```

@@ -186,9 +186,9 @@ classDiagram
     class AppointmentService {
         -SlotRepository repo
         -ReminderSender reminders
-        +AppointmentService(SlotRepository repo)
-        +setReminderSender(ReminderSender reminders)
-        +book(String patient, String doctor, String slot) String
+        ~AppointmentService(SlotRepository repo)
+        ~setReminderSender(ReminderSender reminders)
+        ~book(String patient, String doctor, String slot) String
     }
     class SlotRepository {
         <<interface>>

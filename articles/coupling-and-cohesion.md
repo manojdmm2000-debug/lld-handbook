@@ -194,10 +194,10 @@ A cheaper manual test is the **change scenario**. Pick three likely changes (a n
 ```mermaid
 classDiagram
     class ReturnDesk {
-        +returnBook()
+        ~returnBook()
     }
     class FinePolicy {
-        +fineFor()
+        ~fineFor()
     }
     class Notifier {
         <<interface>>
@@ -207,11 +207,11 @@ classDiagram
         +notify()
     }
     class RecordingNotifier {
-        +sent
+        ~sent
         +notify()
     }
     class Catalogue {
-        +search()
+        ~search()
     }
     ReturnDesk --> FinePolicy
     ReturnDesk --> Notifier

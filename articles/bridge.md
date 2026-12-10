@@ -202,13 +202,13 @@ classDiagram
     class Player {
         <<abstract>>
         #AudioOutput output
-        +play(track)
+        ~play(track)
     }
     class BasicPlayer {
-        +play(track)
+        ~play(track)
     }
     class PartyPlayer {
-        +play(track)
+        ~play(track)
     }
     class AudioOutput {
         <<interface>>

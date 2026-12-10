@@ -211,18 +211,18 @@ classDiagram
         -unitsSold ConcurrentHashMap
         -lowStockWatchers CopyOnWriteArrayList
         -audit ConcurrentLinkedQueue
-        +addWatcher(String name)
-        +record(Sale s)
-        +snapshot() Map
-        +auditSize() int
-        +watchers() List
+        ~addWatcher(String name)
+        ~record(Sale s)
+        ~snapshot() Map
+        ~auditSize() int
+        ~watchers() List
     }
     class Sale {
         <<immutable>>
         -sku String
         -qty int
-        +sku() String
-        +qty() int
+        ~sku() String
+        ~qty() int
     }
     class Main {
         +main(String[] args)

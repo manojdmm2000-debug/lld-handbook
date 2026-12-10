@@ -254,21 +254,21 @@ classDiagram
     class Game {
         -Color turn
         -Deque history
-        +move(expectedMove, from, to) String
-        +undo() String
+        ~move(expectedMove, from, to) String
+        ~undo() String
     }
     class Board {
         -Map squares
-        +at(pos) Piece
-        +pathClear(from, to) boolean
-        +apply(move)
-        +revert(move)
+        ~at(pos) Piece
+        ~pathClear(from, to) boolean
+        ~apply(move)
+        ~revert(move)
     }
     class Piece {
         <<abstract>>
-        +Color color
-        +canMove(board, from, to) boolean
-        +symbol() String
+        ~Color color
+        ~canMove(board, from, to) boolean
+        ~symbol() String
     }
     class Rook
     class Knight

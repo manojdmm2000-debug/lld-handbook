@@ -256,7 +256,7 @@ What makes this extensible:
 classDiagram
     class PricingEngine {
         -List rules
-        +total(CartView cart) BigDecimal
+        ~total(CartView cart) BigDecimal
     }
     class DiscountRule {
         <<interface>>
@@ -264,14 +264,14 @@ classDiagram
         +order() int
     }
     class CartView {
-        +lines() List
-        +coupon() String
-        +member() boolean
-        +subtotal() BigDecimal
+        ~lines() List
+        ~coupon() String
+        ~member() boolean
+        ~subtotal() BigDecimal
     }
     class Discount {
-        +label() String
-        +amount() BigDecimal
+        ~label() String
+        ~amount() BigDecimal
     }
     class CouponRule
     class MemberRule

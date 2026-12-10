@@ -199,23 +199,23 @@ classDiagram
         -String id
         -String title
         -Integer dueDay
-        +borrow(today, loanDays)
-        +giveBack()
-        +isBorrowed() boolean
-        +overdueDays(today) int
-        +id() String
-        +title() String
+        ~borrow(today, loanDays)
+        ~giveBack()
+        ~isBorrowed() boolean
+        ~overdueDays(today) int
+        ~id() String
+        ~title() String
     }
     class Library {
         -Map books
-        +add(book)
-        +find(id) Book
-        +overdue(today) List
+        ~add(book)
+        ~find(id) Book
+        ~overdue(today) List
     }
     Library "1" o-- "*" Book : holds
 ```
 
-The diagram shows `Book` with private state and public behaviour, and `Library` holding many books and delegating per-book questions to them.
+The diagram shows `Book` with private state (`-`) and package-private behaviour (`~`, no modifier in the code), and `Library` holding many books and delegating per-book questions to them.
 
 ## When to use it and when not to
 

@@ -245,13 +245,13 @@ classDiagram
         -List checklist
         -Map roomByDay
         +copy() AppointmentTemplate
-        +addCheck(item)
-        +setDuration(m)
+        ~addCheck(item)
+        ~setDuration(m)
     }
     class TemplateRegistry {
         -Map prototypes
-        +register(key, template)
-        +create(key) AppointmentTemplate
+        ~register(key, template)
+        ~create(key) AppointmentTemplate
     }
     class Main
     Prototype <|.. AppointmentTemplate

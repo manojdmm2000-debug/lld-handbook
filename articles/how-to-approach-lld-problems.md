@@ -223,18 +223,18 @@ classDiagram
     class ElevatorController {
         -List cars
         -DispatchStrategy strategy
-        +hallCall(int floor)
-        +carCall(int carId, int floor)
-        +tick(int n)
-        +report()
+        ~hallCall(int floor)
+        ~carCall(int carId, int floor)
+        ~tick(int n)
+        ~report()
     }
     class Elevator {
         -int id
         -int floor
         -Direction direction
         -TreeSet stops
-        +addStop(int target)
-        +step()
+        ~addStop(int target)
+        ~step()
     }
     class DispatchStrategy {
         <<interface>>
