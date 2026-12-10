@@ -181,7 +181,7 @@ sequenceDiagram
     FI-->>Sys: 10A, 10B, 10C
     Agent->>Sys: cancel(PNR001) on 28 Mar
     Sys->>FC: refunds
-    Sys->>RP: refund(paid, 3, 3 days 20 h)
+    Sys->>RP: refund(paid, 3, 4 days)
     RP-->>Sys: 0.00
     Sys->>FI: freeSeats(10A, 10B, 10C)
     Sys->>FI: unsell(ECONOMY, 3)
@@ -377,7 +377,7 @@ public class Main {
         Aircraft mini = new Aircraft("Mini-16").rows(1, 2, "AC", Cabin.BUSINESS).rows(10, 13, "ABC", Cabin.ECONOMY);
         FlightInstance ai505 = new FlightInstance(new Flight("AI505", "BLR", "DEL"),
                 LocalDateTime.parse("2026-04-01T06:00"), mini);
-        MutableClock clock = new MutableClock("2026-03-01T10:00:00Z");
+        MutableClock clock = new MutableClock("2026-03-01T06:00:00Z");
         AirlineSystem air = new AirlineSystem(clock);
         System.out.println("AI505 " + mini.model + ": business " + mini.capacity(Cabin.BUSINESS) + ", economy " + mini.capacity(Cabin.ECONOMY));
 
@@ -398,7 +398,7 @@ public class Main {
         attempt("book 1 ECONOMY_FLEX", () -> air.book(ai505, FareClass.ECONOMY_FLEX, pax("Fay")).pnr);
 
         attempt("cancel PNR002 (flex, 31 days out)", () -> "refund " + fmt(air.cancel("PNR002")));
-        clock.set("2026-03-28T10:00:00Z");
+        clock.set("2026-03-28T06:00:00Z");
         attempt("cancel PNR001 (saver, 4 days out)", () -> "refund " + fmt(air.cancel("PNR001")));
         attempt("cancel PNR001 again", () -> "refund " + fmt(air.cancel("PNR001")));
         attempt("book 2 ECONOMY_FLEX", () -> air.book(ai505, FareClass.ECONOMY_FLEX, pax("Gil", "Hana")).pnr);
@@ -435,7 +435,7 @@ cancel PNR003 (flex, 1 hour out) -> refund 3100.00
 cancel PNR005 after departure -> refused: flight has departed
 ```
 
-The family of nine is refused because only eight economy places remain, and nothing is half-booked. The party of eight then sells the cabin out, and because no row has eight free seats `claimTogether` falls back to the free seats in seat-map order. PNR002's flex cancellation 31 days out refunds 2 x 18000.00 minus 2 x 1500.00. PNR001's saver cancellation four days out refunds nothing, but it releases three places and seats 10A to 10C, which PNR005 then buys and gets seated in row 10. Dev's flex cancellation one hour before departure falls into the 50% band.
+The family of nine is refused because only eight economy places remain, and nothing is half-booked. The party of eight then sells the cabin out, and because no row has eight free seats `claimTogether` falls back to the free seats in seat-map order. PNR002's flex cancellation 31 days out refunds 2 x 18000.00 minus 2 x 1500.00. PNR001's saver cancellation exactly four days out (under the 7-day threshold) refunds nothing, but it releases three places and seats 10A to 10C, which PNR005 then buys and gets seated in row 10. Dev's flex cancellation one hour before departure falls into the 50% band.
 
 > **Watch out:** On cancel, release the seats and the cabin count together under the instance's lock in a real system (here the facade's lock already serialises them). Releasing the count but not the seats lets a new booking be sold with no seat left to assign; releasing seats but not the count leaves an empty seat that can never be sold.
 

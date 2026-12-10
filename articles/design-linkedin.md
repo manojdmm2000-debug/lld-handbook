@@ -213,6 +213,7 @@ One file, the whole design. The scenario builds a small network, exercises every
 ```java
 import java.time.*;
 import java.util.*;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 // ---- Members and privacy ----
 enum Visibility { EVERYONE, NETWORK, CONNECTIONS }   // NETWORK = up to 2nd degree
@@ -234,7 +235,7 @@ final class Notification {
 interface NotificationListener { void onNotification(Notification n); }
 
 class NotificationHub {
-    private final List<NotificationListener> listeners = new ArrayList<>();
+    private final List<NotificationListener> listeners = new CopyOnWriteArrayList<>();
     void subscribe(NotificationListener l) { listeners.add(l); }
     void publish(Member to, String text) {
         Notification n = new Notification(to, text);
@@ -244,11 +245,15 @@ class NotificationHub {
 
 class Inbox implements NotificationListener {
     private final Map<Member, List<String>> byMember = new LinkedHashMap<>();
-    public void onNotification(Notification n) {
+    public synchronized void onNotification(Notification n) {   // called from several services' threads
         if (!byMember.containsKey(n.to)) byMember.put(n.to, new ArrayList<String>());
         byMember.get(n.to).add(n.text);
     }
-    Map<Member, List<String>> all() { return byMember; }
+    synchronized Map<Member, List<String>> all() {
+        Map<Member, List<String>> copy = new LinkedHashMap<>();
+        for (Map.Entry<Member, List<String>> e : byMember.entrySet()) copy.put(e.getKey(), new ArrayList<>(e.getValue()));
+        return copy;
+    }
 }
 
 // ---- Connection requests (State) ----
@@ -276,17 +281,18 @@ class ConnectionRequest {
 }
 
 // ---- Graph ----
+// Every method locks the graph, so profile and feed reads are safe while ConnectionService writes.
 class SocialGraph {
     private final Map<Member, Set<Member>> adj = new HashMap<>();
-    void connect(Member a, Member b) { neighbours(a).add(b); neighbours(b).add(a); }
-    boolean connected(Member a, Member b) { return neighbours(a).contains(b); }
-    Set<Member> connections(Member m) { return Collections.unmodifiableSet(neighbours(m)); }
+    synchronized void connect(Member a, Member b) { neighbours(a).add(b); neighbours(b).add(a); }
+    synchronized boolean connected(Member a, Member b) { return neighbours(a).contains(b); }
+    synchronized Set<Member> connections(Member m) { return new LinkedHashSet<>(neighbours(m)); }   // a copy
     private Set<Member> neighbours(Member m) {
         if (!adj.containsKey(m)) adj.put(m, new LinkedHashSet<Member>());
         return adj.get(m);
     }
     // Breadth-first search, stopping at maxDepth. Returns 0 for self, -1 if farther than maxDepth.
-    int degree(Member from, Member to, int maxDepth) {
+    synchronized int degree(Member from, Member to, int maxDepth) {
         if (from.equals(to)) return 0;
         Set<Member> seen = new HashSet<>(Collections.singleton(from));
         List<Member> frontier = Collections.singletonList(from);
@@ -359,12 +365,12 @@ class FeedService {
     private final Clock clock;
     private final List<Post> posts = new ArrayList<>();
     FeedService(SocialGraph graph, Clock clock) { this.graph = graph; this.clock = clock; }
-    void post(Member author, String text) { posts.add(new Post(author, text, clock.instant())); }
+    synchronized void post(Member author, String text) { posts.add(new Post(author, text, clock.instant())); }
     List<Post> feed(Member viewer, int limit) {
-        Set<Member> sources = new HashSet<>(graph.connections(viewer));
+        Set<Member> sources = graph.connections(viewer);              // a copy, taken under the graph lock
         sources.add(viewer);
         List<Post> out = new ArrayList<>();
-        for (Post p : posts) if (sources.contains(p.author)) out.add(p);
+        synchronized (this) { for (Post p : posts) if (sources.contains(p.author)) out.add(p); }
         out.sort((a, b) -> b.at.compareTo(a.at));                    // newest first
         return out.subList(0, Math.min(limit, out.size()));
     }
@@ -384,7 +390,7 @@ class JobBoard {
     private final NotificationHub hub;
     private final Map<String, JobPosting> jobs = new LinkedHashMap<>();
     JobBoard(NotificationHub hub) { this.hub = hub; }
-    JobPosting post(Member poster, String title) {
+    synchronized JobPosting post(Member poster, String title) {   // id comes from size(), so lock the read and the put
         JobPosting j = new JobPosting("J" + (jobs.size() + 1), poster, title);
         jobs.put(j.id, j);
         return j;
@@ -534,7 +540,7 @@ Asha reaches Divya through Ben and Chen, so Divya is 3rd degree for her. Divya a
 
 The contention point is **the pair of members**. Two requests between the same two people can arrive at the same time: crossed invitations from both sides, or a double click on Connect. Each request reads "is there a request in either direction, are we already connected" and then writes. If those reads and writes interleave, both crossed requests see nothing and both become pending; or both double clicks pass the duplicate check. `ConnectionService` makes the whole check-and-act one `synchronized` step. A single lock is simple and correct; at scale you would stripe locks by the pair key (the smaller id first, so both directions map to the same lock), or use a unique database constraint on the ordered pair. See [Thread Safety](#thread-safety).
 
-The second contention point is **graph reads during writes**. The demo design uses plain `HashMap`s, which are safe only because every caller runs under the service's lock or in one thread. A real graph store serves reads from replicas or snapshots and accepts that a degree badge can be a few seconds stale.
+The second contention point is **reads during writes**. Each store guards its own state: `SocialGraph` methods are `synchronized` and `connections` returns a copy, so a profile view or feed never iterates a set that `ConnectionService` is changing; `FeedService.post` and the feed's scan share the feed's lock; `JobBoard.post` is `synchronized` like `apply`, so two jobs posted at once cannot both read the same `size()` and get the same id; the hub's listener list is a `CopyOnWriteArrayList` and `Inbox` is `synchronized`, because connection and job notifications arrive under different locks. No method holds one of these locks while calling into a service that takes another in the opposite order, so there is no deadlock. A real graph store serves reads from replicas or snapshots and accepts that a degree badge can be a few seconds stale.
 
 The demo below has 200 pairs of members inviting each other at the same moment through 8 threads, and one member double-clicking.
 

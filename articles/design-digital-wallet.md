@@ -61,7 +61,7 @@ Bank integration, KYC, fraud scoring, UPI or card rails, notifications, persiste
 | `Ledger` | Append-only list of entries; rejects an unbalanced batch | `append(batch)`, `entriesFor(txnId)` |
 | `FeePolicy`, `StandardFees` | Fee for a transaction type and amount | `feeFor(type, amount)` |
 | `IdempotencyRecord` | Request fingerprint and stored result for one key | fields `fingerprint`, `result` |
-| `WalletService` | The only class that moves money: validates, de-duplicates, locks in order, writes the ledger, updates balances | `topUp`, `withdraw`, `transfer` |
+| `WalletService` | The only class that moves money: validates (a transfer may not name a system wallet), de-duplicates, locks in order, writes the ledger, updates balances | `topUp`, `withdraw`, `transfer` |
 
 **Relationships.** `WalletService` *composes* the `Ledger`, the wallet registry and the idempotency map: none of them is shared with anything else. It *aggregates* the injected `FeePolicy`. `Ledger` *composes* its `LedgerEntry` objects, which are immutable and never removed. A `LedgerEntry` is *associated* with a wallet by id rather than by reference, so history survives even if a wallet object is replaced. `Transaction` and `LedgerEntry` are value-like records.
 
@@ -185,7 +185,7 @@ The service validates the request, then finds or creates the idempotency record 
 
 ## Code
 
-The scenario tops up Asha, pays Ben, retries the payment with the same key, reuses that key for a different amount, attempts a transfer with insufficient funds, a transfer to self, a withdrawal with a fee and a withdrawal that fails because of the fee. It ends with the ledger lines of one withdrawal and the zero-sum check.
+The scenario tops up Asha, pays Ben, retries the payment with the same key, reuses that key for a different amount, attempts a transfer with insufficient funds, a transfer to self, a withdrawal with a fee, a withdrawal that fails because of the fee, and a transfer that tries to draw on the `EXTERNAL` system wallet. It ends with the ledger lines of one withdrawal and the zero-sum check.
 
 ```java
 import java.util.ArrayList;
@@ -296,13 +296,21 @@ final class WalletService {
         wallets.put(FEES, new Wallet(FEES, true));
     }
 
-    Wallet open(String id) { Wallet w = new Wallet(id, false); wallets.put(id, w); return w; }
+    Wallet open(String id) {                         // never replaces an existing wallet, system ones included
+        Wallet w = new Wallet(id, false);
+        if (wallets.putIfAbsent(id, w) != null) throw new IllegalArgumentException("wallet exists: " + id);
+        return w;
+    }
     Wallet wallet(String id) { return wallets.get(id); }
     Ledger ledger() { return ledger; }
 
     Transaction topUp(String key, String walletId, long amount) { return execute(key, TxnType.TOP_UP, EXTERNAL, walletId, amount); }
     Transaction withdraw(String key, String walletId, long amount) { return execute(key, TxnType.WITHDRAW, walletId, EXTERNAL, amount); }
-    Transaction transfer(String key, String from, String to, long amount) { return execute(key, TxnType.TRANSFER, from, to, amount); }
+    Transaction transfer(String key, String from, String to, long amount) {
+        if (isSystem(from) || isSystem(to)) throw new IllegalArgumentException("system wallets only move through top-up, withdraw and fees");
+        return execute(key, TxnType.TRANSFER, from, to, amount);
+    }
+    private static boolean isSystem(String id) { return EXTERNAL.equals(id) || FEES.equals(id); }
 
     private Transaction execute(String key, TxnType type, String fromId, String toId, long amount) {
         if (amount <= 0) throw new IllegalArgumentException("amount must be positive");
@@ -375,6 +383,7 @@ public class Main {
         Transaction w = run("withdraw asha 200.00 [k5]", () -> svc.withdraw("k5", "asha", 20000));
         run("withdraw ben 250.00 [k6]", () -> svc.withdraw("k6", "ben", 25000));
         run("ben -> chen 100.00 [k7]", () -> svc.transfer("k7", "ben", "chen", 10000));
+        run("EXTERNAL -> chen 500.00 [k8]", () -> svc.transfer("k8", "EXTERNAL", "chen", 50000));
 
         System.out.println("-- ledger entries for the withdrawal --");
         for (LedgerEntry e : svc.ledger().entriesFor(w.id)) System.out.println(e);
@@ -398,6 +407,7 @@ asha -> asha 10.00 [k4] -> REJECTED: cannot move money to the same wallet
 withdraw asha 200.00 [k5] -> T4 WITHDRAW 200.00 fee 5.00 SUCCESS
 withdraw ben 250.00 [k6] -> T5 WITHDRAW 250.00 fee 5.00 FAILED (insufficient funds)
 ben -> chen 100.00 [k7] -> T6 TRANSFER 100.00 fee 0.00 SUCCESS
+EXTERNAL -> chen 500.00 [k8] -> REJECTED: system wallets only move through top-up, withdraw and fees
 -- ledger entries for the withdrawal --
 T4 DEBIT asha 205.00
 T4 CREDIT EXTERNAL 200.00
@@ -507,13 +517,14 @@ no wallet negative: true
 total money: 400000 (expected 400000)
 ```
 
-`awaitTermination` returning true within its timeout shows the pool finished, so no pair of threads deadlocked. The total is still exactly 4 x 1000.00, no wallet went negative, and every successful transfer wrote exactly two entries. Change the code to lock `from` then `to` and it deadlocks almost at once: in a trial run, `awaitTermination` timed out after only a handful of completed transfers, printed `false`, and the JVM never exited because the stuck threads were still waiting on each other.
+`awaitTermination` returning true within its timeout shows the pool finished, so no pair of threads deadlocked. The total is still exactly 4 x 1000.00, no wallet went negative, and every successful transfer wrote exactly two entries. Change the code to lock `from` then `to` and it can deadlock: one thread transferring A to B holds A and waits for B, while another transferring B to A holds B and waits for A. Neither can proceed, `awaitTermination` would time out and print `false`, and the stuck threads would keep the JVM from exiting.
 
 Edge cases:
 
 - Zero or negative amount: rejected before any key is recorded.
 - Transfer to the same wallet: rejected; it would also try to lock one wallet twice.
 - Unknown wallet: rejected as a validation error.
+- `EXTERNAL` or `FEES` named in a transfer: rejected, because a user could otherwise mint money from the bank wallet (which may go negative) or spend collected fees; system wallets move only through top-up, withdraw and the fee line.
 - Balance exactly equal to amount plus fee: allowed; one paisa less fails.
 - Fee on a tiny withdrawal: the 5.00 minimum can exceed the amount; the business may want a minimum withdrawal size.
 - Same key, same request, concurrently: one execution, both callers get the same `Transaction`.
@@ -524,19 +535,26 @@ Edge cases:
 
 **1. "Add a daily outgoing limit."** A `DailyLimit` checked inside the wallet locks, with an injected clock to decide what "today" is. `Ledger` and `FeePolicy` do not change. This is the Practice exercise.
 
-**2. "Notify users after each successful transaction."** Add a listener called after the locks are released and the result is stored, so a slow push service never holds a wallet lock:
+**2. "Notify users after each successful transaction."** Add a listener called after the result is stored and both the wallet locks and the idempotency record's monitor are released, so a slow push service never holds a wallet lock and a concurrent duplicate request gets its replay without waiting for the notification. Only the call that actually executed the move notifies, so a replay does not notify twice:
 
 ```java
 interface TransactionListener {
     void onCompleted(Transaction t);
 }
 
-// in WalletService.execute, after rec.result = move(...):
-if (rec.result.status == TxnStatus.SUCCESS) {
+// in WalletService.execute, replacing the synchronized block:
+Transaction result;
+boolean executedHere = false;
+synchronized (rec) {
+    if (rec.result == null) { rec.result = move(key, type, from, to, amount); executedHere = true; }
+    result = rec.result;
+}
+if (executedHere && result.status == TxnStatus.SUCCESS) {          // outside every lock
     for (TransactionListener l : listeners) {
-        try { l.onCompleted(rec.result); } catch (RuntimeException e) { /* log, never undo */ }
+        try { l.onCompleted(result); } catch (RuntimeException e) { /* log, never undo */ }
     }
 }
+return result;
 ```
 
 That is [Observer](#observer) placed after the commit, with the transfer code untouched.

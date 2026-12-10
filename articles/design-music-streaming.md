@@ -155,9 +155,9 @@ classDiagram
 
 ## Patterns and why
 
-**State, in `PlayerState` with `StoppedState`, `PlayingState` and `PausedState`.** Each control is legal in some states only. The interface's default methods refuse and log; each state overrides the controls it accepts and returns the next state. `PlayingState.trackEnded` and `PlayingState.next` both ask the player to start the next song, and fall back to `StoppedState` when the queue is exhausted. A new `BufferingState` (waiting for the network) would be one class plus the transitions into it. See [State](#state).
+**State, in `PlayerState` with `StoppedState`, `PlayingState` and `PausedState`.** Each control is legal in some states only. The interface's default methods refuse and log each user control (`play`, `pause`, `stop`, `next`); the default `trackEnded` silently returns the current state, because it is an event from the audio engine rather than a request, and only `PlayingState` has a track that can end. Each state overrides the controls it accepts and returns the next state. `PlayingState.trackEnded` and `PlayingState.next` both ask the player to start the next song, and fall back to `StoppedState` when the queue is exhausted. A new `BufferingState` (waiting for the network) would be one class plus the transitions into it. See [State](#state).
 
-**Strategy, in `PlayOrder` with `SequentialOrder` and `ShuffleOrder`.** The queue does not know how the order is produced; it asks its `PlayOrder` for an index list at load time and again at the start of each lap under repeat ALL, which is why a shuffled repeat ALL plays a fresh shuffle each lap. A "smart shuffle" that avoids two songs by the same artist back to back is a new class, not an edit to the queue: the **Open/Closed Principle** in practice. See [Strategy](#strategy).
+**Strategy, in `PlayOrder` with `SequentialOrder` and `ShuffleOrder`.** The queue does not know how the order is produced; it asks its `PlayOrder` for an index list at load time, for the unplayed rest of the lap when the user switches order mid-queue, and again at the start of each lap under repeat ALL, which is why a shuffled repeat ALL plays a fresh shuffle each lap. A "smart shuffle" that avoids two songs by the same artist back to back is a new class, not an edit to the queue: the **Open/Closed Principle** in practice. See [Strategy](#strategy).
 
 **Tier rules as data, in `SubscriptionTier`.** Each enum constant carries its limits. The player asks `tier.onDemand`, `tier.skipsPerSession` and `tier.adEvery`, so there is no `if (tier == FREE)` anywhere. Adding a STUDENT tier with 6 skips and no ads is one line. This is not a GoF pattern, but it is the move that keeps tier logic from spreading into every state class.
 
@@ -277,7 +277,15 @@ class PlaybackQueue {
     private PlayOrder playOrder = new SequentialOrder();
 
     void load(List<Song> list) { songs.clear(); songs.addAll(list); upNext.clear(); order = playOrder.arrange(songs.size()); pos = -1; current = null; }
-    void setOrder(PlayOrder o) { playOrder = o; order = o.arrange(songs.size()); pos = -1; }
+    // Switching order mid-queue: songs already played this lap keep their place, only the unplayed rest is rearranged
+    void setOrder(PlayOrder o) {
+        playOrder = o;
+        List<Integer> rest = new ArrayList<>(order.subList(pos + 1, order.size()));
+        Collections.sort(rest);                                     // playlist order, so sequential means "as listed"
+        List<Integer> next = new ArrayList<>(order.subList(0, pos + 1));
+        for (int i : o.arrange(rest.size())) next.add(rest.get(i));
+        order = next;                                               // pos unchanged: the current song keeps playing
+    }
     void playNext(Song s) { upNext.addFirst(s); }
     Song current() { return current; }
 
@@ -567,7 +575,7 @@ Edge cases to mention:
 - **Song removed from the catalog while queued:** skip it at `advance` time (licensing changes happen); do not fail the whole queue.
 - **Tier change mid-session:** the player reads `user.tier` on every action, so an upgrade lifts limits immediately and a downgrade applies from the next action.
 - **"Play next" twice:** the most recent request plays first (`addFirst`), which matches how most players behave; state the choice.
-- **Shuffle toggled mid-song:** the current song continues; the new order applies from the next song.
+- **Shuffle toggled mid-song:** the current song continues and the cursor stays on it; `setOrder` keeps the songs already played this lap in place and rearranges only the unplayed rest, so nothing replays and nothing is dropped.
 
 ## Follow-ups interviewers ask
 

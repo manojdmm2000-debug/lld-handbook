@@ -29,7 +29,7 @@ summary: Sell a big concert under a demand burst with per-tier inventory counter
 ### Functional
 
 - Define an event with tiers, each with a price and a capacity, and a per-user ticket limit.
-- `request(requestId, user, tier, qty)`: hold `qty` tickets in the tier, or waitlist the user if sold out, or refuse if over the limit or invalid. Same request id, same answer.
+- `request(requestId, user, tier, qty)`: hold `qty` tickets in the tier, or waitlist the user if sold out or others are already waiting, or refuse if over the limit or invalid. Same request id, same answer.
 - `pay(holdId)`: confirm a live hold; refuse an expired one.
 - Expire unpaid holds after 10 minutes, return the tickets to the tier, release the user's quota, and offer the tickets to the waitlist in FIFO order.
 - Notify a waitlisted user when tickets are held for them.
@@ -124,6 +124,7 @@ classDiagram
         -ConcurrentHashMap~String,PurchaseResult~ byRequestId
         -ConcurrentHashMap~String,Hold~ holds
         -Map~String,Deque~ waitlists
+        -Map~String,AtomicInteger~ waiting
         +request(String requestId, String user, String tierName, int qty) PurchaseResult
         +pay(String holdId) Hold
         +sweepExpired()
@@ -178,11 +179,11 @@ sequenceDiagram
     Ids-->>Fan: HELD H2 (stored, no work)
 ```
 
-The order is: deduplicate by request id, reserve the user's quota, take from the tier. Quota comes first because it is private and cheap to undo, while the tier counter is the shared hot spot; a request refused for the limit never touches inventory. If the tier cannot supply the quantity, the service takes the waitlist lock, tries the tier once more (tickets may have come back in the meantime), and only then releases the quota and appends the user to the waitlist. The second call with the same id never reaches the quota or the tier.
+The order is: deduplicate by request id, reserve the user's quota, take from the tier, but only if nobody is waiting for that tier (a lock-free read of a per-tier waiting count). Quota comes first because it is private and cheap to undo, while the tier counter is the shared hot spot; a request refused for the limit never touches inventory. If people are waiting, or the tier cannot supply the quantity, the service takes the waitlist lock, tries the tier once more (tickets may have come back in the meantime), and only then releases the quota and appends the user to the waitlist. The second call with the same id never reaches the quota or the tier.
 
 ## Code
 
-One file, the whole design. The scenario: a VIP tier of 4 and a GA tier of 6 with a limit of 4 per user; a retried request; a request over the limit; a sell-out with two fans waitlisted; an invalid quantity; one hold paid and one abandoned; the sweep returning the abandoned tickets and offering one to the waitlist head; a payment on an expired hold; and the limit applying across tiers.
+One file, the whole design. The scenario: a VIP tier of 4 and a GA tier of 6 with a limit of 4 per user; a retried request; a request over the limit; a sell-out with two fans waitlisted; an invalid quantity; one hold paid and one abandoned; the sweep returning the abandoned tickets and offering one to the waitlist head; a payment on an expired hold; a newcomer who must queue behind the waitlist even though a ticket is free; and the limit applying across tiers.
 
 ```java
 import java.time.*;
@@ -274,12 +275,13 @@ class TicketingService {
     private final ConcurrentHashMap<String, PurchaseResult> byRequestId = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, Hold> holds = new ConcurrentHashMap<>();
     private final Map<String, Deque<WaitEntry>> waitlists = new HashMap<>();
+    private final Map<String, AtomicInteger> waiting = new HashMap<>();   // queue sizes, written under the waitlist lock
     private final AtomicInteger seq = new AtomicInteger();
 
     TicketingService(Event event, Clock clock, OfferListener listener) {
         this.event = event; this.clock = clock; this.listener = listener;
         this.quota = new UserQuota(event.perUserLimit);
-        for (String t : event.tiers.keySet()) waitlists.put(t, new ArrayDeque<WaitEntry>());
+        for (String t : event.tiers.keySet()) { waitlists.put(t, new ArrayDeque<WaitEntry>()); waiting.put(t, new AtomicInteger()); }
     }
 
     /** Idempotent: the same requestId always gets the first answer, and runs the work once. */
@@ -292,13 +294,15 @@ class TicketingService {
         if (tier == null || qty <= 0) return new PurchaseResult(Outcome.INVALID, null, "bad tier or quantity");
         if (!quota.tryReserve(user, qty))
             return new PurchaseResult(Outcome.LIMIT_EXCEEDED, null, "max " + event.perUserLimit + " per user");
-        if (tier.tryTake(qty)) return new PurchaseResult(Outcome.HELD, newHold(user, tier, qty), "");
+        if (waiting.get(tierName).get() == 0 && tier.tryTake(qty))   // lock-free while nobody waits
+            return new PurchaseResult(Outcome.HELD, newHold(user, tier, qty), "");
         synchronized (waitlists) {                           // same lock as promotion: no lost wake-up
             Deque<WaitEntry> q = waitlists.get(tierName);
             if (q.isEmpty() && tier.tryTake(qty))            // tickets came back while we decided
                 return new PurchaseResult(Outcome.HELD, newHold(user, tier, qty), "");
             quota.release(user, qty);                        // waiting does not count against the limit
-            q.add(new WaitEntry(user, qty));
+            q.add(new WaitEntry(user, qty));                 // people waiting: join behind them, never jump
+            waiting.get(tierName).incrementAndGet();
             return new PurchaseResult(Outcome.WAITLISTED, null, "position " + q.size());
         }
     }
@@ -339,11 +343,12 @@ class TicketingService {
     private void promoteWaitlist(Tier tier) {
         synchronized (waitlists) {
             Deque<WaitEntry> q = waitlists.get(tier.name);
+            AtomicInteger n = waiting.get(tier.name);
             while (!q.isEmpty()) {
                 WaitEntry w = q.peek();
-                if (!quota.tryReserve(w.user, w.qty)) { q.poll(); continue; }   // over limit now: drop
+                if (!quota.tryReserve(w.user, w.qty)) { q.poll(); n.decrementAndGet(); continue; } // over limit now: drop
                 if (!tier.tryTake(w.qty)) { quota.release(w.user, w.qty); break; } // strict FIFO: head waits
-                q.poll();
+                q.poll(); n.decrementAndGet();
                 listener.offered(newHold(w.user, tier, w.qty));
             }
         }
@@ -396,10 +401,12 @@ public class Main {
         System.out.println("  pay -> " + svc.pay(b.hold.id));
         System.out.println("  pay -> " + svc.pay(offers.get(0).id));
         System.out.println("  VIP left " + vip.available() + ", waitlist " + svc.waitlist("VIP"));
+        req("r7", "u6", "VIP", 1);                      // newcomer: the free ticket is u4's to wait for
+        System.out.println("  VIP left " + vip.available() + ", waitlist " + svc.waitlist("VIP"));
 
         System.out.println("u1 tries GA after VIP:");
-        req("r7", "u1", "GA", 2);                       // 2 VIP + 2 GA = 4, allowed
-        req("r8", "u1", "GA", 1);                       // fifth ticket
+        req("r8", "u1", "GA", 2);                       // 2 VIP + 2 GA = 4, allowed
+        req("r9", "u1", "GA", 1);                       // fifth ticket
         System.out.println("  GA left " + ga.available());
     }
 }
@@ -421,19 +428,21 @@ u1 pays, u2 walks away:
   pay -> H2(u2 2xVIP EXPIRED)
   pay -> H3(u3 1xVIP CONFIRMED)
   VIP left 1, waitlist [u4x2]
+  r7 u6 1xVIP -> WAITLISTED position 2
+  VIP left 1, waitlist [u4x2, u6x1]
 u1 tries GA after VIP:
-  r7 u1 2xGA -> HELD H4
-  r8 u1 1xGA -> LIMIT_EXCEEDED max 4 per user
+  r8 u1 2xGA -> HELD H4
+  r9 u1 1xGA -> LIMIT_EXCEEDED max 4 per user
   GA left 4
 ```
 
-The retry of `r1` returns `H1` again without touching the counter. `r2` fails because u1 already holds 2 and asks for 3 more. When the sweep expires `H2`, two VIP tickets return: u3, first in line, wants 1 and gets hold `H3`; u4 wants 2 but only 1 is left, so under strict FIFO u4 stays at the head and the ticket stays available. Paying `H2` afterwards is refused because it is already expired. The last two requests show that the limit is per event, not per tier.
+The retry of `r1` returns `H1` again without touching the counter. `r2` fails because u1 already holds 2 and asks for 3 more. When the sweep expires `H2`, two VIP tickets return: u3, first in line, wants 1 and gets hold `H3`; u4 wants 2 but only 1 is left, so under strict FIFO u4 stays at the head and the ticket stays available. Paying `H2` afterwards is refused because it is already expired. Newcomer u6 then asks for 1 VIP; a ticket is free, but because someone is waiting the request joins the waitlist behind u4 instead of taking it, so returned tickets go to the waitlist before new arrivals. The last two requests show that the limit is per event, not per tier.
 
 > **Watch out:** Do not count waitlisted tickets against the user's limit, and do not keep quota for expired holds. Both bugs are invisible in a happy-path test and both lock real fans out of a sale they are entitled to.
 
 ## Concurrency and edge cases
 
-Three things are contended. **The tier counter**, hit by every buyer: handled by the CAS loop, which never oversells and never blocks. **One user's quota**, hit by parallel requests from the same account (several tabs, a script): `UserQuota.tryReserve` uses `ConcurrentHashMap.compute`, which runs the check-and-add for one key atomically, so two requests cannot both see "2 used" and both add 2. **One request id**, hit by retries: `computeIfAbsent` runs the attempt at most once per id. The waitlist uses a plain lock, but only on the sold-out path and during promotion, never on the hot path. See [Concurrent Collections](#concurrent-collections).
+Three things are contended. **The tier counter**, hit by every buyer: handled by the CAS loop, which never oversells and never blocks. **One user's quota**, hit by parallel requests from the same account (several tabs, a script): `UserQuota.tryReserve` uses `ConcurrentHashMap.compute`, which runs the check-and-add for one key atomically, so two requests cannot both see "2 used" and both add 2. **One request id**, hit by retries: `computeIfAbsent` runs the attempt at most once per id. The waitlist uses a plain lock, but only when a tier is sold out or already has people waiting, and during promotion. The hot path reads the tier's waiting count, an `AtomicInteger` written only under that lock, and takes no lock while it is zero. See [Concurrent Collections](#concurrent-collections).
 
 The demo runs 1,000 fans each asking for 2 tickets from a tier of 500, with every request sent twice in shuffled order on 32 threads, then one user firing 10 parallel requests of 2 against a limit of 4.
 
@@ -540,8 +549,8 @@ Edge cases to mention:
 - **Retry with the same request id:** same answer; never more tickets. A *new* id is a new request.
 - **Same request id with different parameters:** the stored answer wins. Production systems also store a hash of the parameters and reject a mismatch.
 - **Quantity zero, negative or above the limit; unknown tier:** `INVALID` or `LIMIT_EXCEEDED` before touching inventory.
-- **Tickets return while a request is deciding to waitlist:** the re-check under the waitlist lock catches it, so no fan waits for tickets that are sitting free.
-- **Head of the waitlist wants more than is free:** strict FIFO keeps them at the head of the waitlist. An alternative is to skip to the next entry that fits, which sells faster but is less fair; state which you chose. Note one gap in this version: a brand-new request still tries `tier.tryTake` first, so it can take a leftover ticket the head is too large to use. To close that gap, send every request for a tier to the waitlist whenever its queue is non-empty, at the cost of taking the waitlist lock on the hot path during a sell-out.
+- **Tickets return while a request is deciding to waitlist:** the re-check under the waitlist lock catches it, so no fan joins an empty waitlist while tickets they could take are sitting free.
+- **Head of the waitlist wants more than is free:** strict FIFO keeps them at the head of the waitlist, and the leftover tickets stay free for them. A brand-new request does not take those tickets: while the tier's waiting count is non-zero it skips `tryTake`, takes the waitlist lock, re-checks that the queue is still non-empty, and joins the back of the line (u6 in the demo). The cost is the waitlist lock on every request for that tier until its queue drains; once it is empty the path is lock-free again. A request that read a zero count just before someone joined may still take tickets; that is ordinary ordering between concurrent arrivals, not a jump over someone who was already waiting. An alternative is to skip to the next entry that fits, which sells faster but is less fair; state which you chose.
 - **Waitlisted user has since bought elsewhere and would exceed the limit:** dropped from the waitlist during promotion.
 - **Payment racing the expiry sweep:** both synchronize on the hold and check its status, so exactly one wins.
 
@@ -714,7 +723,7 @@ tick 4 admitted [], passes valid: eve fay
 | Inventory | `AtomicInteger` per tier, CAS decrement that never goes negative |
 | Per-user limit | Atomic `compute` per user; counts held and paid; released on expiry |
 | Idempotency | Client request id, `computeIfAbsent`, stored result |
-| Order | Dedupe, reserve quota, take inventory, else waitlist |
+| Order | Dedupe, reserve quota, take inventory only if nobody waits, else waitlist |
 | Holds | 10-minute expiry, injected clock, sweep returns tickets |
 | Waitlist | FIFO per tier, promoted on return, notified via listener |
 | Burst | Waiting room and sharded counters in front of the hot path |

@@ -187,7 +187,7 @@ The brokerage first checks and blocks funds at the order's limit price, so the o
 
 ## Code
 
-Ben and Chen post sell orders at three prices. Asha's limit buy sweeps two levels, a sell for shares she does not have and an oversized buy are rejected, Dev rests a bid, Asha's market buy walks two levels, Chen's market sell hits Dev's bid, Ben cancels a resting order and fails to cancel a filled one, and a market buy fails because the ask side is empty.
+Ben and Chen post sell orders at three prices. Asha's limit buy sweeps two levels, a sell for shares she does not have and an oversized buy are rejected, Dev rests a bid, Asha's market buy walks two levels, Chen's market sell hits Dev's bid, Ben cancels a resting order and fails to cancel a filled one and an unknown one, and a market buy fails because the ask side is empty.
 
 ```java
 import java.util.ArrayList;
@@ -347,6 +347,7 @@ final class Brokerage {
 
     synchronized void cancel(long orderId) {
         Order o = orders.get(orderId);
+        if (o == null) throw new IllegalArgumentException("unknown order " + orderId);
         o.cancel();                                           // throws if already final
         release(o);
     }
@@ -407,6 +408,11 @@ public class Main {
         } catch (IllegalStateException e) {
             System.out.println("Ben cancels #1 -> REJECTED: " + e.getMessage());
         }
+        try {
+            b.cancel(99);
+        } catch (IllegalArgumentException e) {
+            System.out.println("Ben cancels #99 -> REJECTED: " + e.getMessage());
+        }
         place("Dev", Side.BUY, OrderType.MARKET, 0, 10);        // book has no asks left
 
         System.out.println("-- book --");
@@ -448,6 +454,7 @@ Chen SELL MARKET 40
   -> #7 Chen SELL MARKET 40 INFY FILLED (filled 40)
 Ben cancels #3
 Ben cancels #1 -> REJECTED: order 1 is FILLED
+Ben cancels #99 -> REJECTED: unknown order 99
 Dev BUY MARKET 10
   -> REJECTED: no liquidity for market BUY
 -- book --
@@ -600,6 +607,7 @@ Edge cases:
 - Market order with no opposite side: rejected before any funds are blocked.
 - Market order larger than available liquidity within the protection price: the remainder is cancelled and its block released.
 - Cancel of a filled or cancelled order: rejected by `Order.cancel`, nothing is released twice.
+- Cancel of an unknown order id: rejected by `Brokerage.cancel` with an `IllegalArgumentException`, like any other bad request.
 - Cancelled orders inside a heap: removed lazily when they reach the top, so cancel is O(1) and the next match skips them.
 - Self-trade (a user's buy matching their own sell): allowed here; many venues prevent it, which is a check in the matching loop.
 - Price improvement: blocked at the limit, charged at the trade price, the difference released.

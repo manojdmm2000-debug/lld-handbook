@@ -58,7 +58,8 @@ Payment processing, inventory of ingredients, staff scheduling, delivery and tak
 | `SmallestFitStrategy` | Smallest table that seats the party | `choose` |
 | `MenuComponent` | Composite interface for items and sections | `print`, `find` |
 | `MenuItem`, `MenuSection` | Leaf with a price; container of components | `print`, `find`, `add` |
-| `Order`, `OrderItem` | Immutable record of what a table ordered | `total` |
+| `Order` | Immutable record of what a table ordered: id, table and an unmodifiable list of items | none (data only) |
+| `OrderItem` | One menu item and its quantity | `total` |
 | `KitchenTicket` | Holds an order's status; moves it forward under a lock; notifies listeners | `advance`, `cancel` |
 | `TicketStatus` | Enum State: each constant knows its only next status and whether it can be cancelled | `next`, `cancellable` |
 | `TicketListener` | Observer interface for status changes | `statusChanged` |

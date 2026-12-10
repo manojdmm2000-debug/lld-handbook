@@ -186,7 +186,14 @@ sequenceDiagram
     Res->>St: BookedState.checkIn
     St-->>Res: CheckedInState
     Guest->>H: addCharge("R1", minibar, 850.00)
-    Guest->>H: checkOut("R1")
+    H->>Res: addCharge(Charge minibar)
+    Res->>St: CheckedInState.addCharge
+    St-->>Res: CheckedInState (charge in extras)
+    Guest->>H: addCharge("R1", room service, 1200.00)
+    H->>Res: addCharge(Charge room service)
+    Res->>St: CheckedInState.addCharge
+    St-->>Res: CheckedInState (charge in extras)
+    Guest->>H: checkOut("R1") on the 13th
     H->>Res: checkOut()
     Res->>St: CheckedInState.checkOut
     St->>Res: buildInvoice()

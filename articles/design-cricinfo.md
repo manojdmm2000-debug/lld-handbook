@@ -45,15 +45,15 @@ summary: A live cricket scoring system where ball-by-ball events are the only so
 
 ### Out of scope
 
-Fielder names on catches, run-outs of the non-striker, penalty runs, declarations and follow-ons, rain rules, player profiles and statistics across matches, persistence and the HTTP layer.
+Fielder names on catches, run-outs of the non-striker, penalty runs, declarations and follow-ons, the match clock (so a Test here ends in a result or a tie, never a draw), rain rules, player profiles and statistics across matches, persistence and the HTTP layer.
 
 ## Entities and responsibilities
 
 | Class | Responsibility | Key methods |
 |---|---|---|
-| `Match` | Holds the format, teams and innings sequence; sets the target; computes the result | `startInnings`, `subscribe`, `result` |
+| `Match` | Holds the format, teams and innings sequence; asks the format how many innings each side bats; sets the target for the last innings; decides when the match is over and the result | `startInnings`, `subscribe`, `over`, `result` |
 | `Team`, `Player` | Squad and names | fields only |
-| `MatchFormat` | Strategy: overs per innings, bowler quota, powerplay overs | `oversPerInnings`, `maxOversPerBowler`, `isPowerplay` |
+| `MatchFormat` | Strategy: overs per innings, bowler quota, powerplay overs, innings per side | `oversPerInnings`, `maxOversPerBowler`, `isPowerplay`, `inningsPerSide` |
 | `LimitedOvers`, `TestMatch` | Concrete formats; `LimitedOvers.t20()` and `odi()` are factories | same |
 | `Event` | Interface for everything that happens; knows how to apply itself to a scorecard | `applyTo` |
 | `OverStarted`, `BatterIn`, `Delivery` | The event types; `Delivery` holds runs, extra, extra runs and dismissal | `applyTo`, `legal` |
@@ -74,6 +74,7 @@ classDiagram
         -List innings
         +startInnings(Team batting, Player opener1, Player opener2) Innings
         +subscribe(MatchListener l)
+        +over() boolean
         +result() String
     }
     class Team {
@@ -89,6 +90,7 @@ classDiagram
         +oversPerInnings() int
         +maxOversPerBowler() int
         +isPowerplay(int overIndex) boolean
+        +inningsPerSide() int
     }
     class LimitedOvers {
         +t20() LimitedOvers
@@ -155,7 +157,7 @@ classDiagram
 
 **Event sourcing, in `Event`, `Innings.log` and `Scorecard.replay`.** The log of events is the only state that is written; the scorecard is a fold over it. That makes corrections a replay instead of a hunt for every field a ball touched, makes new views (fall of wickets, partnerships, run rate graphs) new folds over the same log, and gives an audit trail for free. Each event type carries its own `applyTo`, so adding an event (say, `PenaltyRuns`) does not touch the others. This is not a GoF pattern, but it is the core of the answer.
 
-**Strategy, in `MatchFormat` with `LimitedOvers` and `TestMatch`.** The rules that differ between formats are few and well defined: overs per innings, bowler quota, powerplay overs, number of innings. `Innings` asks the strategy instead of switching on a format name, so a new format (The Hundred with 100-ball innings, or a 10-over league) is a new class or factory, which is the **Open/Closed Principle**. See [Strategy](#strategy).
+**Strategy, in `MatchFormat` with `LimitedOvers` and `TestMatch`.** The rules that differ between formats are few and well defined: overs per innings, bowler quota, powerplay overs, number of innings. `Innings` asks the strategy for the first three and `Match` asks it for the innings count, instead of either switching on a format name, so a new format (The Hundred with 100-ball innings, or a 10-over league) is a new class or factory, which is the **Open/Closed Principle**. See [Strategy](#strategy).
 
 **Observer, in `MatchListener` and `Commentary`.** Commentary, the live scoreboard and wicket alerts react to the same events but must not be known by `Innings`. Listeners receive the event and the resulting scorecard after the event is committed. See [Observer](#observer).
 
@@ -190,7 +192,7 @@ The scorer opens over 2 with Finn; the innings checks the bowler against the for
 
 ## Code
 
-One file, the whole design. The scenario plays a two-over match: a wide, a wicket, a ball refused while no batter is in, a bowler refused for consecutive overs, a correction from four runs to four leg byes, a ball refused after the innings ends, a chase that stops when the target is passed, a full rebuild from the log, and the result.
+One file, the whole design. The scenario plays a two-over match: a wide, a wicket, a ball refused while no batter is in, a bowler refused for consecutive overs, a correction from four runs to four leg byes, a ball refused after the innings ends, a chase that stops when the target is passed, a full rebuild from the log, the result, and a third innings refused because a limited-overs format has one innings per side.
 
 ```java
 import java.util.*;
@@ -212,6 +214,7 @@ interface MatchFormat {
     int oversPerInnings();            // 0 = unlimited
     int maxOversPerBowler();          // 0 = unlimited
     boolean isPowerplay(int overIndex);
+    int inningsPerSide();             // 1 for T20 and ODI, 2 for Test
 }
 
 class LimitedOvers implements MatchFormat {
@@ -225,6 +228,7 @@ class LimitedOvers implements MatchFormat {
     public int oversPerInnings() { return overs; }
     public int maxOversPerBowler() { return bowlerCap; }
     public boolean isPowerplay(int overIndex) { return overIndex < powerplayOvers; }
+    public int inningsPerSide() { return 1; }
 }
 
 class TestMatch implements MatchFormat {
@@ -232,6 +236,7 @@ class TestMatch implements MatchFormat {
     public int oversPerInnings() { return 0; }
     public int maxOversPerBowler() { return 0; }
     public boolean isPowerplay(int overIndex) { return false; }
+    public int inningsPerSide() { return 2; }
 }
 
 // ---- Events: the only thing ever stored ----
@@ -403,23 +408,36 @@ class Match {
     Match(MatchFormat format, Team home, Team away) { this.format = format; this.home = home; this.away = away; }
     void subscribe(MatchListener l) { listeners.add(l); }
 
+    private int totalInnings() { return 2 * format.inningsPerSide(); }   // 2 for T20/ODI, 4 for a Test
+    private Team other(Team t) { return t == home ? away : home; }
+    private int runs(Team t) { int r = 0; for (Innings i : innings) if (i.batting == t) r += i.scorecard().total; return r; }
+
     Innings startInnings(Team batting, Player opener1, Player opener2) {
+        if (over()) throw new ScoringException("match is over");
         if (!innings.isEmpty() && !current().complete()) throw new ScoringException("current innings still in progress");
-        if (innings.size() == 2) throw new ScoringException("both innings played");
-        Integer target = innings.isEmpty() ? null : current().scorecard().total + 1;
+        if (!innings.isEmpty() && batting == current().batting) throw new ScoringException("sides alternate (no follow-on)");
+        // Only the last innings of the match chases a target: everything the other side scored, minus own earlier runs.
+        Integer target = innings.size() == totalInnings() - 1 ? runs(other(batting)) - runs(batting) + 1 : null;
         Innings inn = new Innings(batting, format, target, listeners, opener1, opener2);
         innings.add(inn);
         return inn;
     }
     Innings current() { return innings.get(innings.size() - 1); }
 
+    // Over when every innings is played, or (Test) when the side batting third is all out still behind: an innings defeat.
+    boolean over() {
+        if (innings.isEmpty() || !current().complete()) return false;
+        return innings.size() == totalInnings()
+                || (innings.size() == totalInnings() - 1 && runs(current().batting) < runs(other(current().batting)));
+    }
+
     String result() {
-        if (innings.size() < 2 || !current().complete()) return "in progress";
-        Scorecard first = innings.get(0).scorecard(), second = current().scorecard();
-        Team chasing = current().batting, defending = chasing == home ? away : home;
-        if (second.total > first.total)
-            return chasing.name + " won by " + (chasing.squad.size() - 1 - second.wickets) + " wickets";
-        if (second.total < first.total) return defending.name + " won by " + (first.total - second.total) + " runs";
+        if (!over()) return "in progress";
+        Team last = current().batting, rival = other(last);
+        int lastRuns = runs(last), rivalRuns = runs(rival);
+        if (innings.size() < totalInnings()) return rival.name + " won by an innings and " + (rivalRuns - lastRuns) + " runs";
+        if (lastRuns > rivalRuns) return last.name + " won by " + (last.squad.size() - 1 - current().scorecard().wickets) + " wickets";
+        if (lastRuns < rivalRuns) return rival.name + " won by " + (rivalRuns - lastRuns) + " runs";
         return "tie";
     }
 }
@@ -432,7 +450,8 @@ public class Main {
     public static void main(String[] args) {
         MatchFormat demo = new LimitedOvers("Two-over demo", 2, 1, 1);
         System.out.println("T20: " + LimitedOvers.t20().oversPerInnings() + " overs, ODI: " + LimitedOvers.odi().oversPerInnings()
-                + " overs, Test: unlimited=" + (new TestMatch().oversPerInnings() == 0));
+                + " overs, Test: unlimited=" + (new TestMatch().oversPerInnings() == 0) + ", innings per side "
+                + LimitedOvers.t20().inningsPerSide() + "/" + LimitedOvers.odi().inningsPerSide() + "/" + new TestMatch().inningsPerSide());
         Team lions = new Team("Lions", "Arjun", "Bilal", "Chetan", "Dev");
         Team hawks = new Team("Hawks", "Ewan", "Finn", "Gus", "Hugo");
         final Match match = new Match(demo, lions, hawks);
@@ -469,12 +488,13 @@ public class Main {
         Scorecard rebuilt = Scorecard.replay(first.log());
         System.out.println("Lions rebuilt from " + first.log().size() + " events: " + rebuilt.total + "/" + rebuilt.wickets);
         System.out.println("Result: " + match.result());
+        attempt("a third innings", () -> match.startInnings(lions, l.get(0), l.get(3)));
     }
 }
 ```
 
 ```output
-T20: 20 overs, ODI: 50 overs, Test: unlimited=true
+T20: 20 overs, ODI: 50 overs, Test: unlimited=true, innings per side 1/1/2
 == Lions bat, Two-over demo ==
   over 1 (powerplay), Ewan to bowl
   0.1 1 run  -> 1/0
@@ -521,9 +541,10 @@ T20: 20 overs, ODI: 50 overs, Test: unlimited=true
     Chetan  0.2-10-0
 Lions rebuilt from 18 events: 25/1
 Result: Hawks won by 2 wickets
+  refused a third innings: match is over
 ```
 
-Check the projection by hand: Lions scored 14 in the first over (1, 4, a wide, 0, the wicket, 2, 6) and 11 in the second, of which 4 are leg byes, so extras are 5 and Finn's figures show 7 runs conceded, because byes and leg byes are not charged to the bowler. Chetan faced the corrected ball, so he has 6 balls but no runs from it. The rebuild from 18 events (2 openers, 2 overs, 13 deliveries, 1 new batter) gives the same 25/1 as the live projection. Hawks passed the target off the eighth legal ball, so the innings and the match ended there.
+Check the projection by hand: Lions scored 14 in the first over (1, 4, a wide, 0, the wicket, 2, 6) and 11 in the second, of which 4 are leg byes, so extras are 5 and Finn's figures show 7 runs conceded, because byes and leg byes are not charged to the bowler. Chetan faced the corrected ball, so he has 6 balls but no runs from it. The rebuild from 18 events (2 openers, 2 overs, 13 deliveries, 1 new batter) gives the same 25/1 as the live projection. Hawks passed the target off the eighth legal ball, so the innings and the match ended there; with `inningsPerSide()` returning 1, `Match` refuses a third innings. With `TestMatch` the same code allows four innings, sets a target only for the fourth, and ends the match early if the side batting third is all out still behind (an innings win).
 
 > **Watch out:** Do not update batter, bowler and team totals in three separate places "for speed". The moment a correction arrives you have to undo all three consistently, and one will be missed. Derive all of them in one `applyTo`, and if replay ever becomes slow, snapshot the projection every over and replay from the last snapshot.
 
@@ -660,7 +681,7 @@ class MilestoneNotifier implements MatchListener {
 }
 ```
 
-**4. "Support Test matches with two innings each, follow-on and declarations."** `Match` asks the format how many innings each side has and whose turn it is; `Declared` and `FollowOnEnforced` become events. `Delivery.applyTo` does not change.
+**4. "Add follow-on and declarations to Tests."** Two innings per side already work: `Match` asks `inningsPerSide()` how many innings to allow and sets a target only for the last one. What is missing is changing the batting order and ending an innings by choice: `Declared` and `FollowOnEnforced` become events, `Innings.complete()` also checks for a declaration, and `Match` lets the same side bat again after a follow-on (it currently refuses that, since sides must alternate). `Delivery.applyTo` does not change.
 
 **5. "Correct a ball from three overs ago."** Replace the event at its position and replay, or better, append a `Correction(seq, newDelivery)` event and let the projection use the corrected version. The second keeps the log append-only and auditable.
 
@@ -686,7 +707,7 @@ Every number on a scorecard is a function of the balls bowled, so storing balls 
 The last event is replaced and the scorecard is rebuilt by replaying the log, so every derived number (total, extras, batter and bowler figures) is right by construction. In production you would append a correction event instead, to keep the log append-only.
 
 **Q: Where do T20, ODI and Test differ, and how is that modelled?**
-In overs per innings, bowler quota, powerplay overs and the number of innings per side. The first three sit behind a `MatchFormat` strategy that `Innings` consults, so the engine never checks a format name; the innings count becomes one more method on the same strategy, asked by `Match`, when Tests are added (follow-up 4).
+In overs per innings, bowler quota, powerplay overs and the number of innings per side. All four sit behind the `MatchFormat` strategy: `Innings` asks for the over limit, quota and powerplay, and `Match` asks `inningsPerSide()` (1 for T20 and ODI, 2 for Test) to decide how many innings to allow, which innings chases a target, and when the match is over. The engine never checks a format name.
 
 **Q: Why is there no `Over` class?**
 An over is a span of events, started by `OverStarted` and ended by the sixth legal delivery. A container class would duplicate what the log already says and could disagree with it. Per-over totals are part of the projection when a view needs them.
@@ -805,7 +826,7 @@ The first stand is 6 runs in 4 balls because the wide added a run but no ball. N
 | Shape | Append-only ball log plus projections |
 | Source of truth | Events (`OverStarted`, `BatterIn`, `Delivery`); scorecard is derived |
 | Corrections | Replace or append a correction, then replay |
-| Format rules | `MatchFormat` strategy: overs, bowler quota, powerplay (innings count added for Tests) |
+| Format rules | `MatchFormat` strategy: overs, bowler quota, powerplay, innings per side (1 limited-overs, 2 Test) |
 | Commentary | Observer on committed events |
 | Cricket rules | Wides and no-balls are not legal balls; byes not charged to the bowler; odd runs rotate strike |
 | Concurrency | Single writer, idempotent by ball sequence; readers get immutable snapshots via `volatile` |

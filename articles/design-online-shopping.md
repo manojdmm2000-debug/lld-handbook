@@ -59,7 +59,7 @@ Reviews and ratings, recommendations, wishlists, multiple sellers and warehouses
 | `DiscountStrategy` | Strategy: discount for a subtotal, or refuse | `discount` |
 | `PercentOff`, `FlatOff` | Concrete coupons: capped percentage, flat amount over a minimum | `discount` |
 | `PaymentGateway` | Port to the payment provider; idempotent by key | `charge`, `refund` |
-| `FakeGateway` | In-memory provider; declines methods starting with "declined" | same |
+| `FakeGateway` | In-memory provider; declines methods starting with "declined"; keeps every key, marking refunded ones, so a repeat charge returns the original result | same |
 | `Order` | Snapshot of lines and amounts; holds the current `OrderState` | `pay`, `ship`, `deliver`, `cancel`, `total` |
 | `OrderState` and `PendingPayment`, `Paid`, `Shipped`, `Delivered`, `Cancelled` | What each transition means in each state | `pay`, `ship`, `deliver`, `cancel` |
 | `Shipment` | Tracking id, status updates, listeners | `subscribe`, `update` |
@@ -286,12 +286,15 @@ interface PaymentGateway {
 }
 
 class FakeGateway implements PaymentGateway {
-    private final Map<String, Boolean> charges = new HashMap<>();
+    private final Map<String, String> charges = new HashMap<>();     // key -> CHARGED, DECLINED or REFUNDED
     public synchronized boolean charge(String key, String method, long amount) {
-        if (!charges.containsKey(key)) charges.put(key, !method.startsWith("declined"));
-        return charges.get(key);                                       // a retry returns the first answer
+        if (!charges.containsKey(key)) charges.put(key, method.startsWith("declined") ? "DECLINED" : "CHARGED");
+        return !"DECLINED".equals(charges.get(key));                   // a retry returns the first answer
     }
-    public synchronized void refund(String key) { charges.remove(key); }
+    // A refund marks the key instead of forgetting it, so a late charge retry cannot charge again.
+    public synchronized void refund(String key) {
+        if ("CHARGED".equals(charges.get(key))) charges.put(key, "REFUNDED");
+    }
 }
 
 // ---- Order lifecycle: State ----

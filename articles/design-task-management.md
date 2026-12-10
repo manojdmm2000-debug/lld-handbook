@@ -187,6 +187,7 @@ sequenceDiagram
     Bob->>Svc: get APP-2 (sees v0)
     Alice->>Svc: assign(APP-2, v0, Alice, Carol)
     Svc->>T: version is 0, set assignee, version 1
+    Note over Svc: lock released, event built from values captured under it
     Svc->>Log: onEvent(ASSIGNED)
     Svc->>N: onEvent(ASSIGNED)
     N-->>Carol: notify
@@ -274,7 +275,7 @@ class Task {
     Task(String id, Project project, String title, Priority priority, LocalDate due) {
         this.id = id; this.project = project; this.title = title; this.priority = priority; this.due = due;
     }
-    // Getters lock the task so search and publish, which run outside the service's task lock, see current values.
+    // Getters lock the task so search, which runs outside the service's task lock, sees current values.
     synchronized Status status() { return status; }
     synchronized Priority priority() { return priority; }
     synchronized User assignee() { return assignee; }
@@ -351,7 +352,7 @@ class TaskService {
         requireMember(p, by);
         Task t = new Task(p.nextTaskId(), p, title, priority, due);
         synchronized (tasks) { tasks.put(t.id, t); }
-        publish(EventType.CREATED, t, by, title);
+        publish(EventType.CREATED, t.id, by, null, title);    // a new task has no assignee yet
         return t;
     }
 
@@ -361,7 +362,7 @@ class TaskService {
         if (!t.project.isMember(to)) throw new IllegalArgumentException(to + " is not a member of " + t.project.key);
         long v;
         synchronized (t) { check(t, expectedVersion); t.setAssignee(to); v = t.version(); }
-        publish(EventType.ASSIGNED, t, by, "-> " + to);
+        publish(EventType.ASSIGNED, t.id, by, to, "-> " + to);
         return v;
     }
 
@@ -369,6 +370,7 @@ class TaskService {
         Task t = get(id);
         requireMember(t.project, by);
         Status from;
+        User owner;
         long v;
         synchronized (t) {
             check(t, expectedVersion);
@@ -379,8 +381,9 @@ class TaskService {
                 throw new IllegalStateException(id + ": needs an assignee before IN_PROGRESS");
             t.setStatus(to);
             v = t.version();
+            owner = t.assignee();                              // captured under the lock
         }
-        publish(EventType.STATUS_CHANGED, t, by, from + " -> " + to);
+        publish(EventType.STATUS_CHANGED, t.id, by, owner, from + " -> " + to);
         return v;
     }
 
@@ -388,16 +391,18 @@ class TaskService {
         Task t = get(id);
         requireMember(t.project, by);
         long v;
-        synchronized (t) { check(t, expectedVersion); t.setPriority(p); v = t.version(); }
-        publish(EventType.PRIORITY_CHANGED, t, by, "-> " + p);
+        User owner;
+        synchronized (t) { check(t, expectedVersion); t.setPriority(p); v = t.version(); owner = t.assignee(); }
+        publish(EventType.PRIORITY_CHANGED, t.id, by, owner, "-> " + p);
         return v;
     }
 
     void comment(String id, User by, String text) {           // comments never conflict: no version check
         Task t = get(id);
         requireMember(t.project, by);
-        synchronized (t) { t.addComment(new Comment(by, text, clock.instant())); }
-        publish(EventType.COMMENTED, t, by, "\"" + text + "\"");
+        User owner;
+        synchronized (t) { t.addComment(new Comment(by, text, clock.instant())); owner = t.assignee(); }
+        publish(EventType.COMMENTED, t.id, by, owner, "\"" + text + "\"");
     }
 
     List<Task> search(TaskSpec spec) {
@@ -419,8 +424,10 @@ class TaskService {
     private static void requireMember(Project p, User u) {
         if (!p.isMember(u)) throw new SecurityException(u + " is not a member of " + p.key);
     }
-    private void publish(EventType type, Task t, User actor, String detail) {   // called outside the task lock
-        TaskEvent e = new TaskEvent(type, t.id, actor, t.assignee(), detail, clock.instant());
+    // Called outside the task lock with values captured inside it, so a concurrent
+    // reassign cannot change who the event names (and who gets notified).
+    private void publish(EventType type, String taskId, User actor, User assignee, String detail) {
+        TaskEvent e = new TaskEvent(type, taskId, actor, assignee, detail, clock.instant());
         for (TaskListener l : listeners) l.onEvent(e);
     }
 }
@@ -531,7 +538,7 @@ activity on APP-1 (comments 1, v3):
 
 The first move is refused by the assignee guard, not by the workflow table: To do to In progress is allowed, but not without an owner. Jumping from In progress to Done is refused by the table, because review is mandatory in the standard workflow. Dave's comment fails the membership check before anything is stored. Bob's first priority change on `APP-2` carries v0 after Alice has moved it to v1, so it is refused; his retry after reloading succeeds. Carol's comment notified Bob (the assignee), but Bob's own status changes did not notify him. `APP-1` ends at version 3 with one comment, since comments do not bump the version.
 
-> **Watch out:** Do not publish events while holding the task lock. A listener that sends an email or writes to a slow log would then block every other editor of that task, and a listener that calls back into the service could deadlock. Capture what you need inside the lock, publish after it.
+> **Watch out:** Do not publish events while holding the task lock. A listener that sends an email or writes to a slow log would then block every other editor of that task, and a listener that calls back into the service could deadlock. Capture what you need inside the lock, publish after it: every `TaskService` edit copies the assignee into a local while it holds the lock and passes it to `publish`, which never reads the task. Reading `t.assignee()` in `publish` instead would let a reassignment that lands between the unlock and the read send the notification meant for Carol to Bob instead.
 
 ## Concurrency and edge cases
 
@@ -649,6 +656,7 @@ Project ops = new Project("OPS", kanban, alice, carol);
 - **Last write wins.** Two editors overwrite each other silently. Fix: version check on every field edit, compare-and-set under one lock.
 - **Versioning comments.** A comment then fails someone's edit for no reason. Fix: append-only data does not take part in the version check.
 - **Calling listeners inside the lock.** A slow notifier blocks all editors of the task. Fix: publish after releasing the lock.
+- **Re-reading the task when publishing.** By then another edit may have changed it, so the event names the wrong assignee. Fix: build the event from values captured under the lock.
 - **One query method per screen.** `findOpenHighPriorityForUser`, `findOverdueForProject`, and so on. Fix: compose `TaskSpec`s.
 - **Notifying the actor about their own change.** Bob does not need an email saying Bob moved Bob's task. Fix: the notifier skips events whose actor is the recipient.
 - **Storing "overdue" as a field.** It goes stale at midnight. Fix: compute it from the due date and an injected clock.
@@ -766,7 +774,7 @@ T3 -> IN_PROGRESS
 | Single door | `TaskService` checks membership, version and workflow under one per-task lock |
 | Lost updates | Optimistic version check: compare-and-set, refuse stale, client reloads |
 | Comments | Append-only, never version-checked |
-| Side effects | Observer events published after the lock is released |
+| Side effects | Observer events built from values captured under the lock, published after it is released |
 | Search | Composable `TaskSpec` predicates; push down to queries at scale |
 | Time | Injected clock; overdue is computed, never stored |
 

@@ -92,6 +92,9 @@ classDiagram
         +insert(CoffeeMachine m, int amount) MachineState
         +brew(CoffeeMachine m) MachineState
         +cancel(CoffeeMachine m) MachineState
+        +maintain(CoffeeMachine m) MachineState
+        +refill(CoffeeMachine m, Ingredient i, int qty) MachineState
+        +finishMaintenance(CoffeeMachine m) MachineState
     }
     class IdleState
     class SelectingState

@@ -361,9 +361,13 @@ class StackOverflow {
     synchronized List<Question> searchByTag(String tag) {
         List<Question> list = byTag.get(Tag.of(tag));
         List<Question> result = list == null ? new ArrayList<Question>() : new ArrayList<>(list);
+        // Votes do not take this lock, so a score can change mid-sort. Read each score once and sort by
+        // the snapshot; a comparator whose answers shift breaks TimSort's contract and can throw.
+        final Map<Question, Integer> score = new HashMap<>();
+        for (Question q : result) score.put(q, q.score());
         Collections.sort(result, new Comparator<Question>() {
             public int compare(Question x, Question y) {
-                int c = Integer.compare(y.score(), x.score());
+                int c = Integer.compare(score.get(y), score.get(x));
                 return c != 0 ? c : Long.compare(x.id, y.id);
             }
         });
@@ -450,7 +454,7 @@ Erin's downvote cost Carol 2 and Erin 1; switching to an upvote first refunded b
 
 ## Concurrency and edge cases
 
-There are two contention points. The first is the **post**: a popular answer receives many votes at once, and one user may double-click so that two identical requests arrive together. "Has this user voted?", "record the vote" and "pay the author" must be one atomic step, otherwise both requests pass the check and the author is paid twice. The code locks the post for that step. The second is the **user**: one author can receive votes on many posts at the same moment, each under a different post lock, so `addReputation` is itself `synchronized`. The lock order is always post then user, and the user lock never calls out, so the two cannot deadlock (see [Thread Safety](#thread-safety)).
+There are two contention points. The first is the **post**: a popular answer receives many votes at once, and one user may double-click so that two identical requests arrive together. "Has this user voted?", "record the vote" and "pay the author" must be one atomic step, otherwise both requests pass the check and the author is paid twice. The code locks the post for that step. The second is the **user**: one author can receive votes on many posts at the same moment, each under a different post lock, so `addReputation` is itself `synchronized`. The lock order is always post then user, and the user lock never calls out, so the two cannot deadlock (see [Thread Safety](#thread-safety)). Search reads scores while votes keep arriving, so `searchByTag` reads each question's score once into a map and sorts by that snapshot. Calling `score()` inside the comparator could give different answers for the same question during one sort, which breaks the comparator contract and can make `Collections.sort` throw "Comparison method violates its general contract".
 
 In a database the same rule is a unique constraint on `(post_id, voter_id)`, in the same transaction as the reputation change.
 

@@ -197,6 +197,7 @@ One file. The scenario covers type filtering, a driver cancel with re-match, a w
 
 ```java
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 // ---- Model ----
@@ -305,7 +306,8 @@ class Ride {
     final String id; final Rider rider; final Location pickup; final VehicleType type;
     final FareStrategy pricing;               // quote locked at request time
     final String otp;
-    final Set<String> declined = new HashSet<>();
+    // written under this ride's lock (driverCancel), read under the service's lock (match): needs a concurrent set
+    final Set<String> declined = Collections.newSetFromMap(new ConcurrentHashMap<String, Boolean>());
     Driver driver;
     private RideState state = new RequestedState();
 
@@ -537,7 +539,7 @@ match races rider cancel, 2000 trials
 
 Each trial of the first race has exactly one winner. In the second, every ride ends cancelled (cancel is legal from both REQUESTED and ACCEPTED), and whichever order the threads ran in, the driver is free afterwards: either the cancel released them from an accepted ride, or the matcher released them after `accept` was refused. Reversing the order (accept the ride, then claim the driver) would let two rides be accepted with one driver. See [Thread Safety](#thread-safety).
 
-`RideService.request`, `match` and `serveWaiting` are `synchronized` in the main program, which is simple and correct for one process; at scale you partition by city cell and rely on the per-driver compare-and-set, which is already the real guard.
+`RideService.request`, `match` and `serveWaiting` are `synchronized` in the main program, which is simple and correct for one process; at scale you partition by city cell and rely on the per-driver compare-and-set, which is already the real guard. Two locks are in play, the service's and each ride's, so state shared between them must not rely on either one: the ride's `declined` set is written by `driverCancel` under the ride's lock and read by `match` under the service's lock, which is why it is a concurrent set (`Collections.newSetFromMap(new ConcurrentHashMap<>())`) rather than a plain `HashSet`.
 
 Edge cases to mention:
 

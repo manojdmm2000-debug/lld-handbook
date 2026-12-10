@@ -636,7 +636,7 @@ Add **actuated green with gap-out**. A green phase should end early once its axi
 <details>
 <summary>Show solution</summary>
 
-`ActuatedGreenPhase` keeps `emptyFor`, reset whenever the queue is non-zero. `endEarly` returns true only when both the minimum green and the gap have been reached; the maximum is the ordinary duration. The controller is unchanged apart from printing the gap-out. The solution uses a reduced controller so that the green phase logic stands out.
+`ActuatedGreenPhase` keeps `emptyFor`, reset whenever the queue is non-zero. `endEarly` returns true only when both the minimum green and the gap have been reached; the maximum is the ordinary duration. The solution is a standalone, reduced program so that the green phase logic stands out: there is no `SignalBoard`, `TimingPlan` or preemption, and `endEarly` takes the elapsed seconds and the sensor instead of the controller. Its `Controller.tick` keeps the same shape as `IntersectionController.tick` (ask `endEarly` once, then switch on an early end or the maximum duration) and adds one line to print the gap-out. In the full design the same feature would be a new phase class plus that one print line; the transition logic in `tick` would not change.
 
 ```java
 import java.util.*;

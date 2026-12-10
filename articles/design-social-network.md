@@ -197,6 +197,7 @@ One file, the whole design. The scenario sets up follows, posts with all three v
 ```java
 import java.time.*;
 import java.util.*;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 // ---- Model ----
 enum Visibility { PUBLIC, FOLLOWERS, ONLY_ME }
@@ -330,11 +331,15 @@ interface ActivityListener { void onActivity(User recipient, String message); }
 
 class NotificationCenter implements ActivityListener {
     private final Map<User, List<String>> inbox = new LinkedHashMap<>();
-    public void onActivity(User recipient, String message) {
+    public synchronized void onActivity(User recipient, String message) {   // likes and follows notify from many threads
         if (!inbox.containsKey(recipient)) inbox.put(recipient, new ArrayList<String>());
         inbox.get(recipient).add(message);
     }
-    Map<User, List<String>> all() { return inbox; }
+    synchronized Map<User, List<String>> all() {                           // deep copy, safe to iterate
+        Map<User, List<String>> copy = new LinkedHashMap<>();
+        for (Map.Entry<User, List<String>> e : inbox.entrySet()) copy.put(e.getKey(), new ArrayList<>(e.getValue()));
+        return copy;
+    }
 }
 
 // ---- Facade used by clients ----
@@ -344,7 +349,7 @@ class SocialNetwork {
     final PostStore store = new PostStore();
     final PrivacyPolicy privacy = new PrivacyPolicy(graph);
     final FeedService feeds = new FeedService(graph, store, privacy);
-    private final List<ActivityListener> listeners = new ArrayList<>();
+    private final List<ActivityListener> listeners = new CopyOnWriteArrayList<>();   // subscribe can race with notify
     SocialNetwork(Clock clock) { this.clock = clock; }
     void subscribe(ActivityListener l) { listeners.add(l); }
 
@@ -483,7 +488,7 @@ Page 2 of Ana's feed skips `#5` (Bo's Only-me draft, polled and filtered) and `#
 
 The contention points are **interactions on one hot object**. A viral post receives thousands of likes per second, many of them double taps; a celebrity gains followers from many threads at once. A counter field (`likes++`) loses updates under concurrency and counts double taps twice. The design stores likes as a **set of user ids** instead: adding is idempotent, and the count is the size of the set. In the demo below the set is `ConcurrentHashMap.newKeySet()`, which makes each add atomic without a lock (see [Concurrent Collections](#concurrent-collections)). At real scale a like is a row with a unique key (post, user), and the displayed count is an approximate counter updated asynchronously.
 
-Follows update two maps, `following[from]` and `followers[to]`. Two concurrent-collection operations would each be atomic, but a reader could see one without the other. `FollowGraph.follow` updates both under one lock, so the two directions always agree. Timelines are append-only, and `PostStore.timeline` returns a copy, so a feed merge never iterates a list that another thread is appending to. That copy costs O(timeline length), which is fine for the demo; to keep a page's cost independent of history, a real store hands out a read-only view instead (an append-only list never changes the indices a cursor already holds). See [Thread Safety](#thread-safety).
+Follows update two maps, `following[from]` and `followers[to]`. Two concurrent-collection operations would each be atomic, but a reader could see one without the other. `FollowGraph.follow` updates both under one lock, so the two directions always agree. Timelines are append-only, and `PostStore.timeline` returns a copy, so a feed merge never iterates a list that another thread is appending to. That copy costs O(timeline length), which is fine for the demo; to keep a page's cost independent of history, a real store hands out a read-only view instead (an append-only list never changes the indices a cursor already holds). Notifications are shared state too: the facade's listener list is a `CopyOnWriteArrayList`, so a `subscribe` never breaks a `notify` that is iterating it, and `NotificationCenter` appends under its own lock and hands out a copy from `all()`, because likes, comments and follows on different threads all write to it. See [Thread Safety](#thread-safety).
 
 The demo has 2,000 users, each tapping Like twice on the same post and Follow twice on the same star, through 8 threads.
 
