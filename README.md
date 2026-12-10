@@ -1,6 +1,6 @@
 # LLD Handbook
 
-A study site for Low Level Design (LLD) interviews: 152 topics in 17 sections, from OOP fundamentals and SOLID to design patterns, concurrency, error handling, the interview approach and worked LLD problems (parking lot, vending machine, ATM, elevator, chess, snake and ladder, Splitwise).
+A study site for Low Level Design (LLD) interviews: 178 topics in 17 sections, from OOP fundamentals and SOLID to design patterns, concurrency, error handling, the interview approach and 33 worked LLD problems (parking lot, ATM, elevator, LRU cache, movie booking, ride sharing, Splitwise, pub-sub and more).
 
 All code is plain **Java 8**: no Spring, Spring Boot or other frameworks.
 

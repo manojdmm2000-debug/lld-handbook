@@ -1,729 +1,833 @@
 [
- {
-  "id": "lld-introduction",
-  "title": "LLD Introduction",
-  "desc": "What LLD is, how it differs from HLD and machine coding, and how interviews test it.",
-  "topics": [
-   {
-    "slug": "what-is-low-level-design-lld",
-    "title": "What is Low Level Design (LLD)?"
-   },
-   {
-    "slug": "lld-vs-hld",
-    "title": "LLD vs HLD"
-   },
-   {
-    "slug": "lld-vs-machine-coding-round",
-    "title": "LLD vs Machine Coding Round"
-   },
-   {
-    "slug": "types-of-lld-interviews",
-    "title": "Types of LLD Interviews"
-   },
-   {
-    "slug": "how-lld-is-evaluated-in-interviews",
-    "title": "How LLD is evaluated in interviews"
-   },
-   {
-    "slug": "functional-design-vs-object-oriented-design",
-    "title": "Functional Design vs Object-Oriented Design"
-   },
-   {
-    "slug": "when-not-to-use-oop",
-    "title": "When NOT to use OOP"
-   }
-  ]
- },
- {
-  "id": "oop-fundamentals",
-  "title": "OOP Fundamentals",
-  "desc": "The language building blocks of object-oriented design and how to model a domain with them.",
-  "topics": [
-   {
-    "slug": "classes",
-    "title": "Classes"
-   },
-   {
-    "slug": "objects",
-    "title": "Objects"
-   },
-   {
-    "slug": "access-modifiers",
-    "title": "Access Modifiers"
-   },
-   {
-    "slug": "encapsulation",
-    "title": "Encapsulation"
-   },
-   {
-    "slug": "abstraction",
-    "title": "Abstraction"
-   },
-   {
-    "slug": "inheritance",
-    "title": "Inheritance"
-   },
-   {
-    "slug": "polymorphism",
-    "title": "Polymorphism"
-   },
-   {
-    "slug": "interfaces",
-    "title": "Interfaces"
-   },
-   {
-    "slug": "abstract-classes",
-    "title": "Abstract Classes"
-   },
-   {
-    "slug": "enums",
-    "title": "Enums"
-   },
-   {
-    "slug": "constructors-and-destructors",
-    "title": "Constructors and Destructors"
-   },
-   {
-    "slug": "static-members",
-    "title": "Static Members"
-   },
-   {
-    "slug": "final-keyword",
-    "title": "Final Keyword"
-   },
-   {
-    "slug": "object-lifecycle",
-    "title": "Object Lifecycle"
-   },
-   {
-    "slug": "immutability",
-    "title": "Immutability"
-   },
-   {
-    "slug": "value-objects-vs-entities",
-    "title": "Value Objects vs Entities"
-   },
-   {
-    "slug": "dtos-data-transfer-objects",
-    "title": "DTOs (Data Transfer Objects)"
-   },
-   {
-    "slug": "domain-models",
-    "title": "Domain Models"
-   },
-   {
-    "slug": "anemic-vs-rich-domain-model",
-    "title": "Anemic vs Rich Domain Model"
-   }
-  ]
- },
- {
-  "id": "class-relationships",
-  "title": "Class Relationships",
-  "desc": "How classes connect, what each relationship means, and how to pick the right one.",
-  "topics": [
-   {
-    "slug": "association",
-    "title": "Association"
-   },
-   {
-    "slug": "aggregation",
-    "title": "Aggregation"
-   },
-   {
-    "slug": "composition",
-    "title": "Composition"
-   },
-   {
-    "slug": "dependency",
-    "title": "Dependency"
-   },
-   {
-    "slug": "realization",
-    "title": "Realization"
-   },
-   {
-    "slug": "inheritance-vs-composition-when-to-use-what",
-    "title": "Inheritance vs Composition (when to use what)"
-   }
-  ]
- },
- {
-  "id": "design-principles",
-  "title": "Design Principles",
-  "desc": "General principles that keep code simple, readable and easy to change.",
-  "topics": [
-   {
-    "slug": "dry-dont-repeat-yourself",
-    "title": "DRY (Don\u2019t Repeat Yourself)"
-   },
-   {
-    "slug": "kiss-keep-it-simple-stupid",
-    "title": "KISS (Keep It Simple, Stupid)"
-   },
-   {
-    "slug": "yagni-you-arent-gonna-need-it",
-    "title": "YAGNI (You Aren\u2019t Gonna Need It)"
-   },
-   {
-    "slug": "separation-of-concerns",
-    "title": "Separation of Concerns"
-   },
-   {
-    "slug": "law-of-demeter",
-    "title": "Law of Demeter"
-   },
-   {
-    "slug": "coupling-and-cohesion",
-    "title": "Coupling and Cohesion"
-   },
-   {
-    "slug": "composing-objects-principle",
-    "title": "Composing Objects Principle"
-   },
-   {
-    "slug": "principle-of-least-astonishment",
-    "title": "Principle of Least Astonishment"
-   },
-   {
-    "slug": "fail-fast-principle",
-    "title": "Fail Fast Principle"
-   },
-   {
-    "slug": "convention-over-configuration",
-    "title": "Convention over Configuration"
-   }
-  ]
- },
- {
-  "id": "solid-principles",
-  "title": "SOLID Principles",
-  "desc": "The five object-oriented principles, how they get broken, and when not to push them.",
-  "topics": [
-   {
-    "slug": "single-responsibility-principle-srp",
-    "title": "Single Responsibility Principle (SRP)"
-   },
-   {
-    "slug": "open-closed-principle-ocp",
-    "title": "Open/Closed Principle (OCP)"
-   },
-   {
-    "slug": "liskov-substitution-principle-lsp",
-    "title": "Liskov Substitution Principle (LSP)"
-   },
-   {
-    "slug": "interface-segregation-principle-isp",
-    "title": "Interface Segregation Principle (ISP)"
-   },
-   {
-    "slug": "dependency-inversion-principle-dip",
-    "title": "Dependency Inversion Principle (DIP)"
-   },
-   {
-    "slug": "solid-violations-with-real-examples",
-    "title": "SOLID Violations (with real examples)"
-   },
-   {
-    "slug": "refactoring-to-solid",
-    "title": "Refactoring to SOLID"
-   },
-   {
-    "slug": "tradeoffs-of-solid",
-    "title": "Tradeoffs of SOLID"
-   },
-   {
-    "slug": "overengineering-vs-good-design",
-    "title": "Overengineering vs Good Design"
-   }
-  ]
- },
- {
-  "id": "uml-diagrams",
-  "title": "UML Diagrams",
-  "desc": "The diagrams that show structure and behaviour, and how much of them to draw in an interview.",
-  "topics": [
-   {
-    "slug": "uml-overview",
-    "title": "UML Overview"
-   },
-   {
-    "slug": "class-diagram",
-    "title": "Class Diagram"
-   },
-   {
-    "slug": "use-case-diagram",
-    "title": "Use Case Diagram"
-   },
-   {
-    "slug": "sequence-diagram",
-    "title": "Sequence Diagram"
-   },
-   {
-    "slug": "activity-diagram",
-    "title": "Activity Diagram"
-   },
-   {
-    "slug": "object-diagram",
-    "title": "Object Diagram"
-   },
-   {
-    "slug": "state-diagram",
-    "title": "State Diagram"
-   },
-   {
-    "slug": "component-diagram",
-    "title": "Component Diagram"
-   },
-   {
-    "slug": "uml-for-interviews-time-bound-usage",
-    "title": "UML for Interviews (time-bound usage)"
-   }
-  ]
- },
- {
-  "id": "design-patterns-introduction",
-  "title": "Design Patterns Introduction",
-  "desc": "What patterns are, why they help, when they hurt, and how to choose one.",
-  "topics": [
-   {
-    "slug": "what-are-design-patterns",
-    "title": "What are Design Patterns?"
-   },
-   {
-    "slug": "why-design-patterns",
-    "title": "Why Design Patterns?"
-   },
-   {
-    "slug": "when-not-to-use-design-patterns",
-    "title": "When NOT to use Design Patterns"
-   },
-   {
-    "slug": "anti-patterns",
-    "title": "Anti-Patterns"
-   },
-   {
-    "slug": "pattern-selection-guidelines",
-    "title": "Pattern Selection Guidelines"
-   }
-  ]
- },
- {
-  "id": "creational-patterns",
-  "title": "Creational Design Patterns",
-  "desc": "Patterns that control how objects get created.",
-  "topics": [
-   {
-    "slug": "singleton",
-    "title": "Singleton"
-   },
-   {
-    "slug": "thread-safe-singleton",
-    "title": "Thread-safe Singleton"
-   },
-   {
-    "slug": "factory-method",
-    "title": "Factory Method"
-   },
-   {
-    "slug": "abstract-factory",
-    "title": "Abstract Factory"
-   },
-   {
-    "slug": "builder",
-    "title": "Builder"
-   },
-   {
-    "slug": "prototype",
-    "title": "Prototype"
-   },
-   {
-    "slug": "object-pool",
-    "title": "Object Pool"
-   }
-  ]
- },
- {
-  "id": "structural-patterns",
-  "title": "Structural Design Patterns",
-  "desc": "Patterns that combine classes and objects into larger structures.",
-  "topics": [
-   {
-    "slug": "adapter",
-    "title": "Adapter"
-   },
-   {
-    "slug": "bridge",
-    "title": "Bridge"
-   },
-   {
-    "slug": "composite",
-    "title": "Composite"
-   },
-   {
-    "slug": "decorator",
-    "title": "Decorator"
-   },
-   {
-    "slug": "facade",
-    "title": "Facade"
-   },
-   {
-    "slug": "flyweight",
-    "title": "Flyweight"
-   },
-   {
-    "slug": "proxy",
-    "title": "Proxy"
-   }
-  ]
- },
- {
-  "id": "behavioral-patterns",
-  "title": "Behavioral Design Patterns",
-  "desc": "Patterns about how objects share work and talk to each other.",
-  "topics": [
-   {
-    "slug": "strategy",
-    "title": "Strategy"
-   },
-   {
-    "slug": "observer",
-    "title": "Observer"
-   },
-   {
-    "slug": "command",
-    "title": "Command"
-   },
-   {
-    "slug": "chain-of-responsibility",
-    "title": "Chain of Responsibility"
-   },
-   {
-    "slug": "state",
-    "title": "State"
-   },
-   {
-    "slug": "template-method",
-    "title": "Template Method"
-   },
-   {
-    "slug": "iterator",
-    "title": "Iterator"
-   },
-   {
-    "slug": "mediator",
-    "title": "Mediator"
-   },
-   {
-    "slug": "visitor",
-    "title": "Visitor"
-   },
-   {
-    "slug": "memento",
-    "title": "Memento"
-   }
-  ]
- },
- {
-  "id": "architectural-patterns",
-  "title": "Architectural & Practical Patterns (LLD Scope)",
-  "desc": "Patterns that organise a whole application into layers and roles.",
-  "topics": [
-   {
-    "slug": "mvc-pattern",
-    "title": "MVC Pattern"
-   },
-   {
-    "slug": "mvvm-pattern",
-    "title": "MVVM Pattern"
-   },
-   {
-    "slug": "repository-pattern",
-    "title": "Repository Pattern"
-   },
-   {
-    "slug": "specification-pattern",
-    "title": "Specification Pattern"
-   },
-   {
-    "slug": "layered-architecture",
-    "title": "Layered Architecture"
-   },
-   {
-    "slug": "middlewares",
-    "title": "Middlewares"
-   },
-   {
-    "slug": "request-context-and-context-propagation",
-    "title": "Request Context and Context Propagation"
-   },
-   {
-    "slug": "controllers-handlers-and-services",
-    "title": "Controllers, Handlers and Services"
-   },
-   {
-    "slug": "business-logic-layer-bll",
-    "title": "Business Logic Layer (BLL)"
-   },
-   {
-    "slug": "unit-of-work",
-    "title": "Unit of Work"
-   }
-  ]
- },
- {
-  "id": "concurrency",
-  "title": "Concurrency & Thread Safety (LLD Level)",
-  "desc": "Making designs correct when many threads touch them at once.",
-  "topics": [
-   {
-    "slug": "concurrency-vs-parallelism",
-    "title": "Concurrency vs Parallelism"
-   },
-   {
-    "slug": "thread-safety",
-    "title": "Thread Safety"
-   },
-   {
-    "slug": "synchronization",
-    "title": "Synchronization"
-   },
-   {
-    "slug": "locks-vs-semaphores",
-    "title": "Locks vs Semaphores"
-   },
-   {
-    "slug": "deadlock-livelock-starvation",
-    "title": "Deadlock, Livelock, Starvation"
-   },
-   {
-    "slug": "immutable-objects-in-concurrency",
-    "title": "Immutable Objects in Concurrency"
-   },
-   {
-    "slug": "producer-consumer-problem",
-    "title": "Producer Consumer Problem"
-   },
-   {
-    "slug": "thread-safe-singleton-concurrency",
-    "title": "Thread-safe Singleton"
-   },
-   {
-    "slug": "concurrent-collections",
-    "title": "Concurrent Collections"
-   },
-   {
-    "slug": "rate-limiter-token-bucket-leaky-bucket",
-    "title": "Rate Limiter (Token Bucket / Leaky Bucket)"
-   },
-   {
-    "slug": "processes-vs-threads",
-    "title": "Processes vs Threads"
-   },
-   {
-    "slug": "thread-pools-and-executors",
-    "title": "Thread Pools and Executors"
-   },
-   {
-    "slug": "read-write-locks",
-    "title": "Read-Write Locks"
-   },
-   {
-    "slug": "atomic-operations-and-cas",
-    "title": "Atomic Operations and CAS"
-   },
-   {
-    "slug": "memory-visibility",
-    "title": "Memory Visibility"
-   }
-  ]
- },
- {
-  "id": "error-handling",
-  "title": "Error Handling & Reliability",
-  "desc": "Designing for failure: exceptions, retries, timeouts and visibility.",
-  "topics": [
-   {
-    "slug": "exception-handling-design",
-    "title": "Exception Handling Design"
-   },
-   {
-    "slug": "checked-vs-unchecked-exceptions",
-    "title": "Checked vs Unchecked Exceptions"
-   },
-   {
-    "slug": "retry-mechanisms",
-    "title": "Retry Mechanisms"
-   },
-   {
-    "slug": "idempotency",
-    "title": "Idempotency"
-   },
-   {
-    "slug": "timeouts",
-    "title": "Timeouts"
-   },
-   {
-    "slug": "circuit-breaker",
-    "title": "Circuit Breaker"
-   },
-   {
-    "slug": "logging-design",
-    "title": "Logging Design"
-   },
-   {
-    "slug": "monitoring-hooks",
-    "title": "Monitoring Hooks"
-   }
-  ]
- },
- {
-  "id": "dependency-management",
-  "title": "Dependency Management & Extensibility",
-  "desc": "Wiring objects together and leaving room for new features.",
-  "topics": [
-   {
-    "slug": "dependency-injection-di",
-    "title": "Dependency Injection (DI)"
-   },
-   {
-    "slug": "constructor-vs-setter-injection",
-    "title": "Constructor vs Setter Injection"
-   },
-   {
-    "slug": "manual-di-vs-framework-di",
-    "title": "Manual DI vs Framework DI"
-   },
-   {
-    "slug": "inversion-of-control-ioc",
-    "title": "Inversion of Control (IoC)"
-   },
-   {
-    "slug": "designing-for-extensibility",
-    "title": "Designing for Extensibility"
-   },
-   {
-    "slug": "open-for-extension-closed-for-modification",
-    "title": "Open for Extension, Closed for Modification"
-   }
-  ]
- },
- {
-  "id": "clean-code",
-  "title": "Clean Code for LLD",
-  "desc": "Writing classes and methods that other people can read and change.",
-  "topics": [
-   {
-    "slug": "naming-conventions",
-    "title": "Naming Conventions"
-   },
-   {
-    "slug": "function-design",
-    "title": "Function Design"
-   },
-   {
-    "slug": "class-size-and-responsibilities",
-    "title": "Class Size and Responsibilities"
-   },
-   {
-    "slug": "avoiding-god-objects",
-    "title": "Avoiding God Objects"
-   },
-   {
-    "slug": "code-readability",
-    "title": "Code Readability"
-   },
-   {
-    "slug": "commenting-best-practices",
-    "title": "Commenting Best Practices"
-   },
-   {
-    "slug": "unit-testing-and-testability",
-    "title": "Unit Testing and Testability"
-   }
-  ]
- },
- {
-  "id": "interview-approach",
-  "title": "LLD Interview Approach",
-  "desc": "A step-by-step method for solving an LLD problem in the interview room.",
-  "topics": [
-   {
-    "slug": "how-to-approach-lld-problems",
-    "title": "How to approach LLD problems"
-   },
-   {
-    "slug": "requirement-clarification",
-    "title": "Requirement Clarification"
-   },
-   {
-    "slug": "identifying-entities",
-    "title": "Identifying Entities"
-   },
-   {
-    "slug": "identifying-relationships",
-    "title": "Identifying Relationships"
-   },
-   {
-    "slug": "applying-design-principles",
-    "title": "Applying Design Principles"
-   },
-   {
-    "slug": "choosing-design-patterns",
-    "title": "Choosing Design Patterns"
-   },
-   {
-    "slug": "uml-first-vs-code-first",
-    "title": "UML First vs Code First"
-   },
-   {
-    "slug": "handling-follow-up-questions",
-    "title": "Handling Follow-up Questions"
-   }
-  ]
- },
- {
-  "id": "lld-problems",
-  "title": "LLD Problems",
-  "desc": "Worked object-oriented design problems, walked through the way you would in a real interview: requirements, entities, UML, patterns, working Java and follow-ups.",
-  "topics": [
-   {
-    "slug": "object-oriented-design-interview",
-    "title": "Object-Oriented Design Interview"
-   },
-   {
-    "slug": "framework-for-the-ood-interview",
-    "title": "Framework for the OOD Interview"
-   },
-   {
-    "slug": "design-parking-lot",
-    "title": "Design a Parking Lot"
-   },
-   {
-    "slug": "design-vending-machine",
-    "title": "Design a Vending Machine"
-   },
-   {
-    "slug": "design-atm",
-    "title": "Design an ATM"
-   },
-   {
-    "slug": "design-elevator-system",
-    "title": "Design an Elevator System"
-   },
-   {
-    "slug": "design-chess",
-    "title": "Design Chess"
-   },
-   {
-    "slug": "design-snake-and-ladder",
-    "title": "Design Snake and Ladder"
-   },
-   {
-    "slug": "design-splitwise",
-    "title": "Design Splitwise"
-   }
-  ]
- }
+  {
+    "id": "lld-introduction",
+    "title": "LLD Introduction",
+    "desc": "What LLD is, how it differs from HLD and machine coding, and how interviews test it.",
+    "topics": [
+      {
+        "slug": "what-is-low-level-design-lld",
+        "title": "What is Low Level Design (LLD)?"
+      },
+      {
+        "slug": "lld-vs-hld",
+        "title": "LLD vs HLD"
+      },
+      {
+        "slug": "lld-vs-machine-coding-round",
+        "title": "LLD vs Machine Coding Round"
+      },
+      {
+        "slug": "types-of-lld-interviews",
+        "title": "Types of LLD Interviews"
+      },
+      {
+        "slug": "how-lld-is-evaluated-in-interviews",
+        "title": "How LLD is evaluated in interviews"
+      },
+      {
+        "slug": "functional-design-vs-object-oriented-design",
+        "title": "Functional Design vs Object-Oriented Design"
+      },
+      {
+        "slug": "when-not-to-use-oop",
+        "title": "When NOT to use OOP"
+      }
+    ]
+  },
+  {
+    "id": "oop-fundamentals",
+    "title": "OOP Fundamentals",
+    "desc": "The language building blocks of object-oriented design and how to model a domain with them.",
+    "topics": [
+      {
+        "slug": "classes",
+        "title": "Classes"
+      },
+      {
+        "slug": "objects",
+        "title": "Objects"
+      },
+      {
+        "slug": "access-modifiers",
+        "title": "Access Modifiers"
+      },
+      {
+        "slug": "encapsulation",
+        "title": "Encapsulation"
+      },
+      {
+        "slug": "abstraction",
+        "title": "Abstraction"
+      },
+      {
+        "slug": "inheritance",
+        "title": "Inheritance"
+      },
+      {
+        "slug": "polymorphism",
+        "title": "Polymorphism"
+      },
+      {
+        "slug": "interfaces",
+        "title": "Interfaces"
+      },
+      {
+        "slug": "abstract-classes",
+        "title": "Abstract Classes"
+      },
+      {
+        "slug": "enums",
+        "title": "Enums"
+      },
+      {
+        "slug": "constructors-and-destructors",
+        "title": "Constructors and Destructors"
+      },
+      {
+        "slug": "static-members",
+        "title": "Static Members"
+      },
+      {
+        "slug": "final-keyword",
+        "title": "Final Keyword"
+      },
+      {
+        "slug": "object-lifecycle",
+        "title": "Object Lifecycle"
+      },
+      {
+        "slug": "immutability",
+        "title": "Immutability"
+      },
+      {
+        "slug": "value-objects-vs-entities",
+        "title": "Value Objects vs Entities"
+      },
+      {
+        "slug": "dtos-data-transfer-objects",
+        "title": "DTOs (Data Transfer Objects)"
+      },
+      {
+        "slug": "domain-models",
+        "title": "Domain Models"
+      },
+      {
+        "slug": "anemic-vs-rich-domain-model",
+        "title": "Anemic vs Rich Domain Model"
+      }
+    ]
+  },
+  {
+    "id": "class-relationships",
+    "title": "Class Relationships",
+    "desc": "How classes connect, what each relationship means, and how to pick the right one.",
+    "topics": [
+      {
+        "slug": "association",
+        "title": "Association"
+      },
+      {
+        "slug": "aggregation",
+        "title": "Aggregation"
+      },
+      {
+        "slug": "composition",
+        "title": "Composition"
+      },
+      {
+        "slug": "dependency",
+        "title": "Dependency"
+      },
+      {
+        "slug": "realization",
+        "title": "Realization"
+      },
+      {
+        "slug": "inheritance-vs-composition-when-to-use-what",
+        "title": "Inheritance vs Composition (when to use what)"
+      }
+    ]
+  },
+  {
+    "id": "design-principles",
+    "title": "Design Principles",
+    "desc": "General principles that keep code simple, readable and easy to change.",
+    "topics": [
+      {
+        "slug": "dry-dont-repeat-yourself",
+        "title": "DRY (Don’t Repeat Yourself)"
+      },
+      {
+        "slug": "kiss-keep-it-simple-stupid",
+        "title": "KISS (Keep It Simple, Stupid)"
+      },
+      {
+        "slug": "yagni-you-arent-gonna-need-it",
+        "title": "YAGNI (You Aren’t Gonna Need It)"
+      },
+      {
+        "slug": "separation-of-concerns",
+        "title": "Separation of Concerns"
+      },
+      {
+        "slug": "law-of-demeter",
+        "title": "Law of Demeter"
+      },
+      {
+        "slug": "coupling-and-cohesion",
+        "title": "Coupling and Cohesion"
+      },
+      {
+        "slug": "composing-objects-principle",
+        "title": "Composing Objects Principle"
+      },
+      {
+        "slug": "principle-of-least-astonishment",
+        "title": "Principle of Least Astonishment"
+      },
+      {
+        "slug": "fail-fast-principle",
+        "title": "Fail Fast Principle"
+      },
+      {
+        "slug": "convention-over-configuration",
+        "title": "Convention over Configuration"
+      }
+    ]
+  },
+  {
+    "id": "solid-principles",
+    "title": "SOLID Principles",
+    "desc": "The five object-oriented principles, how they get broken, and when not to push them.",
+    "topics": [
+      {
+        "slug": "single-responsibility-principle-srp",
+        "title": "Single Responsibility Principle (SRP)"
+      },
+      {
+        "slug": "open-closed-principle-ocp",
+        "title": "Open/Closed Principle (OCP)"
+      },
+      {
+        "slug": "liskov-substitution-principle-lsp",
+        "title": "Liskov Substitution Principle (LSP)"
+      },
+      {
+        "slug": "interface-segregation-principle-isp",
+        "title": "Interface Segregation Principle (ISP)"
+      },
+      {
+        "slug": "dependency-inversion-principle-dip",
+        "title": "Dependency Inversion Principle (DIP)"
+      },
+      {
+        "slug": "solid-violations-with-real-examples",
+        "title": "SOLID Violations (with real examples)"
+      },
+      {
+        "slug": "refactoring-to-solid",
+        "title": "Refactoring to SOLID"
+      },
+      {
+        "slug": "tradeoffs-of-solid",
+        "title": "Tradeoffs of SOLID"
+      },
+      {
+        "slug": "overengineering-vs-good-design",
+        "title": "Overengineering vs Good Design"
+      }
+    ]
+  },
+  {
+    "id": "uml-diagrams",
+    "title": "UML Diagrams",
+    "desc": "The diagrams that show structure and behaviour, and how much of them to draw in an interview.",
+    "topics": [
+      {
+        "slug": "uml-overview",
+        "title": "UML Overview"
+      },
+      {
+        "slug": "class-diagram",
+        "title": "Class Diagram"
+      },
+      {
+        "slug": "use-case-diagram",
+        "title": "Use Case Diagram"
+      },
+      {
+        "slug": "sequence-diagram",
+        "title": "Sequence Diagram"
+      },
+      {
+        "slug": "activity-diagram",
+        "title": "Activity Diagram"
+      },
+      {
+        "slug": "object-diagram",
+        "title": "Object Diagram"
+      },
+      {
+        "slug": "state-diagram",
+        "title": "State Diagram"
+      },
+      {
+        "slug": "component-diagram",
+        "title": "Component Diagram"
+      },
+      {
+        "slug": "uml-for-interviews-time-bound-usage",
+        "title": "UML for Interviews (time-bound usage)"
+      }
+    ]
+  },
+  {
+    "id": "design-patterns-introduction",
+    "title": "Design Patterns Introduction",
+    "desc": "What patterns are, why they help, when they hurt, and how to choose one.",
+    "topics": [
+      {
+        "slug": "what-are-design-patterns",
+        "title": "What are Design Patterns?"
+      },
+      {
+        "slug": "why-design-patterns",
+        "title": "Why Design Patterns?"
+      },
+      {
+        "slug": "when-not-to-use-design-patterns",
+        "title": "When NOT to use Design Patterns"
+      },
+      {
+        "slug": "anti-patterns",
+        "title": "Anti-Patterns"
+      },
+      {
+        "slug": "pattern-selection-guidelines",
+        "title": "Pattern Selection Guidelines"
+      }
+    ]
+  },
+  {
+    "id": "creational-patterns",
+    "title": "Creational Design Patterns",
+    "desc": "Patterns that control how objects get created.",
+    "topics": [
+      {
+        "slug": "singleton",
+        "title": "Singleton"
+      },
+      {
+        "slug": "thread-safe-singleton",
+        "title": "Thread-safe Singleton"
+      },
+      {
+        "slug": "factory-method",
+        "title": "Factory Method"
+      },
+      {
+        "slug": "abstract-factory",
+        "title": "Abstract Factory"
+      },
+      {
+        "slug": "builder",
+        "title": "Builder"
+      },
+      {
+        "slug": "prototype",
+        "title": "Prototype"
+      },
+      {
+        "slug": "object-pool",
+        "title": "Object Pool"
+      }
+    ]
+  },
+  {
+    "id": "structural-patterns",
+    "title": "Structural Design Patterns",
+    "desc": "Patterns that combine classes and objects into larger structures.",
+    "topics": [
+      {
+        "slug": "adapter",
+        "title": "Adapter"
+      },
+      {
+        "slug": "bridge",
+        "title": "Bridge"
+      },
+      {
+        "slug": "composite",
+        "title": "Composite"
+      },
+      {
+        "slug": "decorator",
+        "title": "Decorator"
+      },
+      {
+        "slug": "facade",
+        "title": "Facade"
+      },
+      {
+        "slug": "flyweight",
+        "title": "Flyweight"
+      },
+      {
+        "slug": "proxy",
+        "title": "Proxy"
+      }
+    ]
+  },
+  {
+    "id": "behavioral-patterns",
+    "title": "Behavioral Design Patterns",
+    "desc": "Patterns about how objects share work and talk to each other.",
+    "topics": [
+      {
+        "slug": "strategy",
+        "title": "Strategy"
+      },
+      {
+        "slug": "observer",
+        "title": "Observer"
+      },
+      {
+        "slug": "command",
+        "title": "Command"
+      },
+      {
+        "slug": "chain-of-responsibility",
+        "title": "Chain of Responsibility"
+      },
+      {
+        "slug": "state",
+        "title": "State"
+      },
+      {
+        "slug": "template-method",
+        "title": "Template Method"
+      },
+      {
+        "slug": "iterator",
+        "title": "Iterator"
+      },
+      {
+        "slug": "mediator",
+        "title": "Mediator"
+      },
+      {
+        "slug": "visitor",
+        "title": "Visitor"
+      },
+      {
+        "slug": "memento",
+        "title": "Memento"
+      }
+    ]
+  },
+  {
+    "id": "architectural-patterns",
+    "title": "Architectural & Practical Patterns (LLD Scope)",
+    "desc": "Patterns that organise a whole application into layers and roles.",
+    "topics": [
+      {
+        "slug": "mvc-pattern",
+        "title": "MVC Pattern"
+      },
+      {
+        "slug": "mvvm-pattern",
+        "title": "MVVM Pattern"
+      },
+      {
+        "slug": "repository-pattern",
+        "title": "Repository Pattern"
+      },
+      {
+        "slug": "specification-pattern",
+        "title": "Specification Pattern"
+      },
+      {
+        "slug": "layered-architecture",
+        "title": "Layered Architecture"
+      },
+      {
+        "slug": "middlewares",
+        "title": "Middlewares"
+      },
+      {
+        "slug": "request-context-and-context-propagation",
+        "title": "Request Context and Context Propagation"
+      },
+      {
+        "slug": "controllers-handlers-and-services",
+        "title": "Controllers, Handlers and Services"
+      },
+      {
+        "slug": "business-logic-layer-bll",
+        "title": "Business Logic Layer (BLL)"
+      },
+      {
+        "slug": "unit-of-work",
+        "title": "Unit of Work"
+      }
+    ]
+  },
+  {
+    "id": "concurrency",
+    "title": "Concurrency & Thread Safety (LLD Level)",
+    "desc": "Making designs correct when many threads touch them at once.",
+    "topics": [
+      {
+        "slug": "concurrency-vs-parallelism",
+        "title": "Concurrency vs Parallelism"
+      },
+      {
+        "slug": "thread-safety",
+        "title": "Thread Safety"
+      },
+      {
+        "slug": "synchronization",
+        "title": "Synchronization"
+      },
+      {
+        "slug": "locks-vs-semaphores",
+        "title": "Locks vs Semaphores"
+      },
+      {
+        "slug": "deadlock-livelock-starvation",
+        "title": "Deadlock, Livelock, Starvation"
+      },
+      {
+        "slug": "immutable-objects-in-concurrency",
+        "title": "Immutable Objects in Concurrency"
+      },
+      {
+        "slug": "producer-consumer-problem",
+        "title": "Producer Consumer Problem"
+      },
+      {
+        "slug": "thread-safe-singleton-concurrency",
+        "title": "Thread-safe Singleton"
+      },
+      {
+        "slug": "concurrent-collections",
+        "title": "Concurrent Collections"
+      },
+      {
+        "slug": "rate-limiter-token-bucket-leaky-bucket",
+        "title": "Rate Limiter (Token Bucket / Leaky Bucket)"
+      },
+      {
+        "slug": "processes-vs-threads",
+        "title": "Processes vs Threads"
+      },
+      {
+        "slug": "thread-pools-and-executors",
+        "title": "Thread Pools and Executors"
+      },
+      {
+        "slug": "read-write-locks",
+        "title": "Read-Write Locks"
+      },
+      {
+        "slug": "atomic-operations-and-cas",
+        "title": "Atomic Operations and CAS"
+      },
+      {
+        "slug": "memory-visibility",
+        "title": "Memory Visibility"
+      }
+    ]
+  },
+  {
+    "id": "error-handling",
+    "title": "Error Handling & Reliability",
+    "desc": "Designing for failure: exceptions, retries, timeouts and visibility.",
+    "topics": [
+      {
+        "slug": "exception-handling-design",
+        "title": "Exception Handling Design"
+      },
+      {
+        "slug": "checked-vs-unchecked-exceptions",
+        "title": "Checked vs Unchecked Exceptions"
+      },
+      {
+        "slug": "retry-mechanisms",
+        "title": "Retry Mechanisms"
+      },
+      {
+        "slug": "idempotency",
+        "title": "Idempotency"
+      },
+      {
+        "slug": "timeouts",
+        "title": "Timeouts"
+      },
+      {
+        "slug": "circuit-breaker",
+        "title": "Circuit Breaker"
+      },
+      {
+        "slug": "logging-design",
+        "title": "Logging Design"
+      },
+      {
+        "slug": "monitoring-hooks",
+        "title": "Monitoring Hooks"
+      }
+    ]
+  },
+  {
+    "id": "dependency-management",
+    "title": "Dependency Management & Extensibility",
+    "desc": "Wiring objects together and leaving room for new features.",
+    "topics": [
+      {
+        "slug": "dependency-injection-di",
+        "title": "Dependency Injection (DI)"
+      },
+      {
+        "slug": "constructor-vs-setter-injection",
+        "title": "Constructor vs Setter Injection"
+      },
+      {
+        "slug": "manual-di-vs-framework-di",
+        "title": "Manual DI vs Framework DI"
+      },
+      {
+        "slug": "inversion-of-control-ioc",
+        "title": "Inversion of Control (IoC)"
+      },
+      {
+        "slug": "designing-for-extensibility",
+        "title": "Designing for Extensibility"
+      },
+      {
+        "slug": "open-for-extension-closed-for-modification",
+        "title": "Open for Extension, Closed for Modification"
+      }
+    ]
+  },
+  {
+    "id": "clean-code",
+    "title": "Clean Code for LLD",
+    "desc": "Writing classes and methods that other people can read and change.",
+    "topics": [
+      {
+        "slug": "naming-conventions",
+        "title": "Naming Conventions"
+      },
+      {
+        "slug": "function-design",
+        "title": "Function Design"
+      },
+      {
+        "slug": "class-size-and-responsibilities",
+        "title": "Class Size and Responsibilities"
+      },
+      {
+        "slug": "avoiding-god-objects",
+        "title": "Avoiding God Objects"
+      },
+      {
+        "slug": "code-readability",
+        "title": "Code Readability"
+      },
+      {
+        "slug": "commenting-best-practices",
+        "title": "Commenting Best Practices"
+      },
+      {
+        "slug": "unit-testing-and-testability",
+        "title": "Unit Testing and Testability"
+      }
+    ]
+  },
+  {
+    "id": "interview-approach",
+    "title": "LLD Interview Approach",
+    "desc": "A step-by-step method for solving an LLD problem in the interview room.",
+    "topics": [
+      {
+        "slug": "how-to-approach-lld-problems",
+        "title": "How to approach LLD problems"
+      },
+      {
+        "slug": "requirement-clarification",
+        "title": "Requirement Clarification"
+      },
+      {
+        "slug": "identifying-entities",
+        "title": "Identifying Entities"
+      },
+      {
+        "slug": "identifying-relationships",
+        "title": "Identifying Relationships"
+      },
+      {
+        "slug": "applying-design-principles",
+        "title": "Applying Design Principles"
+      },
+      {
+        "slug": "choosing-design-patterns",
+        "title": "Choosing Design Patterns"
+      },
+      {
+        "slug": "uml-first-vs-code-first",
+        "title": "UML First vs Code First"
+      },
+      {
+        "slug": "handling-follow-up-questions",
+        "title": "Handling Follow-up Questions"
+      }
+    ]
+  },
+  {
+    "id": "lld-problems",
+    "title": "LLD Problems",
+    "desc": "Worked object-oriented design problems, walked through the way you would in a real interview: requirements, entities, UML, patterns, working Java and follow-ups.",
+    "topics": [
+      {
+        "slug": "object-oriented-design-interview",
+        "title": "Object-Oriented Design Interview"
+      },
+      {
+        "slug": "framework-for-the-ood-interview",
+        "title": "Framework for the OOD Interview"
+      },
+      {
+        "slug": "design-parking-lot",
+        "title": "Design a Parking Lot"
+      },
+      {
+        "slug": "design-atm",
+        "title": "Design an ATM"
+      },
+      {
+        "slug": "design-elevator-system",
+        "title": "Design an Elevator System"
+      },
+      {
+        "slug": "design-vending-machine",
+        "title": "Design a Vending Machine"
+      },
+      {
+        "slug": "design-coffee-vending-machine",
+        "title": "Design a Coffee Vending Machine"
+      },
+      {
+        "slug": "design-traffic-signal",
+        "title": "Design a Traffic Signal System"
+      },
+      {
+        "slug": "design-lru-cache",
+        "title": "Design an LRU Cache"
+      },
+      {
+        "slug": "design-chess",
+        "title": "Design Chess"
+      },
+      {
+        "slug": "design-snake-and-ladder",
+        "title": "Design Snake and Ladder"
+      },
+      {
+        "slug": "design-tic-tac-toe",
+        "title": "Design Tic-Tac-Toe"
+      },
+      {
+        "slug": "design-movie-ticket-booking",
+        "title": "Design a Movie Ticket Booking System"
+      },
+      {
+        "slug": "design-concert-ticketing",
+        "title": "Design a Concert Ticketing System"
+      },
+      {
+        "slug": "design-hotel-management",
+        "title": "Design a Hotel Management System"
+      },
+      {
+        "slug": "design-car-rental",
+        "title": "Design a Car Rental System"
+      },
+      {
+        "slug": "design-airline-management",
+        "title": "Design an Airline Management System"
+      },
+      {
+        "slug": "design-course-registration",
+        "title": "Design a Course Registration System"
+      },
+      {
+        "slug": "design-library-management",
+        "title": "Design a Library Management System"
+      },
+      {
+        "slug": "design-restaurant-management",
+        "title": "Design a Restaurant Management System"
+      },
+      {
+        "slug": "design-task-management",
+        "title": "Design a Task Management System"
+      },
+      {
+        "slug": "design-linkedin",
+        "title": "Design LinkedIn"
+      },
+      {
+        "slug": "design-social-network",
+        "title": "Design a Social Networking Service"
+      },
+      {
+        "slug": "design-stack-overflow",
+        "title": "Design Stack Overflow"
+      },
+      {
+        "slug": "design-cricinfo",
+        "title": "Design Cricinfo"
+      },
+      {
+        "slug": "design-online-shopping",
+        "title": "Design an Online Shopping Service"
+      },
+      {
+        "slug": "design-online-auction",
+        "title": "Design an Online Auction System"
+      },
+      {
+        "slug": "design-stock-brokerage",
+        "title": "Design an Online Stock Brokerage System"
+      },
+      {
+        "slug": "design-digital-wallet",
+        "title": "Design a Digital Wallet System"
+      },
+      {
+        "slug": "design-splitwise",
+        "title": "Design Splitwise"
+      },
+      {
+        "slug": "design-music-streaming",
+        "title": "Design a Music Streaming Service"
+      },
+      {
+        "slug": "design-food-delivery",
+        "title": "Design a Food Delivery Service"
+      },
+      {
+        "slug": "design-ride-sharing",
+        "title": "Design a Ride Sharing Service"
+      },
+      {
+        "slug": "design-logging-framework",
+        "title": "Design a Logging Framework"
+      },
+      {
+        "slug": "design-pub-sub-system",
+        "title": "Design a Pub-Sub System"
+      }
+    ]
+  }
 ]
