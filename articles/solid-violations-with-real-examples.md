@@ -58,7 +58,7 @@ The Java platform has kept backward compatibility for decades, so it preserves d
 
 ## How it works in code
 
-First, the JDK cases. Every line this program prints is a contract surprise for code that trusts the base type.
+First, the JDK cases. Every line this program prints, except the last, is a contract surprise for code that trusts the base type.
 
 ```java
 import java.sql.Timestamp;
@@ -111,7 +111,7 @@ unmodifiableList(...).add -> UnsupportedOperationException
 Deque pop: type B
 ```
 
-Now the application code from the opening scenario, the kind you are more likely to be shown in an interview. One class contains all five smells.
+Now the application code from the opening scenario, the kind you are more likely to be shown in an interview. These few classes contain all five smells.
 
 ```java
 import java.util.*;
@@ -132,19 +132,19 @@ public class Main {
     }
 }
 
-interface PaymentMethod {
-    String authorize(double amount);
-    String voidAuthorization(double amount);
+interface PaymentMethod {                                       // amounts in whole rupees (long), never double
+    String authorize(long amount);
+    String voidAuthorization(long amount);
 }
 
 class CardPayment implements PaymentMethod {
-    public String authorize(double amt) { return "card hold " + amt; }
-    public String voidAuthorization(double amt) { return "card hold released " + amt; }
+    public String authorize(long amt) { return "card hold " + amt; }
+    public String voidAuthorization(long amt) { return "card hold released " + amt; }
 }
 
 class UpiPayment implements PaymentMethod {
-    public String authorize(double amt) { return "upi debit " + amt; }
-    public String voidAuthorization(double amt) {                       // LSP + ISP smell
+    public String authorize(long amt) { return "upi debit " + amt; }
+    public String voidAuthorization(long amt) {                       // LSP + ISP smell
         throw new UnsupportedOperationException("UPI has no authorization hold");
     }
 }
@@ -158,7 +158,7 @@ class PaymentManager {                                          // SRP smell: pa
     private final SmtpMailer mailer = new SmtpMailer();          // DIP smell: concrete infrastructure
     private final List<String> ledger = new ArrayList<>();
 
-    String checkout(String type, double amt, String email) {
+    String checkout(String type, long amt, String email) {
         PaymentMethod m;
         switch (type) {                                         // OCP smell: grows with every method
             case "CARD": m = new CardPayment(); break;
@@ -171,7 +171,7 @@ class PaymentManager {                                          // SRP smell: pa
         return result;
     }
 
-    String cancel(String type, double amt) {
+    String cancel(String type, long amt) {
         if (type.equals("UPI")) return "upi refund " + amt;     // type check because UPI breaks the contract
         return new CardPayment().voidAuthorization(amt);
     }
@@ -182,13 +182,13 @@ class PaymentManager {                                          // SRP smell: pa
 
 ```output
 [smtp] connecting to mail.prod:25
-[smtp] asha@example.com <- Paid 500.0
-card hold 500.0
-[smtp] ravi@example.com <- Paid 250.0
-upi debit 250.0
-card hold released 500.0
-upi refund 250.0
-settlement: CARD,500.0;UPI,250.0
+[smtp] asha@example.com <- Paid 500
+card hold 500
+[smtp] ravi@example.com <- Paid 250
+upi debit 250
+card hold released 500
+upi refund 250
+settlement: CARD,500;UPI,250
 WALLET: unsupported
 ```
 
@@ -216,26 +216,26 @@ public class Main {
 
 interface PaymentMethod {                                       // contract callers actually need
     String type();
-    String pay(double amount);
-    String reverse(double amount);                              // "give the customer the money back"
+    String pay(long amount);
+    String reverse(long amount);                              // "give the customer the money back"
 }
 
 class CardPayment implements PaymentMethod {
     public String type() { return "CARD"; }
-    public String pay(double amt) { return "card hold " + amt; }
-    public String reverse(double amt) { return "card hold released " + amt; }
+    public String pay(long amt) { return "card hold " + amt; }
+    public String reverse(long amt) { return "card hold released " + amt; }
 }
 
 class UpiPayment implements PaymentMethod {
     public String type() { return "UPI"; }
-    public String pay(double amt) { return "upi debit " + amt; }
-    public String reverse(double amt) { return "upi refund " + amt; }   // honours the same contract
+    public String pay(long amt) { return "upi debit " + amt; }
+    public String reverse(long amt) { return "upi refund " + amt; }   // honours the same contract
 }
 
 class WalletPayment implements PaymentMethod {                  // new method: new class, no edits
     public String type() { return "WALLET"; }
-    public String pay(double amt) { return "wallet debit " + amt; }
-    public String reverse(double amt) { return "wallet credit " + amt; }
+    public String pay(long amt) { return "wallet debit " + amt; }
+    public String reverse(long amt) { return "wallet credit " + amt; }
 }
 
 interface ReceiptSender { void send(String to, String body); }  // port owned by payments core
@@ -247,7 +247,7 @@ class RecordingSender implements ReceiptSender {                // an SMTP adapt
 
 class Ledger {
     private final List<String> entries = new ArrayList<>();
-    void record(String type, double amt) { entries.add(type + "," + amt); }
+    void record(String type, long amt) { entries.add(type + "," + amt); }
     List<String> entries() { return Collections.unmodifiableList(new ArrayList<>(entries)); }
 }
 
@@ -266,14 +266,14 @@ class PaymentService {
         this.receipts = receipts; this.ledger = ledger;
     }
 
-    String checkout(String type, double amt, String email) {
+    String checkout(String type, long amt, String email) {
         String result = method(type).pay(amt);
         ledger.record(type, amt);
         receipts.send(email, "Paid " + amt);
         return result;
     }
 
-    String cancel(String type, double amt) { return method(type).reverse(amt); }
+    String cancel(String type, long amt) { return method(type).reverse(amt); }
 
     private PaymentMethod method(String type) {
         PaymentMethod m = methods.get(type);
@@ -284,12 +284,12 @@ class PaymentService {
 ```
 
 ```output
-card hold 500.0
-upi debit 250.0
-wallet debit 99.0
-card hold released 500.0
-upi refund 250.0
-settlement: CARD,500.0;UPI,250.0;WALLET,99.0
+card hold 500
+upi debit 250
+wallet debit 99
+card hold released 500
+upi refund 250
+settlement: CARD,500;UPI,250;WALLET,99
 receipts: [asha@example.com, ravi@example.com, meera@example.com]
 ```
 
@@ -344,7 +344,7 @@ The refactored payment design: methods plug in behind one honest contract, recei
 | New variants keep arriving | Small scripts and prototypes |
 | It is in a public API others will extend | Internal code where one direct edit is cheaper than a new abstraction |
 
-Trade-off: fixing every smell everywhere produces an abstraction-heavy codebase, which is its own problem (see [Overengineering vs Good Design](#overengineering-vs-good-design)). Prioritise hotspots: files with frequent changes and frequent bugs. The refactor above added five types; that is worth it because payment methods keep arriving, and would not be for a two-method internal tool.
+Trade-off: fixing every smell everywhere produces an abstraction-heavy codebase, which is its own problem (see [Overengineering vs Good Design](#overengineering-vs-good-design)). Prioritise hotspots: files with frequent changes and frequent bugs. The refactor above grew the code from five types to nine; that is worth it because payment methods keep arriving, and would not be for a two-method internal tool.
 
 ## Real-world usage
 
@@ -352,7 +352,7 @@ Trade-off: fixing every smell everywhere produces an abstraction-heavy codebase,
 - **`java.sql.Timestamp` (LSP)**: it extends `java.util.Date`, and its Javadoc says the relationship is implementation inheritance, not type inheritance, and that `equals` is not symmetric with `Date.equals`.
 - **`java.sql.Date` (LSP)**: it extends `java.util.Date` but throws `UnsupportedOperationException` from `toInstant()` because it has no time component.
 - **`java.util.Stack` (inheritance misuse)**: it extends `Vector`, so callers can insert or remove at any index; its Javadoc recommends `Deque` implementations such as `ArrayDeque` instead.
-- **Collection optional operations and `MouseAdapter` (ISP)**: `Collections.unmodifiableList`, `Collections.emptyList` and `Arrays.asList` reject some mutators, and Swing ships `MouseAdapter` because few clients want all five `MouseListener` methods.
+- **Collection optional operations and `MouseAdapter` (ISP)**: `Collections.unmodifiableList`, `Collections.emptyList` and `Arrays.asList` reject some mutators, and AWT ships `MouseAdapter` because few clients want all five `MouseListener` methods.
 - **`java.time.Clock` (DIP done right)**: the JDK provides it so code can call `LocalDate.now(clock)` and tests can inject `Clock.fixed(...)`.
 
 ## In an LLD interview
@@ -433,36 +433,36 @@ public class Main {
         Clock offSeason = Clock.fixed(Instant.parse("2026-07-10T08:00:00Z"), ZoneOffset.UTC);
         Clock peak = Clock.fixed(Instant.parse("2026-12-24T08:00:00Z"), ZoneOffset.UTC);
 
-        BookingService july = new BookingService(rates, new DecemberSurcharge(0.20), offSeason);
-        BookingService dec = new BookingService(rates, new DecemberSurcharge(0.20), peak);
+        BookingService july = new BookingService(rates, new DecemberSurcharge(20), offSeason);
+        BookingService dec = new BookingService(rates, new DecemberSurcharge(20), peak);
         System.out.println("July DELUXE x2: " + july.quote("DELUXE", 2));
         System.out.println("Dec  DELUXE x2: " + dec.quote("DELUXE", 2));
         System.out.println("Dec  SUITE  x3: " + dec.quote("SUITE", 3));
     }
 }
 
-interface RoomRate { String roomType(); double priceFor(int nights); }
+interface RoomRate { String roomType(); long priceFor(int nights); }       // whole rupees, never double
 
 final class FlatRate implements RoomRate {
-    private final String roomType; private final double perNight;
-    FlatRate(String roomType, double perNight) { this.roomType = roomType; this.perNight = perNight; }
+    private final String roomType; private final long perNight;
+    FlatRate(String roomType, long perNight) { this.roomType = roomType; this.perNight = perNight; }
     public String roomType() { return roomType; }
-    public double priceFor(int nights) { return perNight * nights; }
+    public long priceFor(int nights) { return perNight * nights; }
 }
 
 final class SuiteRate implements RoomRate {
-    private final double perNight, butlerFee;
-    SuiteRate(double perNight, double butlerFee) { this.perNight = perNight; this.butlerFee = butlerFee; }
+    private final long perNight, butlerFee;
+    SuiteRate(long perNight, long butlerFee) { this.perNight = perNight; this.butlerFee = butlerFee; }
     public String roomType() { return "SUITE"; }
-    public double priceFor(int nights) { return perNight * nights + butlerFee; }
+    public long priceFor(int nights) { return perNight * nights + butlerFee; }
 }
 
-interface SeasonalPolicy { double multiplier(LocalDate stayDate); }
+interface SeasonalPolicy { int percentOfBase(LocalDate stayDate); }   // 100 = no change
 
 final class DecemberSurcharge implements SeasonalPolicy {
-    private final double rate;
-    DecemberSurcharge(double rate) { this.rate = rate; }
-    public double multiplier(LocalDate d) { return d.getMonth() == Month.DECEMBER ? 1 + rate : 1.0; }
+    private final int surchargePercent;
+    DecemberSurcharge(int surchargePercent) { this.surchargePercent = surchargePercent; }
+    public int percentOfBase(LocalDate d) { return d.getMonth() == Month.DECEMBER ? 100 + surchargePercent : 100; }
 }
 
 class BookingService {
@@ -474,18 +474,18 @@ class BookingService {
         this.season = season; this.clock = clock;
     }
 
-    double quote(String roomType, int nights) {
+    long quote(String roomType, int nights) {
         RoomRate rate = Optional.ofNullable(rates.get(roomType))
                 .orElseThrow(() -> new IllegalArgumentException("unknown room " + roomType));
-        return rate.priceFor(nights) * season.multiplier(LocalDate.now(clock));
+        return rate.priceFor(nights) * season.percentOfBase(LocalDate.now(clock)) / 100;
     }
 }
 ```
 
 ```output
-July DELUXE x2: 10000.0
-Dec  DELUXE x2: 12000.0
-Dec  SUITE  x3: 34200.0
+July DELUXE x2: 10000
+Dec  DELUXE x2: 12000
+Dec  SUITE  x3: 34200
 ```
 
 </details>

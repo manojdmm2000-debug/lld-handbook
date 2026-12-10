@@ -262,7 +262,7 @@ Each pattern adds types and indirection in exchange for cheap change in one dire
 - **Observer**: in the JDK, `java.beans.PropertyChangeSupport` with `PropertyChangeListener`, and Swing's listener interfaces such as `ActionListener`. `java.util.Observer` and `Observable` also exist in Java 8, but they force you to extend a class and were deprecated in later versions.
 - **Builder**: `StringBuilder`, `java.util.stream.Stream.builder()` and `Locale.Builder` (Java 7), for building a value step by step or with many optional parts.
 - **Decorator**: `java.io` streams, such as `new BufferedInputStream(new FileInputStream(file))`, and `Collections.unmodifiableList` wrapping another list.
-- **Simple factory**: static methods like `Collections.unmodifiableList`, `EnumSet.of` and `Executors.newFixedThreadPool`, which hide the concrete class they return.
+- **Simple factory**: static methods like `Collections.emptyList`, `EnumSet.of` and `Executors.newFixedThreadPool`, which hide the concrete class they return.
 - **Chain of Responsibility**: `java.util.logging`, where a `Logger` handles a record with its own handlers and then passes it to its parent logger (unless `setUseParentHandlers(false)`), and `ClassLoader` delegation, where each loader asks its parent before trying itself.
 
 ## In an LLD interview

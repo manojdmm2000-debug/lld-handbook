@@ -334,7 +334,8 @@ class ParkingLot {
 
     ParkingLot(List<ParkingFloor> floors, SpotAllocationStrategy allocation,
                PricingStrategy pricing, Clock clock) {
-        this.floors = floors; this.allocation = allocation; this.pricing = pricing; this.clock = clock;
+        this.floors = Collections.unmodifiableList(new ArrayList<>(floors));   // the lot owns its floor list
+        this.allocation = allocation; this.pricing = pricing; this.clock = clock;
     }
 
     Ticket park(Vehicle vehicle) {
@@ -457,7 +458,7 @@ There are exactly two contention points, and the design gives each one a single 
 1. **Two gates want the same spot.** Both call the strategy, both see `0-M1` as free, both try to take it. `ParkingSpot.tryOccupy` is `AtomicReference.compareAndSet(null, vehicle)`, so exactly one succeeds and the loser moves to its next candidate. No lock is held across the scan, so gates never block each other. This is [Atomic Operations and CAS](#atomic-operations-and-cas) applied to the one field that matters.
 2. **Two exits with the same ticket.** `activeTickets.remove(id)` on a `ConcurrentHashMap` returns the ticket to one caller only, so the fee is charged once and the spot is released once.
 
-Everything else is either immutable (`Vehicle`, `Ticket`, `Receipt`, the floor's spot list) or confined to one call. The demo below sends 50 cars through 8 threads at a lot with 5 spots. All threads scan in the same order, so they collide on `S1` first, which is the worst case for a check-then-act bug.
+Everything else is either immutable (`Vehicle`, `Ticket`, `Receipt`, the lot's floor list and each floor's spot list) or confined to one call. The demo below sends 50 cars through 8 threads at a lot with 5 spots. All threads scan in the same order, so they collide on `S1` first, which is the worst case for a check-then-act bug.
 
 ```java
 import java.util.ArrayList;
@@ -615,7 +616,7 @@ Both call `unpark`, which starts with `activeTickets.remove(id)` on a `Concurren
 A synchronized `park()` is correct and simple, and a fine start. Its cost is that every gate queues on one lock. Per-spot CAS keeps the claim atomic while gates on different floors proceed in parallel.
 
 **Q: How would a truck that needs two adjacent spots change the design?**
-Claiming becomes multi-resource, so a single CAS is no longer enough. I would claim spots in a fixed order (by id) and roll back on failure, or take a per-floor lock for multi-spot claims only. That ordering rule avoids deadlock between two trucks claiming overlapping pairs.
+Claiming becomes multi-resource, so a single CAS is no longer enough. I would claim spots in a fixed order (by id) and roll back on failure, or take a per-floor lock for multi-spot claims only. If spots are claimed with locks, the fixed order is what prevents deadlock between two trucks claiming overlapping pairs.
 
 ## Practice
 

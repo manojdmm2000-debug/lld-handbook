@@ -352,7 +352,7 @@ class PayFastPaymentAdapter implements PaymentApi {
     }
 }
 
-// ---- Order component: unchanged, depends only on PaymentApi ----
+// ---- Order component: depends only on PaymentApi, never on PayFast ----
 class OrderService {
     private final PaymentApi payments;
     private int nextId = 1;
@@ -399,7 +399,7 @@ test-user: ORD-1 paid 99
 | Wiring | Constructor injection in one composition root |
 | Rule | Depend on interfaces, never on another component's internals |
 | Cycles | Break with events or callback interfaces |
-| Enforcement | Package-private classes, build modules, `ServiceLoader`, ArchUnit |
+| Enforcement | Package-private classes, build modules, ArchUnit |
 
 ## Quiz
 

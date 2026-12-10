@@ -19,7 +19,7 @@ When a class varies along **two independent dimensions**, inheritance forces you
 - The **implementor** is the low-level side that does platform-specific work (audio outputs).
 - The abstraction **holds a reference** to an implementor and calls it. That reference is the "bridge".
 
-Now you write M abstraction classes plus N implementor classes (M + N), and any abstraction can be combined with any implementor at runtime. This is Composition chosen over inheritance for a specific structural reason; see [Inheritance vs Composition (when to use what)](#inheritance-vs-composition-when-to-use-what).
+Now you write M abstraction classes plus N implementor classes (M + N), and any abstraction can be combined with any implementor at runtime. This is composition chosen over inheritance for a specific structural reason; see [Inheritance vs Composition (when to use what)](#inheritance-vs-composition-when-to-use-what).
 
 ### The problem shape that signals it
 
@@ -132,7 +132,7 @@ class Speaker implements AudioOutput {
 
 class BluetoothHeadset implements AudioOutput {
     public void connect() { System.out.print("[BT pair] "); }
-    public void setVolume(int l) { System.out.print("vol " + Math.min(l, 70) + " (capped) | "); }
+    public void setVolume(int l) { System.out.print("vol " + Math.min(l, 70) + " (max 70) | "); }
     public void stream(String t) { System.out.println("aac:" + t); }
 }
 
@@ -179,8 +179,8 @@ public class Main {
 ```output
 [Speaker] vol 40 | Track 7
 [Speaker] vol 90 | crossfade>Track 7
-[BT pair] vol 40 (capped) | aac:Track 7
-[BT pair] vol 70 (capped) | aac:crossfade>Track 7
+[BT pair] vol 40 (max 70) | aac:Track 7
+[BT pair] vol 70 (max 70) | aac:crossfade>Track 7
 [Cast] vol 40 | url:Track 7
 [Cast] vol 90 | url:crossfade>Track 7
 Combinations covered: 6, classes written: 2 players + 3 outputs = 5

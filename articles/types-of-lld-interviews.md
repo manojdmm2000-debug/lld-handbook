@@ -175,7 +175,7 @@ dropped by NotBlank
 [asha: hello team, meera: what the **** is this **** bug]
 ```
 
-The first three messages behave exactly as before, which is the proof the refactor was safe. The new rule is one class and one list entry. In a single-component round you would instead be judged on the `MessageRule` contract itself; in a full-system round this would be one box among `User`, `Conversation`, `Message` and `DeliveryService`.
+The first three messages are delivered or dropped exactly as before (only the wording of the drop log changed), which is the proof the refactor was safe. The new rule is one class and one list entry. In a single-component round you would instead be judged on the `MessageRule` contract itself; in a full-system round this would be one box among `User`, `Conversation`, `Message` and `DeliveryService`.
 
 > **Watch out:** Rule order is now explicit data, which is good, but it is also a new way to break things. Swapping `NotBlank` and `MutedUsers` is harmless, but moving `Trim` before `MaxLength` would let a message padded to 45 characters through, silently changing behaviour. Say this aloud; interviewers like hearing that you noticed.
 
@@ -185,7 +185,7 @@ The first three messages behave exactly as before, which is the proof the refact
 classDiagram
     class ChatSender {
         -rules List
-        +delivered List
+        ~delivered List
         +send(user, text)
     }
     class MessageRule {
@@ -193,8 +193,8 @@ classDiagram
         +apply(m) Optional
     }
     class Message {
-        +user String
-        +text String
+        +user() String
+        +text() String
     }
     class NotBlank
     class MaxLength

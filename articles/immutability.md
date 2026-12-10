@@ -57,7 +57,7 @@ A class with `private final` fields and no setters still isn't immutable if a fi
 
 ### Benign internal mutation
 
-"Immutable" refers to observable state. `String` caches its hash code in a non-final field the first time `hashCode()` is called; that write is invisible to callers and harmless under races, because every thread computes the same value. You can use the same trick for expensive derived values, but only when the computation is deterministic and the field is a primitive or an immutable object.
+"Immutable" refers to observable state. `String` caches its hash code in a non-final field the first time `hashCode()` is called; that write is invisible to callers and harmless under races, because every thread computes the same value. You can use the same trick for expensive derived values, but only when the computation is deterministic and the field is an `int`-sized primitive (writes to a non-volatile `long` or `double` may tear) or a reference to an immutable object.
 
 ### The cost
 

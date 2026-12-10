@@ -138,7 +138,7 @@ final class Summary {
     final Map<String, Long> spendByCategory;
     Summary(long credits, long debits, Map<String, Long> spendByCategory) {
         this.credits = credits; this.debits = debits;
-        this.spendByCategory = Collections.unmodifiableMap(spendByCategory);
+        this.spendByCategory = Collections.unmodifiableMap(new TreeMap<>(spendByCategory));   // defensive copy
     }
 }
 
@@ -186,14 +186,14 @@ Same numbers, two types instead of seven, no casts, no mutable fields, and testi
 ```mermaid
 classDiagram
     class Txn {
-        +date String
-        +category String
-        +amountPaise long
+        ~date String
+        ~category String
+        ~amountPaise long
     }
     class Summary {
-        +credits long
-        +debits long
-        +spendByCategory Map
+        ~credits long
+        ~debits long
+        ~spendByCategory Map
     }
     class Main {
         +summarize(txns) Summary
@@ -218,7 +218,7 @@ The trade-off: OOP buys protection and extension points at the cost of indirecti
 
 ## Real-world usage
 
-- **JDK utility classes:** `java.lang.Math`, `java.util.Arrays`, `java.util.Collections` and `java.util.Objects` are final classes of static methods with private constructors, because their operations hold no state.
+- **JDK utility classes:** `java.lang.Math`, `java.util.Arrays`, `java.util.Collections` and `java.util.Objects` are classes of static methods with private constructors (`Math` and `Objects` are also declared `final`), because their operations hold no state.
 - **`AbstractMap.SimpleImmutableEntry`:** the JDK's own plain pair of values, an immutable data carrier with `equals`, `hashCode` and `toString` and no behaviour beyond that, often used for report rows and key-value results.
 - **`Collectors.groupingBy` and `summingLong`:** the JDK's answer to reporting-style aggregation, used in the example instead of a custom aggregator hierarchy.
 - **Primitive streams and arrays:** `IntStream`, `LongStream` and `int[]` avoid boxing in numeric code, which is why performance-sensitive libraries prefer them to collections of wrapper objects.
@@ -254,7 +254,7 @@ The trade-off: OOP buys protection and extension points at the cost of indirecti
 When there is no state with rules, no identity or lifecycle, and no varying behaviour: for example, stateless calculations, data transformations and reports, short scripts, and performance-critical numeric code. Plain data and functions are simpler there.
 
 **Q: Isn't a static utility method bad design?**
-Not when the method is pure and stateless, like `Math.max` or `Collections.sort`. Static methods become a problem when they hide mutable global state or make it impossible to substitute a dependency in tests.
+Not when the method is pure and stateless, like `Math.max` or `Integer.parseInt`. Static methods become a problem when they hide mutable global state or make it impossible to substitute a dependency in tests.
 
 **Q: How does over-modelling show up in an interview?**
 Many single-method classes, factories that only call constructors, interfaces with one implementation and no planned variation, downcasts to reach data, and diagrams with more boxes than use cases.

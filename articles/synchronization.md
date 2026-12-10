@@ -187,7 +187,7 @@ classDiagram
     note for Show "every method synchronizes on lock, awaitOpen waits in a while loop, openSales calls notifyAll"
 ```
 
-All six mutable fields of `Show` are guarded by the single private `lock`, which serves both as the mutual-exclusion monitor for `book()` and as the wait set for `awaitOpen()`.
+All mutable state in `Show` (the `bookedSeats` set, the two rejection counters and `salesOpen`) is guarded by the single private `lock`, which serves both as the mutual-exclusion monitor for `book()` and as the wait set for `awaitOpen()`.
 
 ## When to use it and when not to
 
@@ -270,7 +270,7 @@ A bank branch issues numbered tokens, and customers (threads) may arrive at the 
 <details>
 <summary>Show solution</summary>
 
-Each customer waits on the counter's monitor until `nowServing` equals its token. After its work it increments `nowServing` and wakes everyone; the threads whose turn it is not simply re-check and go back to waiting. With `notify()` the single woken thread could be the wrong one, and the program could stall, so the waits use a timeout as a safety net.
+Each customer waits on the counter's monitor until `nowServing` equals its token. After its work it increments `nowServing` and wakes everyone; the threads whose turn it is not simply re-check and go back to waiting. With `notify()` the single woken thread could be the wrong one and the program could stall, which is why the code uses `notifyAll()`. The timeout on `wait(2_000)` is only a safety net: after a timeout the loop simply re-checks `nowServing`.
 
 ```java
 import java.util.*;

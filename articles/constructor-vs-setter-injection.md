@@ -187,8 +187,8 @@ classDiagram
         -SlotRepository repo
         -ReminderSender reminders
         +AppointmentService(SlotRepository repo)
-        +setReminderSender(ReminderSender r)
-        +book(String p, String d, String s) String
+        +setReminderSender(ReminderSender reminders)
+        +book(String patient, String doctor, String slot) String
     }
     class SlotRepository {
         <<interface>>
@@ -272,7 +272,7 @@ With constructor injection, A needing B and B needing A cannot be constructed, s
 Treat it as a design smell. Check whether the class does several jobs and split it, or whether some parameters always go together and belong behind one abstraction. Do not move them to setters just to shorten the constructor.
 
 **Q: Does a DI container need an annotation on the constructor?**
-Many do not when the class has exactly one public constructor, because there is no ambiguity about which to call. With several constructors you must mark or configure the one to use. A hand-written reflective container follows the same rule: take the single public constructor and resolve each parameter by type (see [Manual DI vs Framework DI](#manual-di-vs-framework-di)).
+It depends on the container. Some do not when the class has exactly one constructor, because there is no ambiguity about which to call; others, such as Guice and Dagger, require `@Inject` on any constructor that takes arguments. With several constructors you must always mark or configure the one to use. A hand-written reflective container follows the same rule: take the single public constructor and resolve each parameter by type (see [Manual DI vs Framework DI](#manual-di-vs-framework-di)).
 
 **Q: Why do `final` fields matter beyond immutability?**
 The Java Memory Model guarantees that once a constructor finishes, other threads that see the object also see the correct values of its `final` fields, as long as `this` did not escape during construction. Setter-injected fields have no such guarantee, so an object shared before its setters run can be seen half-wired.

@@ -60,15 +60,16 @@ Overriding is not the only legitimate design. Sometimes the set of types is clos
 
 ```java
 public class Main {
-    static double fare(String type, double km, int minutes) {
+    // fares are whole rupees in a long; only the distance is a double
+    static long fare(String type, double km, int minutes) {
         if (type.equals("MINI")) {
-            return 40 + 10 * km;
+            return 40 + Math.round(10 * km);
         } else if (type.equals("SEDAN")) {
-            return 60 + 14 * km;
+            return 60 + Math.round(14 * km);
         } else if (type.equals("AUTO")) {
-            return Math.max(30, 8 * km);
+            return Math.max(30, Math.round(8 * km));
         } else if (type.equals("PREMIUM")) {
-            return 100 + 20 * km + 2 * minutes;
+            return 100 + Math.round(20 * km) + 2 * minutes;
         }
         throw new IllegalArgumentException("Unknown type " + type);
     }
@@ -87,10 +88,10 @@ public class Main {
 ```
 
 ```output
-MINI -> 90.0
-SEDAN -> 130.0
-AUTO -> 40.0
-PREMIUM -> 236.0
+MINI -> 90
+SEDAN -> 130
+AUTO -> 40
+PREMIUM -> 236
 SHARED -> Unknown type SHARED
 ```
 
@@ -103,25 +104,25 @@ import java.util.*;
 
 interface RideType {
     String name();
-    double fare(double km, int minutes);
+    long fare(double km, int minutes); // whole rupees
     default String receipt(double km, int minutes) {
-        return String.format("%-8s %5.1f km %3d min  Rs %.2f", name(), km, minutes, fare(km, minutes));
+        return String.format("%-8s %5.1f km %3d min  Rs %d", name(), km, minutes, fare(km, minutes));
     }
 }
 
 class Mini implements RideType {
     public String name() { return "MINI"; }
-    public double fare(double km, int minutes) { return 40 + 10 * km; }
+    public long fare(double km, int minutes) { return 40 + Math.round(10 * km); }
 }
 
 class Auto implements RideType {
     public String name() { return "AUTO"; }
-    public double fare(double km, int minutes) { return Math.max(30, 8 * km); }
+    public long fare(double km, int minutes) { return Math.max(30, Math.round(8 * km)); }
 }
 
 class Premium implements RideType {
     public String name() { return "PREMIUM"; }
-    public double fare(double km, int minutes) { return 100 + 20 * km + 2 * minutes; }
+    public long fare(double km, int minutes) { return 100 + Math.round(20 * km) + 2 * minutes; }
 }
 
 class Shared implements RideType {
@@ -129,7 +130,7 @@ class Shared implements RideType {
     private final int seats;
     Shared(RideType base, int seats) { this.base = base; this.seats = seats; }
     public String name() { return "SHARED"; }
-    public double fare(double km, int minutes) { return base.fare(km, minutes) * 0.6 * seats; }
+    public long fare(double km, int minutes) { return base.fare(km, minutes) * 60 * seats / 100; } // 60% per seat
 }
 
 class Printer {
@@ -155,13 +156,13 @@ public class Main {
 ```
 
 ```output
-MINI       5.0 km  18 min  Rs 90.00
-AUTO       5.0 km  18 min  Rs 40.00
-PREMIUM    5.0 km  18 min  Rs 236.00
-SHARED     5.0 km  18 min  Rs 108.00
+MINI       5.0 km  18 min  Rs 90
+AUTO       5.0 km  18 min  Rs 40
+PREMIUM    5.0 km  18 min  Rs 236
+SHARED     5.0 km  18 min  Rs 108
 describe(declaredAsRide): some ride
 describe(declaredAsPremium): a premium ride
-fare via RideType ref: 236.0
+fare via RideType ref: 236
 ```
 
 The loop never asks what kind of ride it holds. `receipt` is a default method written once in the interface, yet it calls each type's own `fare` through dynamic dispatch. `Shared` even wraps another `RideType`, which shows that polymorphism and composition work well together: a shared Mini and a shared Premium need no extra classes. The last three lines show the trap: overload selection used the declared type `RideType`, while the overridden `fare` still ran `Premium`'s logic.
@@ -173,26 +174,26 @@ classDiagram
     class RideType {
         <<interface>>
         +name() String
-        +fare(km, minutes) double
+        +fare(km, minutes) long
         +receipt(km, minutes) String
     }
     class Mini {
         +name() String
-        +fare(km, minutes) double
+        +fare(km, minutes) long
     }
     class Auto {
         +name() String
-        +fare(km, minutes) double
+        +fare(km, minutes) long
     }
     class Premium {
         +name() String
-        +fare(km, minutes) double
+        +fare(km, minutes) long
     }
     class Shared {
         -RideType base
         -int seats
         +name() String
-        +fare(km, minutes) double
+        +fare(km, minutes) long
     }
     class Printer {
         +describe(RideType r) String$

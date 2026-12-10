@@ -54,7 +54,7 @@ That is why many data-access libraries translate `SQLException` into their own u
 - **Overriding**: an overriding method may declare fewer or narrower checked exceptions than the method it overrides, never broader or new ones. It may throw any unchecked exception. This is the [Liskov Substitution Principle](#liskov-substitution-principle-lsp) enforced by the compiler: a caller written against the parent must not meet a checked failure it was never told about.
 - **Multi-catch** (`catch (IOException | TimeoutException e)`) handles several types with one block; the variable is implicitly final.
 - **Precise rethrow**: since Java 7, if you `catch (Exception e)` and rethrow `e` unchanged, the compiler knows only the checked types the `try` body can actually throw, so the method need not declare `throws Exception`.
-- **`InterruptedException`** is checked on purpose: blocking methods use it to support cancellation. Catching it clears the thread's interrupt flag, so either rethrow it or call `Thread.currentThread().interrupt()` before giving up.
+- **`InterruptedException`** is checked on purpose: blocking methods use it to support cancellation. By the time it is thrown, the thread's interrupt flag has already been cleared, so either rethrow it or call `Thread.currentThread().interrupt()` before giving up.
 
 > **Watch out:** Catching `Exception` to "handle the checked one" also catches every `RuntimeException`, including `NullPointerException` from your own bug. If a block throws `IOException`, catch `IOException`, not `Exception`.
 
@@ -290,7 +290,7 @@ Red flags interviewers notice:
 - **`throws Exception` on everything**: it forces callers to catch everything and tells them nothing. Fix: declare the specific types.
 - **Wrapping without the cause**: `throw new RuntimeException(e.getMessage())` drops the stack trace. Fix: `new RuntimeException("context", e)`.
 - **Empty catch to quieten the compiler**: `catch (IOException e) {}` is a leading cause of silent data loss. Fix: translate or propagate.
-- **Swallowing `InterruptedException`**: catching it and doing nothing clears the interrupt flag and breaks cancellation. Fix: rethrow it, or call `Thread.currentThread().interrupt()` and stop.
+- **Swallowing `InterruptedException`**: the flag was already cleared when it was thrown, so catching it and doing nothing loses the interrupt and breaks cancellation. Fix: rethrow it, or call `Thread.currentThread().interrupt()` and stop.
 - **Checked exceptions in shared interfaces**: `interface PaymentGateway { void pay() throws SQLException; }` leaks one implementation's details into all of them. Fix: translate in the adapter.
 - **Catching `RuntimeException` broadly to "be safe"**: hides bugs such as `NullPointerException` behind a generic message. Fix: catch only types you can handle; let a top-level handler deal with the rest.
 - **Catching `Error`**: trying to recover from `OutOfMemoryError` usually makes things worse. Fix: let it terminate the request or process and fix the root cause.
@@ -429,6 +429,6 @@ interrupt flag preserved: true
   {"q": "A constructor receives a negative quantity. What should it throw?", "options": ["IllegalArgumentException", "A custom checked exception", "IOException", "Nothing; set quantity to zero"], "answer": 0, "why": "An invalid argument is a programming error, so an unchecked exception that fails fast is appropriate."},
   {"q": "Why won't list.stream().map(x -> readFile(x)) compile when readFile throws IOException?", "options": ["Streams cannot call methods", "IOException is final", "map requires a static method", "Function.apply does not declare checked exceptions"], "answer": 3, "why": "The lambda must match Function.apply, which has no throws clause."},
   {"q": "A parent method declares `throws IOException`. Which override compiles?", "options": ["One that declares throws Exception", "One that declares throws FileNotFoundException", "One that declares throws SQLException", "One that declares throws IOException, TimeoutException"], "answer": 1, "why": "FileNotFoundException is a subclass of IOException, so it narrows the contract; the others widen it or add new checked types."},
-  {"q": "A worker catches InterruptedException from queue.take(). What is the correct minimal handling if it cannot rethrow?", "options": ["Call Thread.currentThread().interrupt() and exit the loop", "Ignore it and keep looping", "Log it and keep looping", "Throw an Error"], "answer": 0, "why": "Catching clears the interrupt flag, so restore it and stop, letting the executor's cancellation work."}
+  {"q": "A worker catches InterruptedException from queue.take(). What is the correct minimal handling if it cannot rethrow?", "options": ["Call Thread.currentThread().interrupt() and exit the loop", "Ignore it and keep looping", "Log it and keep looping", "Throw an Error"], "answer": 0, "why": "The interrupt flag is cleared when the exception is thrown, so restore it and stop, letting the executor's cancellation work."}
 ]
 ```

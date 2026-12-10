@@ -29,7 +29,7 @@ A read timeout alone is not an end-to-end limit: a server that sends one byte ev
 
 ### Choosing a value
 
-Base it on measurements, not guesses. Start from the dependency's high percentile latency (say p99), add headroom, then check it against what the user can tolerate. A timeout far above the p99 rarely buys success but does hold resources longer during incidents; a timeout below the p50 fails half your calls. Remember the arithmetic with retries: three attempts of 800 ms plus backoff waits can exceed a 2 s user budget, so the attempt timeout and the retry count must be chosen together (see [Retry Mechanisms](#retry-mechanisms)).
+Base it on measurements, not guesses. Start from the dependency's high percentile latency (say p99), add headroom, then check it against what the user can tolerate. A timeout far above the p99 rarely buys success but does hold resources longer during incidents; a timeout below the p50 fails more than half your calls. Remember the arithmetic with retries: three attempts of 800 ms plus backoff waits can exceed a 2 s user budget, so the attempt timeout and the retry count must be chosen together (see [Retry Mechanisms](#retry-mechanisms)).
 
 > **Key insight:** A timeout is less about the slow dependency and more about *protecting the caller's resources*. Threads, connections and memory held by waiting requests are what turn one slow service into a site-wide outage.
 

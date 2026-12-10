@@ -53,7 +53,7 @@ The earlier strategies remove the hazard; the later ones manage it. Delegation h
 
 Josh Bloch's classification is a handy vocabulary for documentation and interviews:
 
-- **Immutable**: no synchronization needed at all (`String`, `LocalDate`, records with immutable components).
+- **Immutable**: no synchronization needed at all (`String`, `LocalDate`, `BigDecimal`).
 - **Unconditionally thread-safe**: mutable, but internally synchronized so any use is safe (`ConcurrentHashMap`, `AtomicInteger`).
 - **Conditionally thread-safe**: some sequences need external locking. Iterating a `Collections.synchronizedList` requires holding the list's lock, as its Javadoc says.
 - **Not thread-safe**: callers must confine or lock (`ArrayList`, `HashMap`).

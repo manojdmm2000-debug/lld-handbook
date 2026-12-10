@@ -42,7 +42,7 @@ The second kind is the one people miss. ISP still applies when there is only one
 - **Smaller blast radius.** Adding a method to the streaming role does not touch circulation clients.
 - **Easier testing.** A fake for a one-method interface is one line, often a lambda.
 - **Clearer intent.** A parameter typed `Downloadable` tells the reader exactly what the method will use.
-- **Safer access.** A client holding only a `CustomerPanel` cannot call `refill()`, so the type system enforces who may do what.
+- **Safer access.** A client holding only a `CustomerPanel` cannot call `load()`, so the type system enforces who may do what.
 
 ### Combining roles
 
@@ -254,7 +254,7 @@ Trade-off: more interfaces mean more names to learn and more `implements` clause
 - **Small JDK roles**: `Runnable`, `Comparable`, `AutoCloseable`, `Readable`, `Flushable` and `Appendable` let a class opt into exactly the capabilities it has.
 - **`java.nio.channels`**: `ReadableByteChannel` and `WritableByteChannel` are separate roles; `ByteChannel` extends both for clients that need read and write.
 - **`java.util.function`**: every interface has one abstract method, which is what makes them usable as lambdas and method references.
-- **Swing `MouseListener`**: it has five methods, so `java.awt.event.MouseAdapter` provides empty implementations for clients that care about one or two, a workaround for a wide interface.
+- **AWT `MouseListener`** (used throughout Swing): it has five methods, so `java.awt.event.MouseAdapter` provides empty implementations for clients that care about one or two, a workaround for a wide interface.
 - **`java.util.concurrent` executors**: `Executor` has only `execute`, `ExecutorService` adds `submit` and lifecycle methods, and `ScheduledExecutorService` adds scheduling, so a class that just runs tasks can depend on `Executor` alone and be tested with `Runnable::run`.
 - **`Iterable`, `Collection`, `NavigableMap`**: code that only loops can accept an `Iterable<T>`, and only clients that need ordered lookups such as `floorKey` depend on `NavigableMap` rather than plain `Map`.
 
@@ -262,7 +262,7 @@ Trade-off: more interfaces mean more names to learn and more `implements` clause
 
 ISP comes up when one entity is used by several actors, which is almost every classic problem.
 
-- **Vending machine:** customers select and pay, operators restock, technicians run diagnostics. One `VendingMachine` class can implement `CustomerPanel`, `Restockable` and `MaintenancePort`, and each actor's class receives only its role.
+- **Vending machine:** customers select and pay, operators restock, auditors read the cash collected. One `VendingMachine` class can implement `CustomerPanel`, `Restockable` and `CashReport`, and each actor's class receives only its role.
 - **Parking lot:** the entry gate needs `issueTicket`, the exit gate needs `calculateFee` and `pay`, the admin dashboard needs `addFloor` and occupancy reports. A single `ParkingLotService` interface with all of these couples gates to admin features.
 - **Library or media systems:** printed books, e-books and audio content support different operations, exactly as in the example above.
 - **Logger or notification service:** a `Notifier` that also has `configureTemplates()` and `retryFailed()` forces every sender to see admin operations; split sending from administration.
@@ -297,7 +297,7 @@ Fat interfaces force implementers to provide methods they cannot support, which 
 A role interface describes one role a client relies on, such as `Downloadable` or `Comparable`, and is defined by the caller's needs. A header interface just copies every public method of one class, so it segregates nothing and usually exists only for mocking.
 
 **Q: What is an example of ISP, or its violation, in Java?**
-`Runnable`, `AutoCloseable` and the `java.util.function` interfaces are small roles that classes opt into, and `ByteChannel` combines the read and write channel roles. Swing's `MouseListener` is wide enough that the JDK provides `MouseAdapter` so clients can implement only the methods they want.
+`Runnable`, `AutoCloseable` and the `java.util.function` interfaces are small roles that classes opt into, and `ByteChannel` combines the read and write channel roles. AWT's `MouseListener` is wide enough that the JDK provides `MouseAdapter` so clients can implement only the methods they want.
 
 **Q: Can you take ISP too far?**
 Yes. Splitting every method into its own interface without any client needing the separation adds names and wiring without benefit. Split along real client usage, and use interface inheritance or intersection types to combine roles when a client needs several.

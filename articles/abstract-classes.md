@@ -25,8 +25,8 @@ Everything else a normal class can do, an abstract class can do too: fields, con
 | Instance fields | Yes | No (constants only) |
 | Constructors | Yes, run via `super(...)` | No |
 | How many per class | Exactly one parent | Many |
-| Method bodies | Any | `default`, `static`, `private` only |
-| Non-public members | Yes (`protected`, package-private) | Abstract and default methods are public |
+| Method bodies | Any | `default` and `static` only (Java 8) |
+| Non-public members | Yes (`protected`, package-private) | None: every member is public (Java 8) |
 | Best for | Shared skeleton of closely related classes | Capabilities across unrelated classes |
 
 ### Three kinds of methods in an abstract class
@@ -35,7 +35,7 @@ A well-designed abstract class usually mixes three kinds of methods, and naming 
 
 - **Template (final) methods** that fix the algorithm and the invariants: `quote()` below. Making them `final` guarantees no subclass can skip validation or tax.
 - **Abstract methods** (primitive operations) that each subclass must supply: `nightlyRate()`, `type()`.
-- **Hooks**: concrete methods with a sensible default that subclasses *may* override: `weekendSurcharge()`.
+- **Hooks**: concrete methods with a sensible default that subclasses *may* override: `weekendSurchargePercent()`.
 
 This is the [Template Method](#template-method) pattern, and it is the most common reason abstract classes exist.
 
@@ -68,34 +68,34 @@ The JDK pairs an interface (`List`) with an abstract class (`AbstractList`). Cal
 class Room {
     final String number;
     Room(String number) { this.number = number; }
-    double nightlyRate() { return 0; } // "subclasses will override"
-    double total(int nights) { return nightlyRate() * nights * 1.12; }
+    long nightlyRate() { return 0; } // rupees; "subclasses will override"
+    long total(int nights) { return nightlyRate() * nights * 112 / 100; } // plus 12% tax
 }
 
 class DeluxeRoom extends Room {
     DeluxeRoom(String n) { super(n); }
-    @Override double nightlyRate() { return 4000; }
+    @Override long nightlyRate() { return 4000; }
 }
 
 class SuiteRoom extends Room {
     SuiteRoom(String n) { super(n); }
-    double nightlyRat() { return 9000; } // typo: does not override
+    long nightlyRat() { return 9000; } // typo: does not override
 }
 
 public class Main {
     public static void main(String[] args) {
         Room[] rooms = { new DeluxeRoom("201"), new SuiteRoom("501"), new Room("EVT-1") };
         for (Room r : rooms) {
-            System.out.printf("Room %s, 3 nights: %.2f%n", r.number, r.total(3));
+            System.out.println("Room " + r.number + ", 3 nights: Rs " + r.total(3));
         }
     }
 }
 ```
 
 ```output
-Room 201, 3 nights: 13440.00
-Room 501, 3 nights: 0.00
-Room EVT-1, 3 nights: 0.00
+Room 201, 3 nights: Rs 13440
+Room 501, 3 nights: Rs 0
+Room EVT-1, 3 nights: Rs 0
 ```
 
 Two rooms are free: the suite because of a typo the compiler couldn't catch, and the event room because the base class could be instantiated.
@@ -106,7 +106,7 @@ Two rooms are free: the suite because of a typo the compiler couldn't catch, and
 import java.util.*;
 
 abstract class Room {
-    private static final double TAX = 0.12;
+    private static final int TAX_PERCENT = 12;
     private final String number;
     private final int capacity;
 
@@ -116,17 +116,19 @@ abstract class Room {
         this.capacity = capacity;
     }
 
-    protected abstract double nightlyRate();
+    protected abstract long nightlyRate();   // whole rupees
     protected abstract String type();
 
     // hook with a sensible default
-    protected double weekendSurcharge() { return 0.10; }
+    protected int weekendSurchargePercent() { return 10; }
 
-    public final double quote(int nights, int weekendNights, int guests) {
+    // returns paise; money stays in long, never double
+    public final long quote(int nights, int weekendNights, int guests) {
         if (guests > capacity) throw new IllegalArgumentException(type() + " " + number + " fits " + capacity);
-        double base = nightlyRate() * nights;
-        double surcharge = nightlyRate() * weekendNights * weekendSurcharge();
-        return Math.round((base + surcharge) * (1 + TAX) * 100) / 100.0;
+        long base = nightlyRate() * 100 * nights;
+        long surcharge = nightlyRate() * weekendNights * weekendSurchargePercent(); // rupees x percent = paise
+        long beforeTax = base + surcharge;
+        return (beforeTax * (100 + TAX_PERCENT) + 50) / 100;                       // rounded to the nearest paisa
     }
 
     public String number() { return number; }
@@ -134,29 +136,30 @@ abstract class Room {
 
 class DeluxeRoom extends Room {
     DeluxeRoom(String n) { super(n, 2); }
-    @Override protected double nightlyRate() { return 4000; }
+    @Override protected long nightlyRate() { return 4000; }
     @Override protected String type() { return "Deluxe"; }
 }
 
 class Suite extends Room {
     Suite(String n) { super(n, 4); }
-    @Override protected double nightlyRate() { return 9000; }
+    @Override protected long nightlyRate() { return 9000; }
     @Override protected String type() { return "Suite"; }
-    @Override protected double weekendSurcharge() { return 0.25; }
+    @Override protected int weekendSurchargePercent() { return 25; }
 }
 
 class EventRoom extends Room {
     EventRoom(String n) { super(n, 40); }
-    @Override protected double nightlyRate() { return 15000; }
+    @Override protected long nightlyRate() { return 15000; }
     @Override protected String type() { return "Event"; }
-    @Override protected double weekendSurcharge() { return 0; }
+    @Override protected int weekendSurchargePercent() { return 0; }
 }
 
 public class Main {
     public static void main(String[] args) {
         List<Room> rooms = Arrays.asList(new DeluxeRoom("201"), new Suite("501"), new EventRoom("EVT-1"));
         for (Room r : rooms) {
-            System.out.printf("Room %s, 3 nights (1 weekend), 2 guests: %.2f%n", r.number(), r.quote(3, 1, 2));
+            long paise = r.quote(3, 1, 2);
+            System.out.printf("Room %s, 3 nights (1 weekend), 2 guests: Rs %d.%02d%n", r.number(), paise / 100, paise % 100);
         }
         try {
             rooms.get(0).quote(2, 0, 3);
@@ -169,13 +172,13 @@ public class Main {
 ```
 
 ```output
-Room 201, 3 nights (1 weekend), 2 guests: 13888.00
-Room 501, 3 nights (1 weekend), 2 guests: 32760.00
-Room EVT-1, 3 nights (1 weekend), 2 guests: 50400.00
+Room 201, 3 nights (1 weekend), 2 guests: Rs 13888.00
+Room 501, 3 nights (1 weekend), 2 guests: Rs 32760.00
+Room EVT-1, 3 nights (1 weekend), 2 guests: Rs 50400.00
 Rejected: Deluxe 201 fits 2
 ```
 
-The base class holds the shared state (number, capacity), validates it once in its constructor, and owns the pricing algorithm in a `final` method. Subclasses must supply `nightlyRate()` and `type()`; forgetting one, or misspelling it, is now a compile error ("is not abstract and does not override abstract method"). `weekendSurcharge()` is a concrete hook with a default that only some subclasses change.
+The base class holds the shared state (number, capacity), validates it once in its constructor, and owns the pricing algorithm in a `final` method. Subclasses must supply `nightlyRate()` and `type()`; forgetting one, or misspelling it, is now a compile error ("is not abstract and does not override abstract method"). `weekendSurchargePercent()` is a concrete hook with a default that only some subclasses change.
 
 Notice the constructor is `protected`: it can only be called through `super(...)`, which documents intent even though `abstract` already blocks direct instantiation. Note also that `quote` calls the abstract methods, but the constructor does not; calling them from the constructor would run subclass code before the subclass is initialised.
 
@@ -187,32 +190,32 @@ classDiagram
         <<abstract>>
         -String number
         -int capacity
-        +quote(nights, weekendNights, guests) double
+        +quote(nights, weekendNights, guests) long
         +number() String
-        #nightlyRate() double*
+        #nightlyRate() long*
         #type() String*
-        #weekendSurcharge() double
+        #weekendSurchargePercent() int
     }
     class DeluxeRoom {
-        #nightlyRate() double
+        #nightlyRate() long
         #type() String
     }
     class Suite {
-        #nightlyRate() double
+        #nightlyRate() long
         #type() String
-        #weekendSurcharge() double
+        #weekendSurchargePercent() int
     }
     class EventRoom {
-        #nightlyRate() double
+        #nightlyRate() long
         #type() String
-        #weekendSurcharge() double
+        #weekendSurchargePercent() int
     }
     Room <|-- DeluxeRoom
     Room <|-- Suite
     Room <|-- EventRoom
 ```
 
-Abstract methods (marked with `*`) must be implemented by each room type, the `weekendSurcharge` hook is overridden only where it differs, and `quote` stays fixed in the parent.
+Abstract methods (marked with `*`) must be implemented by each room type, the `weekendSurchargePercent` hook is overridden only where it differs, and `quote` stays fixed in the parent.
 
 ## When to use it and when not to
 
@@ -282,7 +285,7 @@ Pair an interface with an abstract class that implements most of it in terms of 
 **Q: Can an abstract class implement an interface without implementing its methods?**
 Yes. An abstract class may leave any interface methods unimplemented; the obligation passes to the first concrete subclass. This is exactly how skeletal implementations implement part of a large interface.
 
-**Q: Follow-up: `new Room("X", 2) { protected double nightlyRate() { return 1; } protected String type() { return "Temp"; } }` compiles. Doesn't that contradict "abstract classes can't be instantiated"?**
+**Q: Follow-up: `new Room("X", 2) { protected long nightlyRate() { return 1; } protected String type() { return "Temp"; } }` compiles. Doesn't that contradict "abstract classes can't be instantiated"?**
 No. The braces define an anonymous concrete subclass of `Room`, and it is that subclass which is instantiated. The abstract class itself still never exists as a direct instance, and the anonymous class must implement every abstract method or it will not compile.
 
 **Q: Follow-up: since interfaces have default methods now, why not replace every abstract class with an interface?**

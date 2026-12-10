@@ -327,6 +327,7 @@ class CardInsertedState implements AtmState {
 
 class AuthenticatedState implements AtmState {
     public String name() { return "Authenticated"; }
+    public AtmState enterPin(Atm atm, String pin) { atm.log("refused: already authenticated"); return this; }
     public AtmState withdraw(Atm atm, int amount) { atm.withdrawCash(amount); return this; }
     public AtmState ejectCard(Atm atm) { atm.endSession(true); return new IdleState(); }
 }
@@ -580,7 +581,7 @@ Each `NoteDispenser` handles one denomination and passes the remainder to the ne
 Cassettes run out, and greedy then fails on payable amounts: with no 100s it takes a 500 for 600 and is stuck. Backing off finds three 200s, and the search stays tiny with four denominations.
 
 **Q: Follow-up: the bank approves the debit but the reply never reaches the ATM. What happens?**
-The ATM retries `debit` with the same transaction id and gets the stored "approved" result, so it dispenses once and the account is debited once. If retries are exhausted, it does not dispense and sends a reversal for that id, which is safe whether or not the debit happened.
+The ATM retries `debit` with the same transaction id and gets the stored "approved" result, so it dispenses once and the account is debited once. If retries are exhausted, it does not dispense and sends a reversal for that id, which is safe whether or not the debit happened. A production bank also records the reversed id, so a debit for that id that arrives late is refused instead of applied.
 
 **Q: Follow-up: two people withdraw from the same joint account at two ATMs at the same moment. How do you prevent an overdraft?**
 Make check-and-debit atomic at the bank: a lock per account, or a conditional update in a database transaction. The ATMs need no coordination with each other.

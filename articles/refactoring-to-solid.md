@@ -135,7 +135,7 @@ Two `if`-chains branch on type codes. Payment type is the one that keeps growing
 
 ```java
 interface PaymentMethod { String code(); String charge(String reference); }
-enum CustomerType { REGULAR(1.0, 50), STUDENT(0.9, 50), VIP(1.0, 0); /* factor, fee per ticket */ }
+enum CustomerType { REGULAR(1.0, 50), STUDENT(0.9, 50), VIP(1.0, 0); /* factor, fee per ticket; fields and constructor as in the final code */ }
 ```
 
 ### Step 3: LSP, give every payment the same contract
@@ -258,7 +258,7 @@ ERROR bad upi id
 ERROR unsupported payment WALLET
 ```
 
-The output matches step 0 line for line: a refactor, not a rewrite. The original `bookings` list was written but never read, so it was removed (confirm with a usage search in real code).
+The output matches step 0 line for line: a refactor, not a rewrite. The original `bookings` list was written but never read, so it was removed (confirm with a usage search in real code). Money also stays in `double`, because the output must match the golden master exactly; moving to `BigDecimal` or integer paise is a real improvement, but it changes what is printed, so it belongs in its own deliberate commit after the refactor.
 
 > **Watch out:** The original priced an unknown type like `"GOLD"` silently as regular; the new code's `CustomerType.valueOf` throws `IllegalArgumentException`. The pinned script never sent an unknown type, so the golden master missed this drift. Pin edge cases before refactoring.
 
@@ -334,6 +334,7 @@ The refactored version costs more classes and some wiring; in return each upcomi
 - **ApprovalTests** (with a Java library) implements the golden-master style: it saves a received output and fails when it differs from the approved one.
 - **Java 8 default methods** let the JDK add `Iterable.forEach`, `Collection.stream` and `Map.getOrDefault` to long-published interfaces without breaking a single existing implementation, a behaviour-preserving evolution of a contract.
 - **`Closeable` and `AutoCloseable` (Java 7)**: the JDK introduced the narrower `AutoCloseable` role and made the existing `Closeable` extend it, so try-with-resources works with every old `Closeable` class unchanged, an extract-interface refactoring done in place.
+
 ## In an LLD interview
 
 Refactoring shows up as the classic follow-up, "now add X".
@@ -394,7 +395,7 @@ A parking lot has a `LegacyParking.checkout(plate, type, hours)` method. It comp
 <details>
 <summary>Show solution</summary>
 
-The legacy class stays in the file as the golden master. `Tariff` covers the growing axis (vehicle types), `FlatTariff` removes duplication for per-hour types, and `Notifier` replaces the static outbox. Comparing the two transcripts proves behaviour is identical; EV is then added with one constructor argument.
+The legacy class stays in the file as the golden master. `Tariff` covers the growing axis (vehicle types), `FlatTariff` removes duplication for per-hour types, and `Notifier` replaces the static outbox. Comparing the two transcripts proves behaviour is identical; EV is then added as one more entry in the tariff list, with no edit to `ParkingCheckout`.
 
 ```java
 import java.util.*;

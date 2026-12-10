@@ -217,9 +217,10 @@ classDiagram
         +draw(label, lat, lng) String
     }
     class RestaurantPin {
-        +String name
-        +double lat
-        +double lng
+        -String name
+        -double lat
+        -double lng
+        -PinStyle style
         +render() String
     }
     PinStyleFactory o-- PinStyle : caches one per cuisine

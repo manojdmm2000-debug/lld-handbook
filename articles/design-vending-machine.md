@@ -462,7 +462,7 @@ finished in time: true
 sold: 3, sold-out replies: 5, remaining: 0
 ```
 
-`tryTake` is the standard compare-and-set retry loop from [Atomic Operations and CAS](#atomic-operations-and-cas); a plain `if (count > 0) count--` on a shared `int` could sell four or five.
+`tryTake` is the standard compare-and-set retry loop from [Atomic Operations and CAS](#atomic-operations-and-cas); a plain `if (count > 0) count--` on a shared `int` could sell more than three.
 
 Edge cases to mention:
 
@@ -471,7 +471,7 @@ Edge cases to mention:
 - **Cannot make change:** refuse the sale, keep the credit, suggest exact money; never sell and owe the customer.
 - **Cancel returns the same coins:** the escrow list is returned as is, so a 50 note comes back as a 50 note, not as five 10s.
 - **Last unit of the last product:** the machine moves to `OutOfStockState` and refuses money instead of accepting a coin it can only return later.
-- **Coin inserted while dispensing:** the default `insert` rejects and returns the coin, so a fast customer does not lose money between sales.
+- **Coin inserted while dispensing:** here dispensing finishes inside the same `synchronized` `select`, so the coin simply waits for the lock. If dispensing becomes asynchronous (a slow motor), the default `insert` in `DispensingState` rejects and returns the coin, so a fast customer does not lose money between sales.
 - **Greedy change can miss a valid answer:** with a limited box (one 50, three 20s, nothing else) greedy fails to make 60 even though 20 + 20 + 20 works. Either restrict denominations to a canonical set and keep the box stocked with small coins, or use the dynamic-programming change maker shown below.
 
 ## Follow-ups interviewers ask
@@ -671,7 +671,7 @@ public class Main {
   {"q": "In this design, which class decides that selecting a product before inserting money is refused?", "options": ["VendingMachine, with a switch on a status field", "IdleState, in its select method", "Inventory, when the count is checked", "CashBox, when change is planned"], "answer": 1, "why": "Each state owns the meaning of each event; IdleState answers select with 'insert money first' and returns itself."},
   {"q": "Why is the customer's money kept in an escrow list instead of being added to the cash box on insert?", "options": ["Escrow is faster to sum", "The cash box cannot store notes", "So cancel can return the exact coins and a failed sale needs no rollback", "Java collections cannot be merged later"], "answer": 2, "why": "Keeping inserted coins separate means a cancel or a refused sale returns them untouched, and they are merged only when the sale commits."},
   {"q": "The box holds one 50 and three 20s. A customer is owed 60. What does the greedy change maker do?", "options": ["Returns 20, 20, 20", "Returns 50 and owes 10", "Returns 50, 20 and keeps the difference", "Fails, although a valid answer exists"], "answer": 3, "why": "Greedy takes the 50 first, cannot make the remaining 10, and stops; a bounded dynamic-programming change maker would find 20 + 20 + 20."},
-  {"q": "Which state instances can safely be shared by every machine?", "options": ["IdleState and OutOfStockState, because they hold no fields", "DispensingState, because it is short-lived", "All states, because state objects are always immutable", "None, because sharing breaks the State pattern"], "answer": 0, "why": "Only stateless states are safe to share; DispensingState carries one sale's product and change."},
+  {"q": "Which state instances can safely be shared by every machine?", "options": ["IdleState, HasMoneyState and OutOfStockState, because they hold no fields", "DispensingState, because it is short-lived", "All states, because state objects are always immutable", "None, because sharing breaks the State pattern"], "answer": 0, "why": "Only stateless states are safe to share; DispensingState carries one sale's product and change."},
   {"q": "A remote app and the keypad both try to buy the last soda at the same time. What prevents selling it twice?", "options": ["Marking the count field final", "Making the check of the count and its decrement one atomic step", "Printing a sold-out message faster", "Using a LinkedHashMap for the inventory"], "answer": 1, "why": "The race is check-then-act; a lock or a compare-and-set loop makes the check and the decrement indivisible."}
 ]
 ```

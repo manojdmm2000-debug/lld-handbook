@@ -176,6 +176,7 @@ class Inventory {
 
     void sell(String name, int qty) {
         Product p = products.get(name);
+        if (p == null) throw new IllegalArgumentException("unknown product: " + name);
         p.remove(qty);
         if (p.belowReorderLevel()) reorderList.add(name);
     }

@@ -173,7 +173,7 @@ Audit CA-1: [OPEN 10000, WITHDRAW 40200]
 
 The balance is `private`, so every change goes through `deposit` or `withdraw`, which check the rules and write the ledger. `withdrawalFee` and `overdraftLimit` are `protected` because they are an intentional extension point for account types, not something callers should invoke. `ledgerView` is package-private for an auditing class in the same package, and it returns an unmodifiable view so even the auditor cannot rewrite history. The ID is `private final`, so it can't be reassigned. Money is held in paise as a `long`, which avoids the rounding errors of `double`.
 
-What callers outside the package can no longer do (these lines would fail to compile there):
+What other classes, even in the same package, can no longer do (these lines would fail to compile anywhere outside `Account`):
 
 ```java
 acc.balancePaise = 0;          // error: balancePaise has private access in Account
@@ -274,7 +274,7 @@ The compiler cannot: `public` means visible to everything on the classpath. Firs
 It can widen it but not narrow it. A `protected` method may be overridden as `public`, but a `public` method cannot be overridden as `protected`, because callers using the parent type were promised public access.
 
 **Q: What visibility do interface members have?**
-Abstract and default methods are implicitly public, and fields are implicitly `public static final`; see [Interfaces](#interfaces). Java 8 has no private interface methods, so helper code shared by several default methods has to live in a separate package-private class.
+Abstract and default methods are implicitly public, and fields are implicitly `public static final`; see [Interfaces](#interfaces). Java 8 has no private interface methods, so helper code shared by several default methods has to live in a separate package-private class if it is to stay hidden.
 
 **Q: Follow-up: a subclass in another package tries to call a protected method on a parent-typed variable and gets a compile error. Why?**
 Cross-package protected access is only allowed through references whose type is the subclass itself or one of its subtypes. The rule stops a subclass from using its privileged access to poke at unrelated instances of the parent class. Calling the method on `this` or on a variable of the subclass type works.

@@ -45,7 +45,7 @@ Threads in one JVM share the heap, static fields, loaded classes, open file desc
 - An `OutOfMemoryError` is thrown in whichever thread failed to allocate, but the heap is shared, so a leak in one component starves all of them.
 - The JVM exits normally when the last non-daemon thread finishes.
 
-> **Watch out:** "One thread crashed but the service is still up" is not always good news. A worker thread that dies from an uncaught exception may leave a lock-free queue unconsumed or a task half done, and nobody notices. Executors catch exceptions into the `Future`, and plain threads need an `UncaughtExceptionHandler` that logs and alerts.
+> **Watch out:** "One thread crashed but the service is still up" is not always good news. A worker thread that dies from an uncaught exception may leave a queue unconsumed or a task half done, and nobody notices. Tasks passed to an executor's `submit()` have their exceptions captured in the `Future`, and plain threads need an `UncaughtExceptionHandler` that logs and alerts.
 
 ### In Java specifically
 
@@ -253,7 +253,7 @@ A video platform generates thumbnails with a crash-prone native tool, so it runs
 <details>
 <summary>Show solution</summary>
 
-The supervisor and the worker are separate processes, so each worker crash is just an exit code to the supervisor. It uses a timed `waitFor` so a hung worker could be killed instead of blocking the supervisor forever. This is the same idea as process supervisors such as systemd restart policies, scaled down.
+The supervisor and the worker are separate processes, so each worker crash is just an exit code to the supervisor. It uses a timed `waitFor` so a worker that has closed its output but does not exit is killed instead of blocking the supervisor forever; a worker that hangs while keeping its output open would still block the read, so production code drains the stream on a separate thread. This is the same idea as process supervisors such as systemd restart policies, scaled down.
 
 ```java
 import java.io.*;

@@ -161,7 +161,7 @@ Appointments saved: 1
 Patient P-101: see DR-7 at 10:00
 ```
 
-Each mistake is reported where it was made, with a message that names the problem. The reminder job no longer needs defensive null checks, because the type itself guarantees validity. The class is also `final` with private fields, so nobody can bypass the constructor with a subclass or mutate the fields afterwards.
+Each mistake is reported where it was made, with a message that names the problem. The reminder job no longer needs defensive null checks, because the type itself guarantees validity. The class is also `final` with private final fields, so nobody can weaken it through a subclass or change the fields after the constructor has checked them.
 
 > **Watch out:** Validating in the constructor only helps if there is no other way in. Public setters, a no-argument constructor for a framework, or deserialisation that skips the constructor can all create invalid objects. Keep fields final, and re-validate at boundaries such as JSON parsing.
 
@@ -305,7 +305,7 @@ You are building the transfer module of a banking app. A `Transfer` must reject 
 <details>
 <summary>Show solution</summary>
 
-Value rules live in the `Transfer` constructor, so an invalid transfer cannot exist. `TransferConfig.from` runs once at boot and aborts if a required property is missing. `TransferService.execute` checks the limit and `Account.withdraw` checks the balance, both before mutating anything, so a rejected transfer leaves the balance untouched.
+Value rules live in the `Transfer` constructor, so an invalid transfer cannot exist. `TransferConfig.from` runs once at boot and aborts if a required property is missing. `TransferService.execute` checks that the source account matches and the limit, and `Account.withdraw` checks the amount and the balance, all before mutating anything, so a rejected transfer leaves the balance untouched.
 
 ```java
 import java.math.BigDecimal;
@@ -375,8 +375,10 @@ class Account {
     private final String id;
     private BigDecimal balance;
     Account(String id, BigDecimal balance) { this.id = id; this.balance = balance; }
+    String id() { return id; }
     BigDecimal balance() { return balance; }
     void withdraw(BigDecimal amount) {
+        if (amount.signum() <= 0) throw new IllegalArgumentException("withdrawal must be positive, was " + amount);
         if (balance.compareTo(amount) < 0)
             throw new IllegalStateException("insufficient funds in " + id + ": balance " + balance + ", needed " + amount);
         balance = balance.subtract(amount);
@@ -387,6 +389,8 @@ class TransferService {
     private final TransferConfig config;
     TransferService(TransferConfig config) { this.config = config; }
     void execute(Account source, Transfer t) {
+        if (!source.id().equals(t.from()))
+            throw new IllegalArgumentException("transfer is from " + t.from() + ", not " + source.id());
         if (t.amount().compareTo(config.dailyLimit()) > 0)
             throw new IllegalArgumentException("amount " + t.amount() + " exceeds daily limit " + config.dailyLimit());
         source.withdraw(t.amount());

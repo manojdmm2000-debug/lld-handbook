@@ -42,7 +42,7 @@ The context depends on the interface, not on any concrete formula, which is the 
 ### Variants
 
 - **Class per strategy.** The textbook form. Best when a strategy has configuration, several lines of logic, or its own tests.
-- **Lambda or method reference.** In Java a single-method interface is a functional interface, so `t -> 499` is a valid `FareStrategy`. Ideal for one-line rules. `Comparator.comparing(Order::total)` is this variant.
+- **Lambda or method reference.** In Java a single-method interface is a functional interface, so `t -> new BigDecimal("499")` is a valid `FareStrategy`. Ideal for one-line rules. `Comparator.comparing(Order::total)` is this variant.
 - **Enum strategies.** An enum whose constants each override an abstract method (`enum Shipping { STANDARD { ... }, EXPRESS { ... } }`). Good when the set is closed and known at compile time.
 - **Composed or decorated strategies.** A strategy that wraps another (`SurgeFare` wraps `SedanFare`). This avoids duplicated formulas and is really [Decorator](#decorator) applied to a strategy.
 - **Fixed at construction vs swappable.** Most code passes the strategy in the constructor and never changes it; a setter is useful when a long-lived context changes rule, like a music player's shuffle mode.
@@ -62,6 +62,8 @@ The context depends on the interface, not on any concrete formula, which is the 
 ### Before: one method that knows every formula
 
 ```java
+import java.math.BigDecimal;
+
 public class Main {
     public static void main(String[] args) {
         FareCalculator calc = new FareCalculator();
@@ -73,14 +75,17 @@ public class Main {
 
 class FareCalculator {
     // Every new pricing rule means editing (and re-testing) this method.
+    // Money is BigDecimal, never double; km is a distance, so double is fine.
     String fare(String type, double km, int minutes) {
-        double amount;
+        BigDecimal d = BigDecimal.valueOf(km), m = BigDecimal.valueOf(minutes);
+        BigDecimal amount;
         if (type.equals("MINI")) {
-            amount = 40 + km * 10;
+            amount = new BigDecimal("40").add(d.multiply(new BigDecimal("10")));
         } else if (type.equals("SEDAN")) {
-            amount = 60 + km * 14 + minutes * 1.5;
-        } else if (type.equals("SURGE")) {
-            amount = (60 + km * 14 + minutes * 1.5) * 1.8; // copy-pasted sedan formula
+            amount = new BigDecimal("60").add(d.multiply(new BigDecimal("14"))).add(m.multiply(new BigDecimal("1.5")));
+        } else if (type.equals("SURGE")) {           // copy-pasted sedan formula
+            amount = new BigDecimal("60").add(d.multiply(new BigDecimal("14"))).add(m.multiply(new BigDecimal("1.5")))
+                    .multiply(new BigDecimal("1.8"));
         } else {
             throw new IllegalArgumentException("Unknown type " + type);
         }
@@ -100,6 +105,8 @@ The surge branch duplicates the sedan formula. Add a night tariff and you edit t
 ### After: each formula is a strategy
 
 ```java
+import java.math.BigDecimal;
+
 final class Trip {
     private final double km;
     private final int minutes;
@@ -108,27 +115,32 @@ final class Trip {
     int minutes() { return minutes; }
 }
 
-// The family of interchangeable algorithms
+// The family of interchangeable algorithms. Money is BigDecimal, never double.
 interface FareStrategy {
-    double fare(Trip trip);
+    BigDecimal fare(Trip trip);
 }
 
 class MiniFare implements FareStrategy {
-    public double fare(Trip t) { return 40 + t.km() * 10; }
+    public BigDecimal fare(Trip t) {
+        return new BigDecimal("40").add(BigDecimal.valueOf(t.km()).multiply(new BigDecimal("10")));
+    }
 }
 
 class SedanFare implements FareStrategy {
-    public double fare(Trip t) { return 60 + t.km() * 14 + t.minutes() * 1.5; }
+    public BigDecimal fare(Trip t) {
+        return new BigDecimal("60").add(BigDecimal.valueOf(t.km()).multiply(new BigDecimal("14")))
+                .add(BigDecimal.valueOf(t.minutes()).multiply(new BigDecimal("1.5")));
+    }
 }
 
 class SurgeFare implements FareStrategy {
     private final FareStrategy base;
-    private final double multiplier;
+    private final BigDecimal multiplier;
     SurgeFare(FareStrategy base, double multiplier) {
         this.base = base;
-        this.multiplier = multiplier;
+        this.multiplier = BigDecimal.valueOf(multiplier);
     }
-    public double fare(Trip t) { return base.fare(t) * multiplier; }
+    public BigDecimal fare(Trip t) { return base.fare(t).multiply(multiplier); }
 }
 
 // Context: knows WHEN to price, not HOW
@@ -152,7 +164,7 @@ public class Main {
         System.out.println("SURGE   : " + quote.quote(trip));
 
         // A one-off strategy as a lambda: flat airport fare
-        quote.setStrategy(t -> 499);
+        quote.setStrategy(t -> new BigDecimal("499"));
         System.out.println("AIRPORT : " + quote.quote(trip));
     }
 }
@@ -192,18 +204,18 @@ classDiagram
     }
     class FareStrategy {
         <<interface>>
-        +fare(Trip t) double
+        +fare(Trip t) BigDecimal
     }
     class MiniFare {
-        +fare(Trip t) double
+        +fare(Trip t) BigDecimal
     }
     class SedanFare {
-        +fare(Trip t) double
+        +fare(Trip t) BigDecimal
     }
     class SurgeFare {
         -FareStrategy base
-        -double multiplier
-        +fare(Trip t) double
+        -BigDecimal multiplier
+        +fare(Trip t) BigDecimal
     }
     class Trip {
         +km() double
@@ -273,7 +285,7 @@ The context depends only on the strategy interface, so adding a new algorithm me
 It moves to the place that chooses the strategy: a factory, a lookup map, or the dependency injection configuration. That code only selects; it never computes. You end up with one selection point instead of the same branching repeated in several methods.
 
 **Q: Can a lambda be a strategy?**
-Yes. Any single-method interface is a functional interface in Java, so `t -> 499` is a valid `FareStrategy`. Use lambdas for small, obvious rules and named classes for anything with configuration, tests, or more than a couple of lines.
+Yes. Any single-method interface is a functional interface in Java, so `t -> new BigDecimal("499")` is a valid `FareStrategy`. Use lambdas for small, obvious rules and named classes for anything with configuration, tests, or more than a couple of lines.
 
 **Q: What is the difference between Strategy and State?**
 Structurally they look the same. The difference is who changes the delegate and why. With Strategy the client picks an algorithm and the strategies are unaware of each other; with State the current state object decides what the next state is, so transitions are part of the pattern.
@@ -333,9 +345,9 @@ class HourlyFee implements FeeStrategy {
 
 class CappedFee implements FeeStrategy {
     private final FeeStrategy base;
-    private final int dailyCap;
-    CappedFee(FeeStrategy base, int dailyCap) { this.base = base; this.dailyCap = dailyCap; }
-    public int fee(ParkingTicket t) { return Math.min(base.fee(t), dailyCap); }
+    private final int cap;                     // ceiling per visit
+    CappedFee(FeeStrategy base, int cap) { this.base = base; this.cap = cap; }
+    public int fee(ParkingTicket t) { return Math.min(base.fee(t), cap); }
 }
 
 class FeeCalculator {

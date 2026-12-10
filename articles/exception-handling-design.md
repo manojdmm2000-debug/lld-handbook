@@ -467,7 +467,7 @@ A1 balance = 300
 | Exception categories | Programming error, business rule, infrastructure |
 | Design types by | How the handler reacts, not where the error was detected |
 | Translation | Wrap low-level errors at layer boundaries, keep the cause |
-| Handling boundary | One place maps exceptions to responses (`@RestControllerAdvice`, `ExceptionMapper`) |
+| Handling boundary | One place maps exceptions to responses (a controller, or a JAX-RS `ExceptionMapper`) |
 | Logging | Log once, where it is handled |
 | Cleanup | try-with-resources; close failures become suppressed exceptions |
 | Expected outcomes | `Optional` or a closed result type (`fold`) instead of throwing |

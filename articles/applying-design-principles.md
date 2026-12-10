@@ -260,7 +260,7 @@ The trade-off is concrete: each extracted interface costs a file, a name and one
 - **JDBC (`java.sql.Connection`, `DataSource`)**: application code depends on interfaces in `java.sql` and `javax.sql`, and each database vendor ships the implementation. That is Dependency Inversion at platform scale.
 - **SLF4J**: libraries log against the `org.slf4j.Logger` interface and the application picks the backend (Logback, Log4j 2) at deployment, so no library is tied to one logging implementation.
 - **Constructor injection in the JDK**: `ThreadPoolExecutor`'s constructor receives its `BlockingQueue`, `ThreadFactory` and `RejectedExecutionHandler` as interfaces. The executor depends only on abstractions, and whoever builds it plays the role of the composition root in `main` above.
-- **`java.util.logging` handlers and filters**: new cross-cutting behaviour (another destination, a `java.util.logging.Filter` that drops noisy records, a different `Formatter`) is added by attaching a new object to a `Logger`, not by editing `Logger`. OCP again.
+- **`java.util.logging` handlers and filters**: new cross-cutting behaviour (another destination, a `java.util.logging.Filter` that drops noisy records, a different `Formatter`) is added by attaching a new object to a `Logger` or its `Handler`, not by editing `Logger`. OCP again.
 - **The Collections "optional operations" trade-off**: `Collections.unmodifiableList(...)` and `Arrays.asList(...)` return lists whose `add` throws `UnsupportedOperationException`. The JDK designers knowingly accepted this weaker LSP guarantee to keep one `List` interface instead of separate mutable and read-only ones, a real example of ranking ISP and LSP against simplicity.
 
 ## In an LLD interview

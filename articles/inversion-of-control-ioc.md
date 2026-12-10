@@ -209,6 +209,8 @@ Notice the direction of calls: `BatchRunner.start()` calls `job.run()` and `list
 The batch runner inverts control over *when code runs*. A DI container inverts control over *when objects are created, started and stopped*. The core of one is a registry of factories in plain Java 8: each type is registered with a function that builds it, the container creates each object once (singleton scope), calls `start()` on anything that implements a `Lifecycle` interface, and at shutdown calls `stop()` in reverse order.
 
 ```java
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.*;
 import java.util.function.Function;
 
@@ -249,7 +251,7 @@ final class Container {
 class RateFeed implements Lifecycle {
     public void start() { System.out.println("  RateFeed connected"); }
     public void stop() { System.out.println("  RateFeed disconnected"); }
-    double usdToInr() { return 83.0; }
+    BigDecimal usdToInr() { return new BigDecimal("83.00"); }
 }
 
 class StatementPrinter implements Lifecycle {
@@ -257,13 +259,15 @@ class StatementPrinter implements Lifecycle {
     StatementPrinter(RateFeed rates) { this.rates = rates; }
     public void start() { System.out.println("  StatementPrinter ready"); }
     public void stop() { System.out.println("  StatementPrinter flushed"); }
-    String print(String account, double usd) { return account + ": Rs " + Math.round(usd * rates.usdToInr()); }
+    String print(String account, BigDecimal usd) {
+        return account + ": Rs " + usd.multiply(rates.usdToInr()).setScale(0, RoundingMode.HALF_UP);
+    }
 }
 
 class NightlyBatch {
     private final StatementPrinter printer;
     NightlyBatch(StatementPrinter printer) { this.printer = printer; }
-    void run() { System.out.println("  " + printer.print("ACC-7", 120.0)); }
+    void run() { System.out.println("  " + printer.print("ACC-7", new BigDecimal("120.00"))); }
 }
 
 public class Main {

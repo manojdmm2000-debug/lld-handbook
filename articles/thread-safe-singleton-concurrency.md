@@ -36,7 +36,7 @@ Requirement 2 surprises people. Inside `instance = new Client()`, the JVM alloca
 
 DCL avoids locking on every call: check without the lock, lock only if null, check again inside. Under the original Java memory model it was broken in every form. Since Java 5, where JSR-133 revised the memory model and strengthened `volatile`, it is correct **only if the field is `volatile`**. Without `volatile`, the unsynchronized first read has no happens-before edge with the write, so a thread can see the reference before the constructor's writes. The read inside `synchronized` is fine; it is the fast-path read outside the lock that is dangerous.
 
-> **Watch out:** Broken DCL usually passes every test on x86 laptops, because x86 hardware rarely reorders stores in a way that exposes it. The JIT compiler, however, is allowed to reorder, and ARM servers (including Apple Silicon and AWS Graviton) have a weaker memory model. "It works on my machine" proves nothing here.
+> **Watch out:** Broken DCL usually passes every test on x86 laptops, because x86 hardware rarely reorders stores in a way that exposes it. The JIT compiler, however, is allowed to reorder, and ARM processors (including Apple Silicon and AWS Graviton) have a weaker memory model. "It works on my machine" proves nothing here.
 
 ### The holder idiom
 

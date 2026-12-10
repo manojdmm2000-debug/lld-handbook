@@ -179,6 +179,7 @@ sequenceDiagram
     G->>B: isPseudoLegal(from, to)
     B->>Pc: canMove(board, from, to)
     Pc->>B: isPathClear(from, to)
+    B-->>Pc: true
     Pc-->>B: true
     B-->>G: true
     G->>B: leavesKingInCheck(from, to)
@@ -555,7 +556,7 @@ Edge cases the design must handle:
 
 **1. "Add pawn promotion."** `Game.makeMove` gains an optional promotion choice; after applying a pawn move that lands on the last rank, the `Board` replaces the pawn with a new `Queen`/`Rook`/`Bishop`/`Knight` of the same colour. `Move` records the promoted-to piece so undo can restore the pawn. The `Piece` subclasses and `isInCheck` do not change.
 
-**2. "Add castling."** Castling needs history: has the king or that rook ever moved? Add a `hasMoved` flag maintained by `Board.applyMove` (or derive it from `history`). Then add a castling check in `Game` that verifies the squares between are empty, the king is not in check, and it does not pass through or land on an attacked square, reusing `isInCheck` on each square. `Rook`, `Bishop` and friends stay untouched.
+**2. "Add castling."** Castling needs history: has the king or that rook ever moved? Add a `hasMoved` flag that `Game` sets when it applies a real move (not inside `Board.applyMove`, which the king-safety simulation also calls), or derive it from `history`. Then add a castling check in `Game` that verifies the squares between are empty, the king is not in check, and it does not pass through or land on an attacked square, reusing `isInCheck` on each square. `Rook`, `Bishop` and friends stay untouched.
 
 **3. "Add en passant."** It needs the previous move, which only `Game` knows, so validate it in `Game` rather than widening every piece's `canMove` signature for one special rule.
 

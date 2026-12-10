@@ -270,7 +270,7 @@ Trade-off: splitting too far produces "ravioli code", dozens of two-line methods
 - **`java.time`** classes such as `LocalDate` are immutable and their methods are pure: `plusDays(1)` returns a new date instead of mutating, so calls can be chained and shared safely.
 - **`ConcurrentHashMap.computeIfAbsent`** and `putIfAbsent` deliberately merge query and command so check-then-act is atomic.
 - **Enum options instead of flags** appear across the JDK: `Files.write(path, bytes, StandardOpenOption.APPEND)` and `Files.copy(src, dst, StandardCopyOption.REPLACE_EXISTING)` read clearly where a `boolean` would not.
-- **`Collections.unmodifiableList`** and `List.copyOf` let a query return data without handing out a way to change internal state.
+- **`Collections.unmodifiableList`** (and, from Java 10, `List.copyOf`) let a query return data without handing out a way to change internal state.
 
 ## In an LLD interview
 

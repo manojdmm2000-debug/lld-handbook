@@ -197,8 +197,8 @@ classDiagram
         +displayName()
     }
     class Message {
-        +long id
-        +String text
+        -long id
+        -String text
     }
     class UserDirectory {
         +get(handle)
@@ -337,6 +337,7 @@ flowchart LR
     n4 -. prev .-> head
     n1 -. prev .-> n4
     n3 -. prev .-> n1
+    tail -. prev .-> n3
 ```
 
 ```java

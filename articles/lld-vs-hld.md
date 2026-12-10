@@ -108,7 +108,7 @@ class NearestThenRating implements MatchingStrategy {
 }
 
 class MatchingService {
-    private final List<Driver> drivers;          // HLD: a location store; LLD: an interface
+    private final List<Driver> drivers;          // stands in for the HLD location store (see Watch out)
     private final MatchingStrategy strategy;     // swappable rule
 
     MatchingService(List<Driver> drivers, MatchingStrategy strategy) {
@@ -261,7 +261,7 @@ The HLD of a notification service is already fixed: an API puts requests on a qu
 <details>
 <summary>Show solution</summary>
 
-The worker's dispatcher holds a map from channel to sender, so adding WhatsApp later means one new class and one map entry. The fallback rule lives only in `dispatch()`, and failures are reported through a return value rather than an exception that would kill the worker loop.
+The worker's dispatcher holds a map from channel to sender, so adding WhatsApp later means one new class and one map entry. The fallback rule lives only in `dispatch()`, and the outcome is reported through a return value (an empty `Optional` if even email fails) rather than an exception that would kill the worker loop.
 
 ```java
 import java.util.*;
@@ -306,11 +306,12 @@ class Dispatcher {
     private final Map<Channel, Sender> senders;
     Dispatcher(Map<Channel, Sender> senders) { this.senders = senders; }
 
-    Channel dispatch(User user, String message) {
-        if (senders.get(user.preferred()).send(user, message)) return user.preferred();
-        System.out.println("  " + user.preferred() + " failed for " + user.id() + ", falling back");
-        senders.get(Channel.EMAIL).send(user, message);
-        return Channel.EMAIL;
+    Optional<Channel> dispatch(User user, String message) {
+        Channel preferred = user.preferred();
+        if (senders.get(preferred).send(user, message)) return Optional.of(preferred);
+        if (preferred == Channel.EMAIL) return Optional.empty();   // nothing left to fall back to
+        System.out.println("  " + preferred + " failed for " + user.id() + ", falling back");
+        return senders.get(Channel.EMAIL).send(user, message) ? Optional.of(Channel.EMAIL) : Optional.empty();
     }
 }
 
@@ -328,8 +329,8 @@ public class Main {
             new User("omar", "omar-phone", Channel.PUSH));
         for (User u : users) {
             System.out.println(u.id() + ":");
-            Channel used = dispatcher.dispatch(u, "Your ride is arriving");
-            System.out.println("  delivered via " + used);
+            Optional<Channel> used = dispatcher.dispatch(u, "Your ride is arriving");
+            System.out.println("  " + used.map(c -> "delivered via " + c).orElse("not delivered"));
         }
     }
 }

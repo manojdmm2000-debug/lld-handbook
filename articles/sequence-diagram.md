@@ -77,8 +77,8 @@ final class Driver {
 class DriverMatcher {
     private final List<Driver> available;
     DriverMatcher(List<Driver> available) { this.available = new ArrayList<>(available); }
-    // finds and reserves in one call, so two requests cannot get the same driver
-    Optional<Driver> findNearest(Location pickup, int maxKm) {
+    // finds and reserves in one synchronized call, so two requests cannot get the same driver
+    synchronized Optional<Driver> findNearest(Location pickup, int maxKm) {
         System.out.println("  Matcher: searching near " + pickup);
         Optional<Driver> best = available.stream()
             .filter(d -> d.at().distanceTo(pickup) <= maxKm)
@@ -152,7 +152,7 @@ Delivered: Kiran -> new ride for Sam
 
 The printed trace is a textual sequence diagram: indentation shows which object is active. Sam's request runs the full path, and Sam is confirmed *before* Kiran's notification is delivered, which is exactly the async behaviour. Tara's request takes the `else` branch because Kiran is already reserved and Lena is too far away.
 
-> **Watch out:** Notice that `findNearest` both finds and removes the driver. If the design had two messages, `findNearest()` then `assign()`, the diagram would show a gap between check and act, and two concurrent requests could grab the same driver. Sequence diagrams make that gap visible; fix it by merging the steps or wrapping them in a `critical` fragment.
+> **Watch out:** Notice that `findNearest` both finds and removes the driver, inside one `synchronized` method. If the design had two messages, `findNearest()` then `assign()`, the diagram would show a gap between check and act, and two concurrent requests could grab the same driver. Sequence diagrams make that gap visible; fix it by merging the steps or wrapping them in a `critical` fragment.
 
 ## Diagram
 

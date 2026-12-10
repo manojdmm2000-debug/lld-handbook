@@ -25,7 +25,7 @@ Because one is about structure and the other about execution, you can have eithe
 |---|---|---|---|
 | One thread runs one task to completion, then the next | No | No | A simple batch script |
 | One thread interleaves many tasks | Yes | No | Node.js event loop, a Swing event dispatch thread, a Netty event loop serving many channels |
-| Many cores executing slices of one computation | Not really (one logical task) | Yes | `parallelStream().sum()` over a big array, SIMD instructions |
+| Many cores executing slices of one computation | Not really (one logical task) | Yes | `Arrays.stream(bigArray).parallel().sum()`, SIMD instructions |
 | Many threads handling many requests on many cores | Yes | Yes | A Java web server (Tomcat, Jetty) using its worker thread pool under load |
 
 > **Key insight:** You *design* for concurrency; the hardware and scheduler *may* give you parallelism. Code that is correct only when tasks never overlap in real time is broken, because you rarely control how many cores the scheduler actually uses.

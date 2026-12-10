@@ -47,7 +47,7 @@ If the first attempt succeeded but its response was lost, a retry runs the opera
 
 ### Retry amplification and budgets
 
-Retries multiply. If the app, the API gateway and the booking service each retry three times, one user tap can become 27 calls to the bottom service during the very outage that caused the errors. Two defences: retry at **one layer**, usually the one closest to the failing call, and use a **retry budget** that caps retries to a fraction of normal traffic (for example "retries may add at most 10% extra load"). When the budget is spent, fail fast. A [Circuit Breaker](#circuit-breaker) takes this further by stopping calls entirely once the failure rate is clearly high.
+Retries multiply. If the app, the API gateway and the booking service each make up to three attempts, one user tap can become 27 calls to the bottom service during the very outage that caused the errors. Two defences: retry at **one layer**, usually the one closest to the failing call, and use a **retry budget** that caps retries to a fraction of normal traffic (for example "retries may add at most 10% extra load"). When the budget is spent, fail fast. A [Circuit Breaker](#circuit-breaker) takes this further by stopping calls entirely once the failure rate is clearly high.
 
 ### Time budget, not just attempt count
 
@@ -242,7 +242,7 @@ Each failure inside `Retrier.call` passes two gates, the policy's `retryable` pr
 | The dependency usually recovers within seconds | The dependency is clearly down; a circuit breaker should stop calls instead |
 | Only one layer in the call chain retries | Upstream layers already retry the same call |
 
-Trade-off: retries raise success rate but also raise tail latency and load. Three attempts with backoff can turn a 200 ms call into a 1.5 s call in the worst case, and during an outage they add load exactly when the dependency can least afford it. Budgets and circuit breakers keep that under control.
+Trade-off: retries raise success rate but also raise tail latency and load. Three attempts with 100 ms and 200 ms backoff ceilings can turn a 200 ms call into a 900 ms call in the worst case, and during an outage they add load exactly when the dependency can least afford it. Budgets and circuit breakers keep that under control.
 
 ## Real-world usage
 
@@ -297,7 +297,7 @@ Inject the waiting mechanism (a `Sleeper` or clock) and replace it with a fake t
 **Q: How do retries interact with timeouts and circuit breakers?**
 Each attempt needs its own timeout, and all attempts plus waits must fit in the caller's deadline. A circuit breaker sits around the retried call so that when the dependency is clearly down, calls fail fast instead of being retried pointlessly.
 
-**Q: Follow-up: three services in a chain each retry three times. What happens during an outage of the last one?**
+**Q: Follow-up: three services in a chain each make up to three attempts. What happens during an outage of the last one?**
 Load multiplies: one user request can become up to 3 x 3 x 3 = 27 calls to the failing service, plus the latency of all those waits stacked up. Retry at one layer only, ideally nearest the failing call, propagate a deadline so upstream layers stop early, and cap retries with a budget.
 
 **Q: Follow-up: the server returns 429 with Retry-After: 2. Your backoff says 200 ms. What do you do?**

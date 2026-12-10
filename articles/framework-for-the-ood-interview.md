@@ -147,11 +147,11 @@ ESPRESSO served, change 0
 out of coffee
 ```
 
-The latte failed for lack of milk, but one unit of coffee was already gone, and the customer got no refund message. Then a valid espresso order fails because the earlier failure ate the coffee. Every new drink or add-on would add another branch to `make`.
+The latte failed for lack of milk, but two units of coffee (one plus the extra shot) were already gone, and the customer got no refund message. Then a valid espresso order fails because the earlier failure ate the coffee. Every new drink or add-on would add another branch to `make`.
 
 ### After: the framework applied
 
-Each step's output is visible in the code: the entity list became the types, the relationships became constructor parameters, the two chosen patterns became `ExtraShot` and `LowStockListener`, and the key flow became the three lines of `order`.
+Each step's output is visible in the code: the entity list became the types, the relationships became constructor parameters, the Decorator and Observer choices became `ExtraShot` and `LowStockListener`, and the key flow became the three lines of `order`.
 
 ```java
 import java.util.ArrayList;
@@ -202,7 +202,7 @@ class Inventory {
     private final List<LowStockListener> listeners = new ArrayList<>();
     private final int threshold;
     Inventory(int threshold) { this.threshold = threshold; }
-    void addListener(LowStockListener l) { listeners.add(l); }
+    synchronized void addListener(LowStockListener l) { listeners.add(l); }
     synchronized void refill(Ingredient i, int units) { stock.merge(i, units, Integer::sum); }
 
     // All-or-nothing: check every ingredient first, then deduct.
@@ -334,7 +334,7 @@ The machine depends on the `Beverage` interface and an injected `Inventory`; add
 | The interviewer is quiet and lets you lead | The interviewer drives with specific questions; answer them, keep the steps in your head |
 | The domain is unfamiliar | It is a problem you know well; still clarify, because the interviewer may change it |
 
-The framework costs about 15 minutes before real code: worth it when scope is ambiguous, not in full when the spec is precise, where it becomes a mental checklist.
+The framework costs about 20 minutes before real code: worth it when scope is ambiguous, not in full when the spec is precise, where it becomes a mental checklist.
 
 ## Real-world usage
 

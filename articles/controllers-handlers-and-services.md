@@ -477,6 +477,7 @@ class LibraryController {
     LibraryController(BorrowBookHandler b, ReturnBookHandler r) { borrow = b; giveBack = r; }
     String post(String path, Map<String, String> body) {
         if (body.get("member") == null) return "HTTP 400 member is required";
+        if (body.get("book") == null) return "HTTP 400 book is required";
         try {
             switch (path) {
                 case "/borrow":
@@ -487,7 +488,8 @@ class LibraryController {
                 default:
                     return "HTTP 404";
             }
-        } catch (Rejected e) { return "HTTP 422 " + e.getMessage(); }
+        } catch (NumberFormatException e) { return "HTTP 400 daysLate must be a number"; }
+        catch (Rejected e) { return "HTTP 422 " + e.getMessage(); }
     }
 }
 
@@ -496,6 +498,7 @@ class KioskConsole {
     KioskConsole(BorrowBookHandler borrow) { this.borrow = borrow; }
     String scan(String line) {
         String[] parts = line.split(" ");
+        if (parts.length != 2) return "KIOSK beep: scan must be 'member book'";
         try { return "KIOSK ok: " + borrow.handle(new Borrow(parts[0], parts[1])); }
         catch (Rejected e) { return "KIOSK beep: " + e.getMessage(); }
     }

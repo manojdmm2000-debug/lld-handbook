@@ -205,16 +205,16 @@ classDiagram
         +notify(user, body)
     }
     class Message {
-        +from
-        +to
-        +text
+        +from()
+        +to()
+        +text()
     }
     class InMemoryMessageStore {
         +save(m)
         +all()
     }
     class RecordingNotifier {
-        +sent
+        ~sent
         +notify(user, body)
     }
     ChatService --> MessageStore
@@ -311,22 +311,23 @@ A food delivery app's `OrderService` calls a third-party payment SDK directly: i
 <details>
 <summary>Show solution</summary>
 
-`PaymentGateway` and `PaymentResult` live with `OrderService` and speak in rupees and success or failure. `AcmePayAdapter` translates to the vendor's API (paise, idempotency key, status map), and `FakeGateway` lets tests force a failure without any network. The order logic never changed between the two wirings, and the vendor's quirks are confined to one class.
+`PaymentGateway` and `PaymentResult` live with `OrderService` and speak in rupees (as `BigDecimal`, never `double`) and success or failure. `AcmePayAdapter` translates to the vendor's API (paise, idempotency key, status map), and `FakeGateway` lets tests force a failure without any network. The order logic never changed between the two wirings, and the vendor's quirks are confined to one class.
 
 ```java
+import java.math.BigDecimal;
 import java.util.*;
 
 public class Main {
     public static void main(String[] args) {
         // production-style wiring: core port -> adapter -> vendor SDK
         OrderService live = new OrderService(new AcmePayAdapter(new AcmePaySdk()));
-        System.out.println(live.placeOrder("ORD-1", 349.50));
-        System.out.println(live.placeOrder("ORD-2", 0));
+        System.out.println(live.placeOrder("ORD-1", new BigDecimal("349.50")));
+        System.out.println(live.placeOrder("ORD-2", BigDecimal.ZERO));
 
         // test-style wiring: same core, fake port, no vendor at all
         FakeGateway fake = new FakeGateway(false);
         OrderService test = new OrderService(fake);
-        System.out.println(test.placeOrder("ORD-3", 120.00));
+        System.out.println(test.placeOrder("ORD-3", new BigDecimal("120.00")));
         System.out.println("Fake saw: " + fake.charged);
     }
 }
@@ -339,14 +340,14 @@ final class PaymentResult {
     String reference() { return reference; }
 }
 
-interface PaymentGateway { PaymentResult charge(String orderId, double rupees); }
+interface PaymentGateway { PaymentResult charge(String orderId, BigDecimal rupees); }
 
 class OrderService {
     private final PaymentGateway gateway;
     OrderService(PaymentGateway gateway) { this.gateway = gateway; }
 
-    String placeOrder(String orderId, double amount) {
-        if (amount <= 0) return orderId + ": rejected, nothing to pay";
+    String placeOrder(String orderId, BigDecimal amount) {
+        if (amount.signum() <= 0) return orderId + ": rejected, nothing to pay";
         PaymentResult r = gateway.charge(orderId, amount);
         return orderId + (r.ok() ? ": confirmed, ref " + r.reference() : ": payment failed, order not placed");
     }
@@ -365,8 +366,9 @@ class AcmePaySdk {                                       // pretend third-party 
 class AcmePayAdapter implements PaymentGateway {          // translates domain terms to vendor terms
     private final AcmePaySdk sdk;
     AcmePayAdapter(AcmePaySdk sdk) { this.sdk = sdk; }
-    public PaymentResult charge(String orderId, double rupees) {
-        Map<String, String> res = sdk.createCharge(Math.round(rupees * 100), orderId);
+    public PaymentResult charge(String orderId, BigDecimal rupees) {
+        long paise = rupees.movePointRight(2).longValueExact();   // throws if there are fractions of a paisa
+        Map<String, String> res = sdk.createCharge(paise, orderId);
         return new PaymentResult("succeeded".equals(res.get("status")), res.get("id"));
     }
 }
@@ -374,7 +376,7 @@ class AcmePayAdapter implements PaymentGateway {          // translates domain t
 class FakeGateway implements PaymentGateway {
     private final boolean succeed; final List<String> charged = new ArrayList<>();
     FakeGateway(boolean succeed) { this.succeed = succeed; }
-    public PaymentResult charge(String orderId, double rupees) {
+    public PaymentResult charge(String orderId, BigDecimal rupees) {
         charged.add(orderId + "=" + rupees);
         return new PaymentResult(succeed, succeed ? "fake-1" : null);
     }
@@ -385,7 +387,7 @@ class FakeGateway implements PaymentGateway {
 ORD-1: confirmed, ref acme_ORD-1_34950
 ORD-2: rejected, nothing to pay
 ORD-3: payment failed, order not placed
-Fake saw: [ORD-3=120.0]
+Fake saw: [ORD-3=120.00]
 ```
 
 </details>

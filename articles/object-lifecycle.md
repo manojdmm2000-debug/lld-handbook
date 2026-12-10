@@ -32,7 +32,7 @@ The key rule: **an object is alive as long as it is reachable, not as long as yo
 
 ### How the collector sees objects
 
-Modern HotSpot collectors (G1 by default, plus ZGC and others) are *generational* or region-based: most objects die young, so new objects are allocated in a young area that is collected often and cheaply, and survivors are promoted to an old area collected less often. This is why short-lived immutable objects are cheap in Java, and why long-lived caches that keep growing are expensive: they get promoted and make old-generation collections slower. Reachability, not age, still decides whether an object can be reclaimed. The JIT's escape analysis can also avoid heap allocation entirely for some objects that never leave a method.
+HotSpot's collectors (Parallel GC is the Java 8 default; G1, available in Java 8, became the default later, and newer versions add others such as ZGC) are *generational* or region-based: most objects die young, so new objects are allocated in a young area that is collected often and cheaply, and survivors are promoted to an old area collected less often. This is why short-lived immutable objects are cheap in Java, and why long-lived caches that keep growing are expensive: they get promoted and make old-generation collections slower. Reachability, not age, still decides whether an object can be reclaimed. The JIT's escape analysis can also avoid heap allocation entirely for some objects that never leave a method.
 
 ### Reference strengths
 

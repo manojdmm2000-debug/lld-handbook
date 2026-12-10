@@ -25,7 +25,7 @@ The payoff is that the class can guarantee its **invariants** (rules that must a
 | Weak encapsulation | Strong encapsulation |
 |---|---|
 | `getItems()` returns the live list | `lines()` returns a read-only snapshot |
-| `setTotal(double)` | `total()` computed from items, never set |
+| `setTotal(long)` | `total()` computed from items, never set |
 | Caller checks the rule, then mutates | Object checks the rule inside its own method |
 | Representation leaks into callers | Representation can change freely |
 | "Ask for data, decide, write back" | "Tell the object what you want" |
@@ -88,9 +88,10 @@ public class Main {
         cart.getItems().add(new Line("TSHIRT", 2, 499, true));
         cart.setTotal(998);
 
-        // promo widget bumps quantity directly, ignoring the 5-unit limit
+        // promo widget bumps quantity directly, ignoring the 5-unit limit,
+        // and nobody updates the stored total
         cart.getItems().get(0).qty = 9;
-        // and forgets to update the total
+        // another caller adds a line with a negative quantity
         cart.getItems().add(new Line("MUG", -3, 250, false));
 
         System.out.println("Lines: " + cart.getItems().size());
@@ -192,7 +193,7 @@ Lines: [CartLine[sku=TSHIRT, qty=3, unitPrice=499, discounted=true], CartLine[sk
 Total: 1747
 ```
 
-The total is no longer stored, so it can never go stale. Lines are immutable `CartLine` objects (final fields, no setters), so nobody can edit a quantity behind the cart's back. `lines()` returns an unmodifiable view over a fresh copy, a read-only snapshot. And because callers only see `add`, `remove`, `total` and `lines`, the switch from a list to a `LinkedHashMap` keyed by SKU was invisible to them. Notice that the "max 5" rule is written exactly once; a batch importer, a REST endpoint and a promo widget all hit the same check.
+The total is no longer stored, so it can never go stale. Lines are immutable `CartLine` objects (final fields, no setters), so nobody can edit a quantity behind the cart's back. `lines()` returns an unmodifiable view over a fresh copy, a read-only snapshot. And because callers only see `add`, `remove`, `total` and `lines`, the choice of a `LinkedHashMap` keyed by SKU instead of a list is invisible to them and could change again without touching any caller. Notice that the "max 5" rule is written exactly once; a batch importer, a REST endpoint and a promo widget all hit the same check.
 
 ## Diagram
 
@@ -288,7 +289,7 @@ Overdone, it can lead to classes with dozens of narrow methods that callers can'
 An unmodifiable list is a view over the live internal list, so later changes by the owner show through. If callers keep the result around, return `Collections.unmodifiableList(new ArrayList<>(lines))` instead, which is an independent snapshot. Choose based on whether live visibility is a feature or a surprise.
 
 **Q: Follow-up: the cart is now shared by two threads (web and mobile session). What changes?**
-Because all mutation already goes through `add` and `remove`, you can make those methods and `total` `synchronized`, or guard them with one private lock, and the class becomes thread-safe. Returning copies matters even more now, since a caller iterating a live view could hit a `ConcurrentModificationException`. Without encapsulation there would be no single place to lock.
+Because all mutation already goes through `add` and `remove`, you can make those methods, `total` and `lines` `synchronized` (`lines()` must build its copy while holding the lock), or guard them with one private lock, and the class becomes thread-safe. Returning copies matters even more now, since a caller iterating a live view could hit a `ConcurrentModificationException`. Without encapsulation there would be no single place to lock.
 
 ## Practice
 

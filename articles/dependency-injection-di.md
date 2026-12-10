@@ -192,7 +192,7 @@ classDiagram
     class BookingService {
         -Notifier notifier
         -IdGenerator ids
-        +BookingService(Notifier n, IdGenerator ids)
+        +BookingService(Notifier notifier, IdGenerator ids)
         +book(String guest, String room) String
     }
     class Notifier {

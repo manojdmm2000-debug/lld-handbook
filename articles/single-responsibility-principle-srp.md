@@ -70,13 +70,13 @@ public class Main {
 }
 
 final class Line {
-    private final String name; private final int qty; private final double unitPrice; private final String category;
-    Line(String name, int qty, double unitPrice, String category) {
+    private final String name; private final int qty; private final long unitPrice; private final String category;
+    Line(String name, int qty, long unitPrice, String category) {
         this.name = name; this.qty = qty; this.unitPrice = unitPrice; this.category = category;
     }
     String name() { return name; }
     int qty() { return qty; }
-    double unitPrice() { return unitPrice; }
+    long unitPrice() { return unitPrice; }
     String category() { return category; }
 }
 
@@ -84,11 +84,11 @@ class Invoice {
     private final String id; private final List<Line> lines;
     Invoice(String id, List<Line> lines) { this.id = id; this.lines = lines; }
 
-    double total() {                                         // finance owns this rule
-        double sum = 0;
+    long total() {                                           // finance owns this rule
+        long sum = 0;                                        // whole rupees, never double
         for (Line l : lines) {
-            double rate = l.category().equals("BOOK") ? 0.0 : 0.18;
-            sum += l.qty() * l.unitPrice() * (1 + rate);
+            int taxPct = l.category().equals("BOOK") ? 0 : 18;
+            sum += l.qty() * l.unitPrice() * (100 + taxPct) / 100;
         }
         return sum;
     }
@@ -109,13 +109,13 @@ class Invoice {
 Invoice INV-9
   1 x Book: Java Concurrency
   2 x USB-C cable
-  Total: Rs 1190.0
-INV-9,2,1190.0
+  Total: Rs 1190
+INV-9,2,1190
 ```
 
 Three owners, one file: adding a net column for accounts means editing the tax rule's class, and every change to `total()` affects both outputs.
 
-> **Watch out:** The "before" class is only 30 lines and looks harmless. SRP violations rarely look bad on day one; they hurt on the day two teams change the class in the same release. Judge by actors, not by length.
+> **Watch out:** The "before" `Invoice` class is only about 20 lines and looks harmless. SRP violations rarely look bad on day one; they hurt on the day two teams change the class in the same release. Judge by actors, not by length.
 
 The split version. Each class answers to one actor, and `Invoice` is now just the data and identity of the invoice.
 
@@ -127,10 +127,10 @@ public class Main {
         Invoice inv = new Invoice("INV-9", Arrays.asList(
                 new Line("Book: Java Concurrency", 1, 600, Category.BOOK),
                 new Line("USB-C cable", 2, 250, Category.ELECTRONICS)));
-        Map<Category, Double> rates = new EnumMap<>(Category.class);
-        rates.put(Category.BOOK, 0.0);
-        rates.put(Category.ELECTRONICS, 0.18);
-        TaxCalculator tax = new TaxCalculator(rates);
+        Map<Category, Integer> taxPct = new EnumMap<>(Category.class);
+        taxPct.put(Category.BOOK, 0);
+        taxPct.put(Category.ELECTRONICS, 18);
+        TaxCalculator tax = new TaxCalculator(taxPct);
         System.out.print(new CustomerInvoicePrinter(tax).print(inv));
         System.out.println(new AccountsCsvExporter(tax).row(inv));
     }
@@ -138,15 +138,15 @@ public class Main {
 
 enum Category { BOOK, ELECTRONICS }
 final class Line {                                   // immutable invoice line
-    private final String name; private final int qty; private final double unitPrice; private final Category category;
-    Line(String name, int qty, double unitPrice, Category category) {
+    private final String name; private final int qty; private final long unitPrice; private final Category category;
+    Line(String name, int qty, long unitPrice, Category category) {
         this.name = name; this.qty = qty; this.unitPrice = unitPrice; this.category = category;
     }
     String name() { return name; }
     int qty() { return qty; }
-    double unitPrice() { return unitPrice; }
+    long unitPrice() { return unitPrice; }
     Category category() { return category; }
-    double net() { return qty * unitPrice; }
+    long net() { return qty * unitPrice; }                // whole rupees, never double
 }
 
 final class Invoice {                                // just data and identity
@@ -159,11 +159,11 @@ final class Invoice {                                // just data and identity
 }
 
 class TaxCalculator {                                // reason to change: tax policy (finance)
-    private final Map<Category, Double> rates;
-    TaxCalculator(Map<Category, Double> rates) { this.rates = rates; }
-    double net(Invoice inv)   { return inv.lines().stream().mapToDouble(Line::net).sum(); }
-    double gross(Invoice inv) {
-        return inv.lines().stream().mapToDouble(l -> l.net() * (1 + rates.get(l.category()))).sum();
+    private final Map<Category, Integer> taxPct;
+    TaxCalculator(Map<Category, Integer> taxPct) { this.taxPct = taxPct; }
+    long net(Invoice inv)   { return inv.lines().stream().mapToLong(Line::net).sum(); }
+    long gross(Invoice inv) {
+        return inv.lines().stream().mapToLong(l -> l.net() * (100 + taxPct.get(l.category())) / 100).sum();
     }
 }
 
@@ -181,7 +181,7 @@ class AccountsCsvExporter {                          // reason to change: export
     private final TaxCalculator tax;
     AccountsCsvExporter(TaxCalculator tax) { this.tax = tax; }
     String row(Invoice inv) {
-        double net = tax.net(inv), gross = tax.gross(inv);
+        long net = tax.net(inv), gross = tax.gross(inv);
         return String.join(",", inv.id(), String.valueOf(inv.lines().size()),
                 String.valueOf(net), String.valueOf(gross - net), String.valueOf(gross));
     }
@@ -192,13 +192,13 @@ class AccountsCsvExporter {                          // reason to change: export
 Invoice INV-9
   1 x Book: Java Concurrency
   2 x USB-C cable
-  Total: Rs 1190.0
-INV-9,2,1100.0,90.0,1190.0
+  Total: Rs 1190
+INV-9,2,1100,90,1190
 ```
 
 Accounts got their new net and tax columns by editing only `AccountsCsvExporter`. The design team can redesign the printout without opening tax code, and finance can change rates in one place that both outputs reuse. `TaxCalculator` can be tested with no string formatting at all.
 
-The tax rule is shared on purpose: both outputs must show the same gross amount, and the rule has one owner. Sharing that is good; sharing a helper with two owners is the trap described above. (In production code you would also use `BigDecimal` or integer paise for money rather than `double`; the example keeps `double` for brevity, and the practice solution below uses `long`.)
+The tax rule is shared on purpose: both outputs must show the same gross amount, and the rule has one owner. Sharing that is good; sharing a helper with two owners is the trap described above. (Money is kept in whole rupees as `long`, never `double`; a production system would use integer paise or `BigDecimal` and define a rounding rule for tax.)
 
 > **Interview tip:** After splitting, say out loud which actor owns each class and what change request would touch it. "Finance changes `TaxCalculator`, accounts changes `AccountsCsvExporter`" is far more convincing than "I separated concerns".
 
@@ -245,7 +245,7 @@ classDiagram
     TaxCalculator ..> Invoice
 ```
 
-The invoice data sits on the left; tax rules, the customer printout and the accounts export are separate classes, each owned by one team, with both outputs reusing the single tax rule.
+The invoice data (`Invoice`, `Line`, `Category`) stays separate from the behaviour; tax rules, the customer printout and the accounts export are separate classes, each owned by one team, with both outputs reusing the single tax rule.
 
 ## When to use it and when not to
 
@@ -321,7 +321,7 @@ Add characterisation tests around its public behaviour first. Then extract one a
 
 ## Practice
 
-A hotel booking system has a `Reservation` class that calculates the stay price (with a 10% long-stay discount for 3 or more nights), renders the guest's confirmation message, and produces the housekeeping team's daily schedule line. The revenue manager wants to run a weekly 20% offer, guest experience wants to change the message wording, and operations wants the room-ready time in the schedule. Redesign it so each of these requests touches exactly one class, and show that the offer price can be computed without changing the message or schedule code. Use whole rupees as `long` to avoid floating-point surprises.
+A hotel booking system has a `Reservation` class that calculates the stay price (with a 10% long-stay discount for 3 or more nights), renders the guest's confirmation message, and produces the housekeeping team's daily schedule line. The revenue manager wants to run a weekly offer that raises the long-stay discount to 20%, guest experience wants to change the message wording, and operations wants the room-ready time in the schedule. Redesign it so each of these requests touches exactly one class, and show that the offer price can be computed without changing the message or schedule code. Use whole rupees as `long` to avoid floating-point surprises.
 
 **Hint:** List the three actors first, then give each one a class and keep `Reservation` as plain data.
 

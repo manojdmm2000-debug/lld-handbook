@@ -207,7 +207,7 @@ Trade-off: state machines make legal behaviour explicit and testable, but every 
 - **`java.lang.Thread.State`** is an enum of a thread's lifecycle: `NEW`, `RUNNABLE`, `BLOCKED`, `WAITING`, `TIMED_WAITING`, `TERMINATED`. The Javadoc describes which events move a thread between them.
 - **`java.util.concurrent.FutureTask`** keeps its lifecycle in a private state field with values `NEW`, `COMPLETING`, `NORMAL`, `EXCEPTIONAL`, `CANCELLED`, `INTERRUPTING` and `INTERRUPTED`, and moves between them with compare-and-set, so `cancel` after completion simply returns `false` instead of corrupting the result.
 - **Payment providers** expose explicit lifecycles. Stripe's `PaymentIntent` moves through statuses such as `requires_payment_method`, `requires_confirmation`, `requires_action`, `processing`, `requires_capture`, `succeeded` and `canceled`.
-- **TCP** is specified as a state machine in RFC 793, with states such as `LISTEN`, `SYN-SENT`, `ESTABLISHED`, `FIN-WAIT-1` and `TIME-WAIT`.
+- **TCP** is specified as a state machine in RFC 793 (now superseded by RFC 9293), with states such as `LISTEN`, `SYN-SENT`, `ESTABLISHED`, `FIN-WAIT-1` and `TIME-WAIT`.
 - **AWS Step Functions** calls its workflow definitions "state machines", written in the Amazon States Language.
 - **Persistence:** with plain JDBC, store the state as `state.name()` in a `VARCHAR` column and read it back with `PaymentState.valueOf(rs.getString("state"))`, so reordering enum constants does not corrupt stored data as storing `ordinal()` would.
 
@@ -217,7 +217,7 @@ Trade-off: state machines make legal behaviour explicit and testable, but every 
 - **Elevator:** each `Elevator` has `IDLE`, `MOVING_UP`, `MOVING_DOWN` and `DOORS_OPEN`; the rule "doors never open while moving" is a missing arrow, and the scheduler only sends requests the current state accepts.
 - **BookMyShow or hotel booking:** a `Seat` or `Room` moves `AVAILABLE` to `HELD` to `BOOKED`, with a timeout transition back to `AVAILABLE`. The hold timeout and the concurrent-hold question both live on this diagram.
 
-**What to say:** "The order's lifecycle has strict rules, so I will model it as a state machine. States are an enum, and every legal transition is one entry in a transition table, so an illegal move such as capturing before authorization throws instead of silently succeeding. The transition method is atomic, and in the database I enforce it with a conditional update on the current state. If states later need different behaviour, I can move to the State pattern without changing the diagram."
+**What to say:** "The payment's lifecycle has strict rules, so I will model it as a state machine. States are an enum, and every legal transition is one entry in a transition table, so an illegal move such as capturing before authorization throws instead of silently succeeding. The transition method is atomic, and in the database I enforce it with a conditional update on the current state. If states later need different behaviour, I can move to the State pattern without changing the diagram."
 
 **Red flags interviewers notice:**
 

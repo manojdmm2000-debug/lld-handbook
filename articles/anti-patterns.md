@@ -296,12 +296,17 @@ class WalletService {
 
     void transfer(AccountId from, AccountId to, Money amount) {
         if (amount.paise() == 0) throw new IllegalArgumentException("amount must be positive");
-        Money available = balances.get(from);
+        Money available = balance(from);
+        balance(to);                                   // fail fast on an unknown target account
         if (available.lessThan(amount)) throw new IllegalStateException("insufficient balance in " + from.value());
         balances.put(from, available.minus(amount));
-        balances.put(to, balances.get(to).plus(amount));
+        balances.put(to, balance(to).plus(amount));
     }
-    Money balance(AccountId id) { return balances.get(id); }
+    Money balance(AccountId id) {
+        Money m = balances.get(id);
+        if (m == null) throw new IllegalArgumentException("unknown account " + id.value());
+        return m;
+    }
 }
 
 public class Main {

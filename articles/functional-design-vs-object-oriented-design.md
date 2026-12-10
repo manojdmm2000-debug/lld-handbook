@@ -244,15 +244,15 @@ classDiagram
         <<interface>>
     }
     class CategoryPercent {
-        +category String
-        +percent int
+        ~category String
+        ~percent int
     }
     class FlatAbove {
-        +threshold int
-        +off int
+        ~threshold int
+        ~off int
     }
     class BuyTwoGetOne {
-        +category String
+        ~category String
     }
     class Cart {
         -items List
@@ -288,7 +288,7 @@ In the functional version the rules are plain immutable data under a marker inte
 | You need to hide complex mutable state behind a small API | You need easy testing and safe sharing across threads |
 | The surrounding code expects objects (listeners, callbacks, connections) | Data is naturally immutable (events, messages, configuration) |
 
-The trade-off: OO optimises for adding types and hiding state; FD optimises for adding operations and reasoning locally. In the cart example, OO costs you a class per rule and careful mutation; FD costs you a `switch` update per new rule type. Most good Java designs use objects for boundaries and lifecycle, and functional style inside methods for calculations. See also [Immutability](#immutability).
+The trade-off: OO optimises for adding types and hiding state; FD optimises for adding operations and reasoning locally. In the cart example, OO costs you a class per rule and careful mutation; FD costs you an `instanceof` chain update per new rule type. Most good Java designs use objects for boundaries and lifecycle, and functional style inside methods for calculations. See also [Immutability](#immutability).
 
 ## Real-world usage
 
@@ -390,7 +390,7 @@ class Trip {
 interface FareComponent {}
 final class BaseFare implements FareComponent { final int amount; BaseFare(int amount) { this.amount = amount; } }
 final class PerKm implements FareComponent { final int rate; PerKm(int rate) { this.rate = rate; } }
-final class Surge implements FareComponent { final double multiplier; Surge(double m) { this.multiplier = m; } }
+final class Surge implements FareComponent { final int percent; Surge(int percent) { this.percent = percent; } }   // 150 = 1.5x, kept in int so money never goes through double
 final class NightCharge implements FareComponent { final int amount; NightCharge(int amount) { this.amount = amount; } }
 
 final class Fare {
@@ -419,7 +419,7 @@ class FareCalculator {
             if (c instanceof BaseFare) total += ((BaseFare) c).amount;
             else if (c instanceof PerKm) total += ((PerKm) c).rate * s.km;
             else if (c instanceof Surge) {
-                if (s.surge) total = (int) Math.round(total * ((Surge) c).multiplier);
+                if (s.surge) total = (total * ((Surge) c).percent + 50) / 100;   // integer, rounded half up
             } else if (c instanceof NightCharge) {
                 if (s.night) total += ((NightCharge) c).amount;
             } else throw new IllegalArgumentException("Unknown component " + c.getClass().getSimpleName());
@@ -437,7 +437,7 @@ public class Main {
         try { trip.end(12, 30, true, false); }
         catch (IllegalStateException e) { System.out.println("Rejected: " + e.getMessage()); }
 
-        List<FareComponent> components = Arrays.asList(new BaseFare(50), new PerKm(12), new Surge(1.5), new NightCharge(40));
+        List<FareComponent> components = Arrays.asList(new BaseFare(50), new PerKm(12), new Surge(150), new NightCharge(40));
         Fare first = FareCalculator.fare(summary, components);
         Fare second = FareCalculator.fare(summary, components);
         first.lines().forEach(l -> System.out.println("  " + l));

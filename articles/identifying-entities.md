@@ -37,7 +37,7 @@ Not every noun becomes a class. Ask these questions about each one, in order:
 | Is it outside the system or out of scope? | **Actor or nothing** | Librarian |
 | Is it the system itself? | Usually a facade or root, or nothing | Library |
 
-Applied to our list: member, copy and loan are entities; ISBN is a value object; title, author and barcode are fields; due date is a field on `Loan`; librarian is an actor who calls `addCopy`; library is the system, represented by the service that callers use.
+Applied to our list: member, copy and loan are entities; book, the catalogue title, is keyed by its ISBN; ISBN is a value object; title, author and barcode are fields; due date is a field on `Loan`; librarian is an actor who calls `addCopy`; library is the system, represented by the service that callers use.
 
 > **Key insight:** A field graduates to a value object the moment it carries a rule. A due date is a plain field until the requirement says "loans can be extended twice, never beyond 28 days"; then a `LoanPeriod` type with `extend()` is the natural home for that rule.
 
@@ -180,7 +180,7 @@ final class Loan {
     int dueDay() { return dueDay; }
 }
 
-// Service: coordinates several entities, owns no business rule of its own
+// Service: coordinates several entities; single-entity rules stay on the entities
 class LoanService {
     private final Map<Isbn, List<BookCopy>> shelf = new HashMap<>();
     void addCopy(BookCopy c) { shelf.computeIfAbsent(c.book().isbn(), k -> new ArrayList<>()).add(c); }
@@ -234,13 +234,13 @@ Two choices worth saying aloud: `Book` is immutable and compares by ISBN only, w
 classDiagram
     class Isbn {
         <<value object>>
-        +String value
+        -String value
     }
     class Book {
-        <<value object>>
-        +Isbn isbn
-        +String title
-        +String author
+        <<entity>>
+        -Isbn isbn
+        -String title
+        -String author
     }
     class CopyStatus {
         <<enumeration>>
@@ -248,12 +248,14 @@ classDiagram
         ON_LOAN
     }
     class BookCopy {
+        <<entity>>
         -String barcode
         -CopyStatus status
         +isAvailable() boolean
         +markOnLoan()
     }
     class Member {
+        <<entity>>
         -String id
         -String name
         +canBorrow() boolean
@@ -261,9 +263,9 @@ classDiagram
     }
     class Loan {
         <<entity>>
-        +BookCopy copy
-        +Member member
-        +int dueDay
+        -BookCopy copy
+        -Member member
+        -int dueDay
     }
     class LoanService {
         +addCopy(BookCopy c)
@@ -297,7 +299,7 @@ Trade-off: too few types produce god objects, boolean flags and primitives valid
 
 - **JDBC row mapping by hand:** a plain-Java repository maps a table with a primary key (`member_id`) to an entity class, while columns such as `street` and `city` in the same row are read into an immutable `Address` value object; the database key becomes the entity's `equals`.
 - **`java.util.Objects.equals` and `Objects.hash`** (since Java 7) are the JDK helpers for writing value-based `equals` and `hashCode` by hand, null-safe and in one line each, which is how Java 8 code builds value objects such as `Isbn` or `Money`.
-- **JDK value types:** `java.time.LocalDate` is documented as a value-based class, and `java.math.BigDecimal` and `java.util.UUID` are immutable values; you compare them with `equals`, never `==`.
+- **JDK value types:** `java.time.LocalDate` is documented as a value-based class, and `java.math.BigDecimal` and `java.util.UUID` are immutable values; you compare them with `equals`, never `==` (for `BigDecimal`, use `compareTo` when scales may differ, since `2.0` and `2.00` are not `equals`).
 - **Domain-Driven Design** (Eric Evans, 2003) named the Entity, Value Object, Service and Aggregate categories used in the filter table.
 - **Hibernate's documentation** discusses how to implement `equals` and `hashCode` for entities, because identity-based equality interacts with generated ids and collections.
 

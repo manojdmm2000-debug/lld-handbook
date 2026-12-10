@@ -210,12 +210,15 @@ classDiagram
     }
     class CsvStockImporter {
         #parse(String line) StockRow
+        #formatName() String
         #hasHeader() boolean
     }
     class FixedWidthStockImporter {
         #parse(String line) StockRow
+        #formatName() String
     }
     class WarehouseFeedImporter {
+        #formatName() String
         #isValid(StockRow r) boolean
     }
     StockImporter <|-- CsvStockImporter

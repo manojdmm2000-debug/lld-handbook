@@ -70,28 +70,28 @@ import java.util.*;
 import java.util.stream.Collectors;
 
 interface PaymentMethod {
-    String pay(double amount);
+    String pay(long amount);   // whole rupees: never double for money
 }
 
 class UpiPayment implements PaymentMethod {
     private final String vpa;
     UpiPayment(String vpa) { this.vpa = vpa; }
-    public String pay(double amount) { return "UPI " + vpa + " charged " + amount; }
+    public String pay(long amount) { return "UPI " + vpa + " charged " + amount; }
 }
 
 class Product {
     private final String sku;
-    private final double price;
-    Product(String sku, double price) { this.sku = sku; this.price = price; }
+    private final long price;
+    Product(String sku, long price) { this.sku = sku; this.price = price; }
     String sku() { return sku; }
-    double price() { return price; }
+    long price() { return price; }
 }
 
 class CartItem {
     private final Product product;   // association: product lives on its own
     private final int quantity;
     CartItem(Product product, int quantity) { this.product = product; this.quantity = quantity; }
-    double subtotal() { return product.price() * quantity; }
+    long subtotal() { return product.price() * quantity; }
     String describe() { return product.sku() + " x" + quantity; }
 }
 
@@ -102,13 +102,13 @@ class Customer {
 }
 
 abstract class Discount {
-    abstract double apply(double total);
+    abstract long apply(long total);
 }
 
 class FlatDiscount extends Discount {
-    private final double off;
-    FlatDiscount(double off) { this.off = off; }
-    double apply(double total) { return Math.max(0, total - off); }
+    private final long off;
+    FlatDiscount(long off) { this.off = off; }
+    long apply(long total) { return Math.max(0, total - off); }
 }
 
 class Cart {
@@ -116,11 +116,11 @@ class Cart {
     private final List<CartItem> items = new ArrayList<>(); // composition
     Cart(Customer owner) { this.owner = owner; }
     void add(Product p, int qty) { items.add(new CartItem(p, qty)); } // cart creates its items
-    double total() { return items.stream().mapToDouble(CartItem::subtotal).sum(); }
+    long total() { return items.stream().mapToLong(CartItem::subtotal).sum(); }
     // dependency: Discount and PaymentMethod are only used as parameters
     String checkout(Discount discount, PaymentMethod method) {
         if (items.isEmpty()) return owner.name() + ": cart is empty, nothing to pay";
-        double payable = discount.apply(total());
+        long payable = discount.apply(total());
         return owner.name() + " " + items.stream().map(CartItem::describe).collect(Collectors.toList())
             + " -> " + method.pay(payable);
     }
@@ -128,8 +128,8 @@ class Cart {
 
 public class Main {
     public static void main(String[] args) {
-        Product mug = new Product("MUG-01", 250.0);
-        Product tea = new Product("TEA-500", 400.0);
+        Product mug = new Product("MUG-01", 250);
+        Product tea = new Product("TEA-500", 400);
         Cart cart = new Cart(new Customer("Riya"));
         cart.add(mug, 2);
         cart.add(tea, 1);
@@ -142,8 +142,8 @@ public class Main {
 ```
 
 ```output
-Total before discount: 900.0
-Riya [MUG-01 x2, TEA-500 x1] -> UPI riya@bank charged 800.0
+Total before discount: 900
+Riya [MUG-01 x2, TEA-500 x1] -> UPI riya@bank charged 800
 Om: cart is empty, nothing to pay
 ```
 
@@ -161,29 +161,29 @@ classDiagram
         -Customer owner
         -List items
         +add(p, qty)
-        +total() double
+        +total() long
         +checkout(d, m) String
     }
     class CartItem {
         -Product product
         -int quantity
-        +subtotal() double
+        +subtotal() long
         +describe() String
     }
     class Product {
         -String sku
-        -double price
+        -long price
     }
     class Customer {
         -String name
     }
     class Discount {
         <<abstract>>
-        +apply(total) double*
+        +apply(total) long*
     }
     class FlatDiscount {
-        -double off
-        +apply(total) double
+        -long off
+        +apply(total) long
     }
     class PaymentMethod {
         <<interface>>
@@ -291,7 +291,7 @@ Draw the class diagram for the order part of a food delivery app. A `Customer` p
 <details>
 <summary>Show solution</summary>
 
-The order composes its items, associates with exactly one customer and one restaurant, and has a `0..1` association to a delivery partner, so the getter returns `Optional`. The fee rule is an interface realised by `FlatFee`, and `Order` only depends on it as a parameter of `total`.
+The order composes its items, associates with exactly one customer and one restaurant, and has a `0..1` association to a delivery partner, so the getter returns `Optional`. The fee rule is an interface realised by `FlatFee` (a flat fee, waived when the subtotal reaches 500), and `Order` only depends on it as a parameter of `total`.
 
 ```mermaid
 classDiagram

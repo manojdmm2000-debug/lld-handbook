@@ -219,11 +219,11 @@ What changed:
 - The rollback rule lives in one place: Kabir's declined payment released A5, A6 and A7, which is why Zoya could book A5 afterwards.
 - The facade handles multiple seats atomically from the client's point of view: either all are held and paid for, or none are kept.
 - Subsystem classes are unchanged and still usable on their own, for example by an admin tool that only adjusts prices.
-- Dependencies are passed into the facade's constructor, so tests can supply a fake `PaymentGateway`. See Dependency Injection (DI).
+- Dependencies are passed into the facade's constructor, so tests can supply a fake `PaymentGateway`. See [Dependency Injection (DI)](#dependency-injection-di).
 
 > **Watch out:** The facade's rollback is only as good as each step's reversibility. Seat holds can be released, but an SMS cannot be unsent and a captured payment needs a refund call. Order the steps so irreversible ones (notification) come last.
 
-In layered designs, this "facade" role is often what a service class in the Business Logic Layer (BLL) plays: controllers call one service method per use case, and the service coordinates repositories and gateways.
+In layered designs, this "facade" role is often what a service class in the [Business Logic Layer (BLL)](#business-logic-layer-bll) plays: controllers call one service method per use case, and the service coordinates repositories and gateways.
 
 ## Diagram
 

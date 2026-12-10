@@ -66,33 +66,34 @@ Composite pairs naturally with [Iterator](#iterator) (walk the tree), [Visitor](
 import java.util.*;
 
 // Before: the cart must know about every kind of thing it can hold.
+// Money is held as whole paise in a long, never as double.
 class Product {
-    final String name; final double price;
-    Product(String name, double price) { this.name = name; this.price = price; }
+    final String name; final long paise;
+    Product(String name, long paise) { this.name = name; this.paise = paise; }
 }
 
 class Bundle {
-    final String name; final double discountPct;
+    final String name; final int discountPct;
     final List<Object> contents = new ArrayList<>();   // Products or Bundles
-    Bundle(String name, double discountPct) { this.name = name; this.discountPct = discountPct; }
+    Bundle(String name, int discountPct) { this.name = name; this.discountPct = discountPct; }
 }
 
 class Cart {
     final List<Object> lines = new ArrayList<>();
 
-    double total() {
-        double sum = 0;
+    long total() {
+        long sum = 0;
         for (Object o : lines) sum += priceOf(o);
         return sum;
     }
 
-    private double priceOf(Object o) {
-        if (o instanceof Product) return ((Product) o).price;
+    private long priceOf(Object o) {
+        if (o instanceof Product) return ((Product) o).paise;
         if (o instanceof Bundle) {
             Bundle b = (Bundle) o;
-            double s = 0;
+            long s = 0;
             for (Object inner : b.contents) s += priceOf(inner);
-            return s * (1 - b.discountPct / 100);
+            return s * (100 - b.discountPct) / 100;
         }
         throw new IllegalArgumentException("unknown cart line: " + o);
     }
@@ -101,13 +102,14 @@ class Cart {
 public class Main {
     public static void main(String[] args) {
         Bundle kit = new Bundle("Starter kit", 10);
-        kit.contents.add(new Product("Phone case", 500));
-        kit.contents.add(new Product("Charger", 1500));
+        kit.contents.add(new Product("Phone case", 500_00));
+        kit.contents.add(new Product("Charger", 1500_00));
 
         Cart cart = new Cart();
-        cart.lines.add(new Product("Phone", 20000));
+        cart.lines.add(new Product("Phone", 20000_00));
         cart.lines.add(kit);
-        System.out.println("Total: " + cart.total());
+        long t = cart.total();
+        System.out.println("Total: Rs " + t / 100 + "." + String.format("%02d", t % 100));
 
         cart.lines.add("Gift card 1000");   // compiles; fails only at runtime
         try {
@@ -120,7 +122,7 @@ public class Main {
 ```
 
 ```output
-Total: 21800.0
+Total: Rs 21800.00
 Error: unknown cart line: Gift card 1000
 ```
 
@@ -134,49 +136,51 @@ import java.util.*;
 // Component: what the cart sees, for single items and groups alike.
 interface CartItem {
     String name();
-    double price();
+    long price();                        // whole paise, never double
     void print(String indent);
+
+    static String rupees(long paise) { return "Rs " + paise / 100 + "." + String.format("%02d", paise % 100); }
 }
 
 // Leaf
 final class Product implements CartItem {
     private final String name;
-    private final double price;
-    Product(String name, double price) { this.name = name; this.price = price; }
+    private final long price;
+    Product(String name, long price) { this.name = name; this.price = price; }
     public String name() { return name; }
-    public double price() { return price; }
-    public void print(String indent) { System.out.println(indent + name + "  " + price); }
+    public long price() { return price; }
+    public void print(String indent) { System.out.println(indent + name + "  " + CartItem.rupees(price)); }
 }
 
 // Leaf added later: the cart does not change.
 final class GiftCard implements CartItem {
-    private final double value;
-    GiftCard(double value) { this.value = value; }
+    private final long value;
+    GiftCard(long value) { this.value = value; }
     public String name() { return "Gift card"; }
-    public double price() { return value; }
-    public void print(String indent) { System.out.println(indent + name() + "  " + value); }
+    public long price() { return value; }
+    public void print(String indent) { System.out.println(indent + name() + "  " + CartItem.rupees(value)); }
 }
 
 // Composite: holds children of the SAME component type.
 class Bundle implements CartItem {
     private final String name;
-    private final double discountPct;
+    private final int discountPct;
     private final List<CartItem> children = new ArrayList<>();
 
-    Bundle(String name, double discountPct) { this.name = name; this.discountPct = discountPct; }
+    Bundle(String name, int discountPct) { this.name = name; this.discountPct = discountPct; }
 
     Bundle add(CartItem item) { children.add(item); return this; }
 
     public String name() { return name; }
 
-    public double price() {
-        double sum = 0;
+    public long price() {
+        long sum = 0;
         for (CartItem c : children) sum += c.price();   // recursion happens here
-        return sum * (1 - discountPct / 100);
+        return sum * (100 - discountPct) / 100;          // integer paise, rounds down
     }
 
     public void print(String indent) {
-        System.out.println(indent + name + " (-" + discountPct + "%)  " + price());
+        System.out.println(indent + name + " (-" + discountPct + "%)  " + CartItem.rupees(price()));
         for (CartItem c : children) c.print(indent + "  ");
     }
 }
@@ -184,38 +188,38 @@ class Bundle implements CartItem {
 class Cart {
     private final List<CartItem> lines = new ArrayList<>();
     void add(CartItem item) { lines.add(item); }
-    double total() { return lines.stream().mapToDouble(CartItem::price).sum(); }
+    long total() { return lines.stream().mapToLong(CartItem::price).sum(); }
     void print() { lines.forEach(l -> l.print("")); }
 }
 
 public class Main {
     public static void main(String[] args) {
         Bundle accessories = new Bundle("Accessories", 0)
-            .add(new Product("Phone case", 500))
-            .add(new Product("Charger", 1500));
+            .add(new Product("Phone case", 500_00))
+            .add(new Product("Charger", 1500_00));
         Bundle kit = new Bundle("Starter kit", 10)
             .add(accessories)                          // bundle inside a bundle
-            .add(new Product("Screen guard", 300));
+            .add(new Product("Screen guard", 300_00));
 
         Cart cart = new Cart();
-        cart.add(new Product("Phone", 20000));
+        cart.add(new Product("Phone", 20000_00));
         cart.add(kit);
-        cart.add(new GiftCard(1000));
+        cart.add(new GiftCard(1000_00));
         cart.print();
-        System.out.println("Total: " + cart.total());
+        System.out.println("Total: " + CartItem.rupees(cart.total()));
     }
 }
 ```
 
 ```output
-Phone  20000.0
-Starter kit (-10.0%)  2070.0
-  Accessories (-0.0%)  2000.0
-    Phone case  500.0
-    Charger  1500.0
-  Screen guard  300.0
-Gift card  1000.0
-Total: 23070.0
+Phone  Rs 20000.00
+Starter kit (-10%)  Rs 2070.00
+  Accessories (-0%)  Rs 2000.00
+    Phone case  Rs 500.00
+    Charger  Rs 1500.00
+  Screen guard  Rs 300.00
+Gift card  Rs 1000.00
+Total: Rs 23070.00
 ```
 
 What changed:
@@ -226,7 +230,7 @@ What changed:
 - `GiftCard` was added without touching `Cart` or `Bundle`.
 - `print` shows a second operation using the same tree walk, with indentation for depth.
 
-> **Watch out:** `price()` uses `double` to keep the demo short. Real carts should use `long` minor units or `BigDecimal`, because repeated percentage discounts on doubles produce rounding drift that shows up as a one-paisa mismatch between the cart and the invoice.
+> **Watch out:** `price()` returns whole paise in a `long`, and the discount uses integer arithmetic that rounds down, so every total is exact. With `double`, repeated percentage discounts produce rounding drift that shows up as a one-paisa mismatch between the cart and the invoice; `BigDecimal` with an explicit rounding mode is the other safe choice.
 
 > **Interview tip:** When you draw a Composite, say where `add()` lives and why. "Only on `Bundle`, so the compiler stops anyone adding children to a product" answers the transparency-versus-safety question before it is asked.
 
@@ -237,23 +241,23 @@ classDiagram
     class CartItem {
         <<interface>>
         +name() String
-        +price() double
+        +price() long
         +print(indent)
     }
     class Product {
-        +price() double
+        +price() long
     }
     class GiftCard {
-        +price() double
+        +price() long
     }
     class Bundle {
         -List children
-        -double discountPct
+        -int discountPct
         +add(item) Bundle
-        +price() double
+        +price() long
     }
     class Cart {
-        +total() double
+        +total() long
     }
     CartItem <|.. Product
     CartItem <|.. GiftCard

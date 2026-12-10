@@ -217,8 +217,8 @@ sequenceDiagram
     participant S as FareService.current (AtomicReference)
     participant Q as Reader thread
     Q->>S: snapshot() returns FareTable v1
-    W->>W: FareTable.next() builds v2 from v1
-    W->>S: publishNext() via updateAndGet (CAS v1 to v2)
+    W->>W: publishNext() runs FareTable.next(), building v2 from v1
+    W->>S: updateAndGet swaps v1 to v2 with CAS
     Q->>Q: consistent() on v1, still true
     Q->>S: next snapshot() returns v2
 ```

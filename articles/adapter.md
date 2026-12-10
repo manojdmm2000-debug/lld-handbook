@@ -93,10 +93,10 @@ class CheckoutService {
     String placeOrder(double weightKg, Address a) {
         int grams = (int) Math.round(weightKg * 1000);
         String flat = a.line + ", " + a.city + " - " + a.pin;
-        double rupees = sdk.quotePaise(grams, flat) / 100.0;
+        long paise = sdk.quotePaise(grams, flat);
         String raw = sdk.createConsignment(grams, flat);
         String tracking = raw.substring(0, raw.indexOf('|'));
-        return "Shipping Rs " + rupees + ", tracking " + tracking;
+        return "Shipping Rs " + String.format("%d.%02d", paise / 100, paise % 100) + ", tracking " + tracking;
     }
 }
 
@@ -111,7 +111,7 @@ public class Main {
 ```
 
 ```output
-Shipping Rs 65.0, tracking SS-8770
+Shipping Rs 65.00, tracking SS-8770
 ```
 
 The checkout method knows about grams, paise, the flat address format and the `|` separator. None of that is checkout logic, and all of it will be duplicated wherever shipping is needed.
@@ -132,10 +132,10 @@ final class Address {
 }
 
 final class Shipment {
-    private final double costRupees;
+    private final long costPaise;                    // money as whole paise, never double
     private final String trackingId;
-    Shipment(double costRupees, String trackingId) { this.costRupees = costRupees; this.trackingId = trackingId; }
-    double costRupees() { return costRupees; }
+    Shipment(long costPaise, String trackingId) { this.costPaise = costPaise; this.trackingId = trackingId; }
+    long costPaise() { return costPaise; }
     String trackingId() { return trackingId; }
 }
 
@@ -160,9 +160,9 @@ class SwiftShipAdapter implements ShippingProvider {
     @Override public Shipment ship(double weightKg, Address to) {
         int grams = (int) Math.round(weightKg * 1000);
         String flat = to.line() + ", " + to.city() + " - " + to.pin();
-        double rupees = sdk.quotePaise(grams, flat) / 100.0;
+        long paise = sdk.quotePaise(grams, flat);
         String raw = sdk.createConsignment(grams, flat);
-        return new Shipment(rupees, raw.substring(0, raw.indexOf('|')));
+        return new Shipment(paise, raw.substring(0, raw.indexOf('|')));
     }
 }
 
@@ -178,8 +178,8 @@ class BlueParcelAdapter implements ShippingProvider {
     BlueParcelAdapter(BlueParcelClient client) { this.client = client; }
 
     @Override public Shipment ship(double weightKg, Address to) {
-        double rupees = Math.round(client.rateUsd(weightKg) * INR_PER_USD * 100) / 100.0;
-        return new Shipment(rupees, "BP" + client.book(to.pin()));
+        long paise = Math.round(client.rateUsd(weightKg) * INR_PER_USD * 100);   // vendor's double USD -> paise
+        return new Shipment(paise, "BP" + client.book(to.pin()));
     }
 }
 
@@ -190,7 +190,8 @@ class CheckoutService {
 
     String placeOrder(double kg, Address to) {
         Shipment s = shipping.ship(kg, to);
-        return "Shipping Rs " + s.costRupees() + ", tracking " + s.trackingId();
+        long p = s.costPaise();
+        return "Shipping Rs " + String.format("%d.%02d", p / 100, p % 100) + ", tracking " + s.trackingId();
     }
 }
 
@@ -208,13 +209,13 @@ public class Main {
 ```
 
 ```output
-Shipping Rs 65.0, tracking SS-8770
-Shipping Rs 231.0, tracking BP880016
+Shipping Rs 65.00, tracking SS-8770
+Shipping Rs 231.00, tracking BP880016
 ```
 
 What changed:
 
-- `CheckoutService` depends on `ShippingProvider`, an interface written in the application's own vocabulary (kilograms, rupees, an immutable `Address`, a `Shipment` result).
+- `CheckoutService` depends on `ShippingProvider`, an interface written in the application's own vocabulary (kilograms, rupees held as whole paise, an immutable `Address`, a `Shipment` result).
 - Each adapter contains all translation for one provider: unit conversion, address flattening, response parsing.
 - Adding a provider is one new adapter; checkout is untouched. This is the [Open/Closed Principle (OCP)](#open-closed-principle-ocp) in practice, and the target interface also follows the Dependency Inversion Principle (DIP): the application owns the abstraction, the vendor code plugs into it.
 - Tests can pass a fake `ShippingProvider` without touching any SDK.
@@ -276,7 +277,7 @@ Trade-offs: an adapter is an extra layer to read and to keep in sync when either
 - **`java.util.Arrays.asList(array)`** presents an array through the `List` interface, backed by the original array (fixed size; `add` throws `UnsupportedOperationException`).
 - **`Collections.enumeration(collection)`** and **`Collections.list(enumeration)`** convert between modern collections and the legacy `Enumeration` interface.
 - **`java.util.concurrent.Executors.callable(Runnable, result)`** adapts a `Runnable` to the `Callable` interface, so code that only knows how to submit `Callable` tasks can run plain runnables too.
-- **SLF4J bindings and bridges** adapt the SLF4J API to a concrete backend (Logback, Log4j 2, java.util.logging), and bridge modules such as `jul-to-slf4j` adapt the other way.
+- **SLF4J bindings and bridges** adapt the SLF4J API to a backend that does not implement it natively (Log4j 2, java.util.logging; Logback implements it directly), and bridge modules such as `jul-to-slf4j` adapt the other way.
 
 ## In an LLD interview
 
@@ -289,7 +290,7 @@ Trade-offs: an adapter is an extra layer to read and to keep in sync when either
 **Red flags interviewers notice:**
 
 - The target interface mirrors the first vendor's API (grams, vendor enums, vendor exceptions).
-- Business rules (discounts, retries policy) placed inside adapters.
+- Business rules (discounts, retry policy) placed inside adapters.
 - Vendor SDK types appearing in domain classes.
 - Calling any wrapper an adapter, even when the interface is unchanged.
 

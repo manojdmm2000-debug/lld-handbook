@@ -9,7 +9,7 @@ summary: How a design-discussion LLD round differs from a timed machine coding r
 
 > **Analogy:** An LLD round is an architect presenting drawings to a client and answering "what if we add a balcony?". A machine coding round is a timed cooking contest: the judges taste the dish, look at how clean your station is, and then ask you to make a variation with the same ingredients. A beautiful recipe with no food on the plate loses the cooking contest.
 
-Suppose two companies both ask you to "design a library management system". At the first, you spend 45 minutes with an interviewer drawing classes for `Book`, `BookCopy`, `Member` and `Loan`, debating whether fines belong on the loan or a separate policy, and sketching a few method signatures. At the second, you get a problem statement, 90 minutes, an IDE, and a rule that the code must compile and run a demo: issue a book, block a member with three loans, return it late and print the fine. The topic is identical. What you must produce, and how you spend your time, is not.
+Suppose two companies both ask you to "design a library management system". At the first, you spend 45 minutes with an interviewer drawing classes for `Book`, `BookCopy`, `Member` and `Loan`, debating whether fines belong on the loan or a separate policy, and sketching a few method signatures. At the second, you get a problem statement, 90 minutes, an IDE, and a rule that the code must compile and run a demo: issue a book, refuse a loan once a member reaches the limit, return a book late and print the fine. The topic is identical. What you must produce, and how you spend your time, is not.
 
 ## The idea
 
@@ -164,9 +164,9 @@ classDiagram
         +returnCopy(copyId, day) int
     }
     class LibraryStore {
-        +copies Map
-        +members Map
-        +activeLoans Map
+        ~copies Map
+        ~members Map
+        ~activeLoans Map
     }
     class FinePolicy {
         <<interface>>
@@ -300,15 +300,22 @@ class CommandRunner {
     private final ParkingLot lot;
     CommandRunner(ParkingLot lot) { this.lot = lot; }
 
+    private static String arg(String[] parts) {
+        if (parts.length < 2) throw new IllegalArgumentException(parts[0] + " needs an argument");
+        return parts[1];
+    }
+
     void run(String line) {
         String[] parts = line.trim().split("\\s+");
         try {
             switch (parts[0]) {
                 case "park":
-                    System.out.println("Parked " + parts[1] + " at slot " + lot.park(parts[1]));
+                    String plate = arg(parts);
+                    System.out.println("Parked " + plate + " at slot " + lot.park(plate));
                     break;
                 case "leave":
-                    System.out.println("Slot " + parts[1] + " freed, " + lot.leave(Integer.parseInt(parts[1])) + " left");
+                    int slot = Integer.parseInt(arg(parts));   // NumberFormatException is an IllegalArgumentException
+                    System.out.println("Slot " + slot + " freed, " + lot.leave(slot) + " left");
                     break;
                 case "status":
                     System.out.println("Status: " + lot.status());
@@ -316,7 +323,7 @@ class CommandRunner {
                 default:
                     System.out.println("Error: unknown command '" + parts[0] + "'");
             }
-        } catch (IllegalStateException e) {
+        } catch (IllegalStateException | IllegalArgumentException e) {
             System.out.println("Error: " + e.getMessage());
         }
     }

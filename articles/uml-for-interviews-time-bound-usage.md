@@ -263,7 +263,7 @@ classDiagram
     class HourlyFee
     ParkingLot "1" *-- "*" Spot
     ParkingLot "1" o-- "*" Ticket : active
-    Spot "1" --> "0..1" Vehicle : parked
+    Spot "0..1" --> "0..1" Vehicle : parked
     Ticket --> Vehicle
     Ticket --> Spot
     ParkingLot --> FeePolicy
@@ -298,7 +298,7 @@ Trade-off: every minute on diagrams is a minute not spent on code, concurrency o
 - **BookMyShow or hotel booking:** a class diagram for Show, Screen, Seat and Booking, then one sequence diagram for "hold seats, pay, confirm", which is where the concurrency follow-up will come from.
 - **LRU cache or rate limiter:** no formal diagram. Say "a `HashMap` to nodes in a doubly linked list" or "a token bucket per user in a `ConcurrentHashMap`" and start coding.
 
-**What to say:** "Let me sketch the main classes in about five minutes so we can agree before I code. I will only show the fields and methods that carry decisions, and multiplicities on the lines that matter. The riskiest part is seat holds under concurrency, so after this I will draw one quick sequence diagram for booking. Then I will code `park` and `unpark` and come back to the diagram for extensions."
+**What to say:** "Let me sketch the main classes in about five minutes so we can agree before I code. I will only show the fields and methods that carry decisions, and multiplicities on the lines that matter. If one flow turns out to be risky, such as two gates claiming the same spot at once, I will add one quick sequence diagram for it. Then I will code `park` and `unpark` and come back to the diagram for extensions."
 
 **Red flags interviewers notice:**
 

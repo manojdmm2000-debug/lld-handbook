@@ -23,7 +23,7 @@ summary: Model Snake and Ladder as a validated Board of jumps, an injectable Dic
 | Must a player roll the exact number to finish? | Yes: an overshooting roll leaves the token where it is. This is a pluggable rule |
 | Does a six give an extra roll? | Not in the core; it is the Practice exercise |
 | Can two tokens share a square? | Yes, no capturing |
-| Can a ladder end on a snake's head, or a jump start on the last square? | No; the board rejects chains and jumps on the first or last square |
+| Can a ladder end on a snake's head, or a jump start on the last square? | No; the board rejects chains and jumps starting on the first or last square |
 | How many dice? | One six-sided die, behind an interface so two dice or a custom die can replace it |
 | Does the game continue for 2nd and 3rd place? | No, it ends at the first winner (a follow-up) |
 
@@ -236,7 +236,7 @@ final class Board {
         }
         private Builder add(Jump j) {
             if (j.start() <= 1 || j.start() >= size || j.end() < 1 || j.end() > size)
-                throw new IllegalArgumentException(j + " is outside 2.." + (size - 1));
+                throw new IllegalArgumentException(j + " must start in 2.." + (size - 1) + " and end in 1.." + size);
             if (jumps.containsKey(j.start()))
                 throw new IllegalArgumentException(j + " collides with " + jumps.get(j.start()));
             jumps.put(j.start(), j);
@@ -560,7 +560,7 @@ Asha: 1 | now on 24
 | Point | Remember |
 |---|---|
 | Core model | One `Jump(start, end)` in a `Map<Integer, Jump>`; a snake just goes down |
-| Validation | Builder rejects chains, collisions, first/last-square jumps, wrong directions |
+| Validation | Builder rejects chains, collisions, jumps starting on the first/last square, wrong directions |
 | Randomness | `Dice` interface; `new Random(seed)` for simulations, scripted dice for tests |
 | Turn order | `Deque<Player>`: poll front, add back, do not re-add the winner |
 | State | Positions live in `Game`, not in `Player` or `Board` |

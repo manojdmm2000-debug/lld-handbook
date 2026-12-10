@@ -127,8 +127,8 @@ class MriCentre {
             peak.accumulateAndGet(now, Math::max);
             Thread.sleep(20);                    // pretend to scan
             log.record(patient);
-            inUse.decrementAndGet();
         } finally {
+            inUse.decrementAndGet();
             machines.release();                  // always give the permit back
         }
     }

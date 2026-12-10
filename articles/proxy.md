@@ -204,9 +204,9 @@ What changed:
 - Screens receive a `PatientRecords`. Whoever wires the application decides that it is a proxy, so a screen cannot bypass the check.
 - `DbPatientRecords` has no security or caching code; it only loads data. Each concern lives in one place, a direct application of [Separation of Concerns](#separation-of-concerns).
 - The doctor's two views cost one database read. The billing clerk is denied both times, and no read happens.
-> **Interview tip:** Name the proxy kind out loud: "this is a protection proxy combined with a caching proxy". The kind tells the interviewer what the wrapper controls, which is the only thing that distinguishes it from a decorator.
-
 - In this demo each proxy has its own cache. In a real system you would share the cache across users and make it thread-safe, but still check the role on every call.
+
+> **Interview tip:** Name the proxy kind out loud: "this is a protection proxy combined with a caching proxy". The kind tells the interviewer what the wrapper controls, which is the only thing that distinguishes it from a decorator.
 
 ### Dynamic proxies: one handler for any interface
 
@@ -330,7 +330,7 @@ COMMIT tx for audit
 
 The inner `audit(...)` call ran without its own begin and commit, because `this` inside `TransferServiceImpl` is the real object. If `audit` needed separate behaviour (its own transaction, a cache lookup, a permission check), the fix is to call it through the proxy reference, or to move it into a different object that is itself proxied.
 
-> **Watch out:** A proxy object is not `equals` to, or `==`, the real object, and `getClass()` returns the generated class. Code that compares classes, serializes objects, or calls `instanceof` on the concrete type can behave differently once a framework adds a proxy.
+> **Watch out:** A proxy object is never `==` the real object, `equals` between the two may not be symmetric (a JDK proxy forwards `equals` to its handler, but the real object's `equals` sees a different object), and `getClass()` returns the generated class. Code that compares classes, serializes objects, or calls `instanceof` on the concrete type can behave differently once a framework adds a proxy.
 
 ## Diagram
 
@@ -354,7 +354,7 @@ classDiagram
     }
     PatientRecords <|.. DbPatientRecords
     PatientRecords <|.. SecureCachingRecordsProxy
-    SecureCachingRecordsProxy --> DbPatientRecords : delegates
+    SecureCachingRecordsProxy --> PatientRecords : real, delegates
     Screen --> PatientRecords
 ```
 
@@ -427,7 +427,7 @@ Use double-checked locking on a `volatile` field, or hold the real object in a m
 The proxy keeps serving the old record because nothing tells it the data changed. Route writes through the same proxy so it can evict the key, add a time-to-live, or listen for change events. Stale data in a medical or financial system is a correctness bug, not a performance detail.
 
 **Q: Why can't a CGLIB-based proxy intercept a `final` method?**
-Subclass proxies work by overriding methods, and Java does not allow overriding `final` methods. The call goes straight to the real implementation without passing the proxy's logic, so any transaction, caching or audit rule meant for a `final` method of a subclass-proxied object is silently skipped.
+Subclass proxies work by overriding methods, and Java does not allow overriding `final` methods. The call runs the inherited implementation directly without passing the proxy's logic, so any transaction, caching or audit rule meant for a `final` method of a subclass-proxied object is silently skipped.
 
 **Q: How would you add audit logging to twenty service interfaces without editing them?**
 Use a dynamic proxy with one `InvocationHandler` that records the method name and arguments and then delegates, or use an AOP framework that generates such proxies. The real services remain unchanged.

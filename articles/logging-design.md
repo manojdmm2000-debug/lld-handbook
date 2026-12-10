@@ -318,7 +318,7 @@ In a cab booking service, `BookingController` sets a request ID in the logging c
 <details>
 <summary>Show solution</summary>
 
-The snapshot must be taken on the submitting thread, because that is where the context lives. The wrapper restores it on the worker and clears it in `finally`, so a later task submitted without context sees an empty map. A single-thread executor makes the order of output deterministic and forces reuse of the same worker thread, which is exactly the situation where leaks happen.
+The snapshot must be taken on the submitting thread, because that is where the context lives. The wrapper restores it on the worker and clears it in `finally`, so a later task on the same worker, even one submitted straight to the plain pool, sees an empty map. A single-thread executor makes the order of output deterministic and forces reuse of the same worker thread, which is exactly the situation where leaks happen.
 
 ```java
 import java.util.*;
@@ -363,7 +363,7 @@ public class Main {
         new ContextAwareExecutor(pool).submit(() -> matcher.match("R-1")).get();
         LogContext.clear();
 
-        new ContextAwareExecutor(pool).submit(() -> Log.info("cleanup.job")).get();
+        pool.submit(() -> Log.info("cleanup.job")).get();              // same worker, plain pool: no stale ID
         pool.shutdown();
     }
 }

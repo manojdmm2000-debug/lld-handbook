@@ -313,7 +313,7 @@ Design undo and redo for a tic-tac-toe game in a "board game" LLD round. The `Ti
 <details>
 <summary>Show solution</summary>
 
-`TicTacToe` is the originator with a private nested `Snapshot`; `MoveHistory` is the caretaker with undo and redo stacks. Each save and restore clones every row, so no snapshot shares an array with the live board.
+`TicTacToe` is the originator with a nested `Snapshot` whose fields and constructor are private; `MoveHistory` is the caretaker with undo and redo stacks. Each save and restore clones every row, so no snapshot shares an array with the live board.
 
 ```java
 import java.util.ArrayDeque;
@@ -363,8 +363,9 @@ class MoveHistory {
     private final Deque<TicTacToe.Snapshot> redo = new ArrayDeque<>();
 
     void play(TicTacToe game, int r, int c) {
-        undo.push(game.save());
-        game.play(r, c);
+        TicTacToe.Snapshot before = game.save();
+        game.play(r, c);               // throws on an occupied cell, so nothing is recorded
+        undo.push(before);
         redo.clear();                  // a new move invalidates the redo branch
     }
     boolean undo(TicTacToe game) {

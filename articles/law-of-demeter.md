@@ -48,7 +48,7 @@ People sometimes reduce the law to "use only one dot per line". That is misleadi
 
 - **Fluent builders and streams** return the same object or a new object of the same abstraction: `orders.stream().filter(...).map(...).collect(Collectors.toList())` or `new StringBuilder().append(a).append(b).toString()`. You are not reaching into strangers.
 - **Plain data structures** such as DTOs and immutable data classes exist to expose data. Reading `request.address().city()` from a parsed JSON payload is fine; there is no behaviour to hide.
-- **Value objects** like `LocalDate.plusDays(1).getDayOfWeek()` stay within one well-known value abstraction.
+- **Value objects** like `date.plusDays(1).getDayOfWeek()` on a `LocalDate` stay within one well-known value abstraction.
 
 > **Watch out:** Fixing a violation by adding `rider.getWalletBalance()` is not the cure. It removes the dots but still exposes the wallet concept to every caller. Prefer a behavioural method that does the work, such as `rider.pay(fare)`.
 
@@ -72,10 +72,10 @@ public class Main {
 }
 
 class Wallet {
-    private double balance;
-    Wallet(double balance) { this.balance = balance; }
-    double getBalance() { return balance; }
-    void debit(double amount) { balance -= amount; }
+    private int balance;                                        // whole rupees
+    Wallet(int balance) { this.balance = balance; }
+    int getBalance() { return balance; }
+    void debit(int amount) { balance -= amount; }
 }
 
 class Account {
@@ -92,7 +92,7 @@ class Rider {
 }
 
 class TripService {
-    void completeTrip(Rider rider, double fare) {
+    void completeTrip(Rider rider, int fare) {
         if (rider.getAccount().getWallet().getBalance() >= fare) {      // train wreck
             rider.getAccount().getWallet().debit(fare);
             System.out.println(rider.getName() + " paid " + fare + ", wallet left "
@@ -105,8 +105,8 @@ class TripService {
 ```
 
 ```output
-Meera paid 250.0, wallet left 50.0
-Karan cannot pay 120.0
+Meera paid 250, wallet left 50
+Karan cannot pay 120
 ```
 
 `TripService` knows that riders have accounts, accounts have wallets, and wallets have balances. It also owns the "can this rider pay?" rule. A credit line changes the rule, so this class and every other class with the same chain must be edited.
@@ -132,20 +132,20 @@ final class PaymentResult {                                     // immutable dat
 }
 
 class Wallet {
-    private double balance;
-    Wallet(double balance) { this.balance = balance; }
-    double available() { return balance; }
-    double take(double amount) { double t = Math.min(amount, balance); balance -= t; return t; }
+    private int balance;                                        // whole rupees
+    Wallet(int balance) { this.balance = balance; }
+    int available() { return balance; }
+    int take(int amount) { int t = Math.min(amount, balance); balance -= t; return t; }
 }
 
 class Account {
-    private final Wallet wallet; private double creditLeft;
-    Account(Wallet wallet, double creditLimit) { this.wallet = wallet; this.creditLeft = creditLimit; }
+    private final Wallet wallet; private int creditLeft;
+    Account(Wallet wallet, int creditLimit) { this.wallet = wallet; this.creditLeft = creditLimit; }
 
-    PaymentResult pay(double amount) {
+    PaymentResult pay(int amount) {
         if (wallet.available() + creditLeft < amount) return new PaymentResult(false, "insufficient funds");
-        double fromWallet = wallet.take(amount);
-        double fromCredit = amount - fromWallet;
+        int fromWallet = wallet.take(amount);
+        int fromCredit = amount - fromWallet;
         creditLeft -= fromCredit;
         return new PaymentResult(true, "wallet " + fromWallet + ", credit " + fromCredit);
     }
@@ -155,11 +155,11 @@ class Rider {
     private final String name; private final Account account;
     Rider(String name, Account account) { this.name = name; this.account = account; }
     String name() { return name; }
-    PaymentResult pay(double fare) { return account.pay(fare); }     // delegate to a friend
+    PaymentResult pay(int fare) { return account.pay(fare); }     // delegate to a friend
 }
 
 class TripService {
-    void completeTrip(Rider rider, double fare) {
+    void completeTrip(Rider rider, int fare) {
         PaymentResult r = rider.pay(fare);                              // tell, don't ask
         System.out.println(rider.name() + (r.success() ? " paid " + fare + " (" : " failed (")
                 + r.detail() + ")");
@@ -168,8 +168,8 @@ class TripService {
 ```
 
 ```output
-Meera paid 250.0 (wallet 250.0, credit 0.0)
-Karan paid 120.0 (wallet 80.0, credit 40.0)
+Meera paid 250 (wallet 250, credit 0)
+Karan paid 120 (wallet 80, credit 40)
 ```
 
 `TripService` no longer knows that wallets exist. Karan's payment succeeds because `Account` now combines wallet and credit, and no caller had to change to make that happen. `PaymentResult` is a plain immutable data class, so reading `r.success()` and `r.detail()` is not a violation: it is data handed back on purpose.

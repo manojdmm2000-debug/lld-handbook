@@ -237,7 +237,7 @@ public class PlayerViewModel extends ViewModel {
 viewModel.getNowPlaying().observe(this, title -> titleText.setText(title));
 ```
 
-Exposing the read-only `LiveData` type and keeping `MutableLiveData` private is the same idea as `Observable` here: only the ViewModel can change state. Passing `this` (a lifecycle owner) to `observe` means the binding is removed automatically when the screen is destroyed, so no listener leaks.
+Exposing the read-only `LiveData` type and keeping `MutableLiveData` private guarantees that only the ViewModel can change state. The tiny `Observable` above skips this for brevity: its `set` is package-private, so any class in the same package, including the view, could call it; a production version would expose a read-only interface with only `get` and `bind`. Passing `this` (a lifecycle owner) to `observe` means the binding is removed automatically when the screen is destroyed, so no listener leaks.
 
 ## Diagram
 

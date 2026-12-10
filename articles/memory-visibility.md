@@ -247,7 +247,7 @@ Yes. All actions of a thread happen-before another thread's successful return fr
 Yes, in principle. JLS 17.7 allows a non-volatile 64-bit write to be treated as two 32-bit writes, so a racing reader could see a mix of old and new halves. Most 64-bit JVMs write longs atomically in practice, but declaring the field `volatile` (or using `AtomicLong`) is what the specification guarantees.
 
 **Q: Follow-up: a teammate adds `System.out.println` inside the polling loop and the stop-flag bug disappears. Is it fixed?**
-No. `println` synchronizes internally on the stream, which happens to stop the JIT from hoisting the read and flushes some ordering, but the JMM still gives no happens-before between the writer of the flag and the reader. Remove the print, or change the JVM, and the bug can return. Make the flag `volatile` or use interruption.
+No. `println` synchronizes internally on the stream, which in practice stops the JIT from hoisting the read, but the JMM still gives no happens-before between the writer of the flag and the reader. Remove the print, or change the JVM, and the bug can return. Make the flag `volatile` or use interruption.
 
 **Q: Follow-up: a worker blocks in `queue.take()` and you set a volatile `running = false`. Why does it not stop, and what do you do?**
 The worker never returns to the loop condition, because it is parked inside `take()` waiting for an item. Visibility is fine; the thread just is not looking. Interrupt the thread so `take()` throws `InterruptedException`, or put a poison pill on the queue, and keep the volatile flag for loops that are not blocked.

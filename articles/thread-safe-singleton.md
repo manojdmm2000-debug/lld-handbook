@@ -264,7 +264,7 @@ Trade-offs: laziness only pays off when construction is expensive and might neve
 
 ## Real-world usage
 
-- **`java.lang.Runtime`** uses the eager form: a `private static final Runtime` field created during class initialisation, returned by `Runtime.getRuntime()`.
+- **`java.lang.Runtime`** uses the eager form: a private static `Runtime` field created during class initialisation, returned by `Runtime.getRuntime()`.
 - **Guava `Suppliers.memoize(Supplier)`** wraps a supplier so the value is computed once and then cached, using a double-checked pattern internally; it is the library answer for lazy fields.
 - **`ConcurrentHashMap.computeIfAbsent`** runs the mapping function at most once per key while other threads asking for the same key wait, which makes it the standard tool for lazy per-key singletons (a Multiton).
 - **`java.util.logging.LogManager`** creates its single global instance in a static initialiser and returns it from `LogManager.getLogManager()`, relying on the JVM's class-initialisation lock for thread safety, the same guarantee the holder idiom uses.
@@ -293,7 +293,7 @@ Trade-offs: laziness only pays off when construction is expensive and might neve
 - **Thinking a thread-safe Singleton makes its methods thread-safe.** Only construction is protected. Mutable fields of the instance still need their own guarding.
 - **Throwing in a static initialiser.** In the holder or eager form, a constructor exception leaves the class in an erroneous state; later calls get `NoClassDefFoundError` rather than a retry.
 - **Using DCL where the holder idiom would do.** More code, more ways to break it, no benefit for a static singleton.
-- **Doing slow work inside `computeIfAbsent` that touches the same map.** The mapping function must not modify the map; recursive updates can throw `IllegalStateException` or deadlock. Keep the function self-contained.
+- **Doing slow work inside `computeIfAbsent` that touches the same map.** The mapping function must not modify the map; on Java 8 a recursive update can hang forever (later versions throw `IllegalStateException`), and a slow function blocks other updates to the same part of the map. Keep the function self-contained.
 
 ## Interview questions
 

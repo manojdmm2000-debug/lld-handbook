@@ -43,7 +43,7 @@ An interface with exactly one abstract method can be implemented with a lambda o
 Default methods were added in Java 8 mainly so that existing interfaces could grow without breaking every implementer; `Iterable.forEach` and `Collection.stream` were added that way. They are also handy for small conveniences built on the abstract methods, like `nowPlaying()` below. Limits to know:
 
 - A default method cannot override `equals`, `hashCode` or `toString`; that is a compile error, because class methods always win over defaults anyway.
-- Defaults cannot hold state; they can only call other methods of the interface.
+- Defaults cannot hold state; they can reach the object only through other methods of the interface.
 - A default added to a widely used interface can silently change behaviour for implementers that happened to have a method with the same signature.
 
 ### Default method conflicts

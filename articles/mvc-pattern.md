@@ -187,7 +187,7 @@ What changed:
 - `BookingController` is thin. It translates "seat clicked" into model calls and decides what the user sees next. It contains flow decisions, not business rules.
 - `seats()` returns an unmodifiable map, so the view can read the state but cannot sneak in a write.
 
-> **Watch out:** The controller's `isBooked` check is a friendly early exit, not the real protection. With two users clicking the same seat at once, both could pass the check. The real guarantee must live in the model (or the database) as an atomic "book if free" operation, which is why `book()` re-checks and throws.
+> **Watch out:** The controller's `isBooked` check is a friendly early exit, not the real protection. With two users clicking the same seat at once, both could pass the check. The real guarantee must live in the model (or the database) as an atomic "book if free" operation. That is why `book()` re-checks and throws; in a model shared by request threads, `book()` would also be `synchronized` (as `BookingService.book` is below) or backed by a unique constraint.
 
 ### A hand-written front controller in plain Java
 
@@ -504,7 +504,9 @@ class GateController {
         catch (IllegalStateException e) { System.out.println("[GATE] " + e.getMessage()); }
     }
     void vehicleLeft(String type) {
-        if (lot.supports(type)) lot.release(type);
+        if (!lot.supports(type)) { System.out.println("[GATE] rejected unknown type " + type); return; }
+        try { lot.release(type); }
+        catch (IllegalStateException e) { System.out.println("[GATE] " + e.getMessage()); }
     }
 }
 ```

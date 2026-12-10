@@ -269,7 +269,7 @@ Each box owns one slice of the hotel's data, and only the thin coordinator talks
 | Tests for one rule need the whole system | It is a small prototype that you will throw away |
 | Its methods form clusters over disjoint fields | It is a generated class you do not maintain by hand |
 
-Concrete trade-offs: the hotel went from one class to five plus a coordinator, so a reader now follows one more hop to see check-out end to end, and wiring code grows. In return, the tax test needs two objects instead of a full hotel, and the housekeeping and billing teams stop conflicting. A coordinator can quietly grow back into a God object if rules land in it, so treat "no rules in coordinators" as a code review rule.
+Concrete trade-offs: the hotel went from one class to four owners plus a coordinator, so a reader now follows one more hop to see check-out end to end, and wiring code grows. In return, the tax test needs two objects instead of a full hotel, and the housekeeping and billing teams stop conflicting. A coordinator can quietly grow back into a God object if rules land in it, so treat "no rules in coordinators" as a code review rule.
 
 ## Real-world usage
 
@@ -284,7 +284,7 @@ Concrete trade-offs: the hotel went from one class to five plus a coordinator, s
 God objects appear in nearly every LLD problem, usually as the first box a candidate draws.
 
 - **Parking lot:** a `ParkingLotSystem` that holds spots, tickets, payments and display boards. Split into `ParkingFloor` (owns spots), `TicketService` (issues and closes tickets), `FeeCalculator` or a pricing strategy (owns money), and `DisplayBoard` (renders counts).
-- **Library management:** a `Library` class that tracks copies, members, loans and fines. Split into `Catalog`, `MemberRegistry`, `FinePolicy` and a thin `LendingDesk` coordinator, as in the practice below.
+- **Library management:** a `Library` class that tracks copies, members, loans and fines. Split into `Catalog`, `Members`, `FinePolicy` and a thin `LendingDesk` coordinator, as in the practice below.
 - **Splitwise:** an `ExpenseManager` that stores users, groups, expenses, split rules and balances. Split into `Group`, `Expense`, a `SplitStrategy` per split type, and a `BalanceLedger` that owns who owes whom.
 
 **What to say:** "Before adding methods, I decide which class owns each piece of state, and I put the rules that change that state in the same class. Use cases like check-out get a small coordinator that calls the owners in order but holds no rules itself. If one class starts collecting fields from several domains, I split it by domain concept, not by technical role. That keeps each class testable on its own and lets features change without colliding."
@@ -391,7 +391,10 @@ class Members {
     Members(Map<String, Integer> limit) { this.limit = limit; }
     boolean canBorrow(String member) { return onLoan.getOrDefault(member, 0) < limit.getOrDefault(member, 0); }
     void borrowed(String member) { onLoan.merge(member, 1, Integer::sum); }
-    void returned(String member) { onLoan.merge(member, -1, Integer::sum); }
+    void returned(String member) {
+        if (onLoan.getOrDefault(member, 0) == 0) throw new IllegalStateException(member + " has nothing on loan");
+        onLoan.merge(member, -1, Integer::sum);
+    }
 }
 
 // Owns money rules for late returns.
@@ -413,8 +416,8 @@ class LendingDesk {
         return member + " borrowed " + title;
     }
     String giveBack(String member, String title, int daysKept) {
-        catalog.putBack(title);
         members.returned(member);
+        catalog.putBack(title);
         return member + " returned " + title + ", fine " + fines.fineFor(daysKept);
     }
 }

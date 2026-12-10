@@ -103,7 +103,7 @@ public class Main {
 status = DELIVERED
 ```
 
-Each method has its own copy of the state logic, and the public field lets any caller jump to `DELIVERED` without the order ever being prepared.
+Each method has its own copy of the state logic, and the non-private `status` field lets any caller in the package jump to `DELIVERED` without the order ever being prepared.
 
 ### After: one class per state
 

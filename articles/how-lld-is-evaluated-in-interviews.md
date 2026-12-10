@@ -160,8 +160,8 @@ classDiagram
         +bookedCount() int
     }
     class Seat {
-        +id String
-        +type SeatType
+        +id() String
+        +type() SeatType
     }
     class SeatType {
         <<enumeration>>
@@ -169,9 +169,10 @@ classDiagram
         PREMIUM
     }
     class Booking {
-        +user String
-        +seatId String
-        +amount int
+        -user String
+        -seatId String
+        -amount int
+        +toString() String
     }
     class PricingPolicy {
         <<interface>>
@@ -297,7 +298,7 @@ class Show {
     private final Map<String, Hold> holds = new HashMap<>();
     private final Map<String, String> booked = new HashMap<>();   // seat -> user
 
-    Show(Set<String> seats) { this.seats = seats; }
+    Show(Set<String> seats) { this.seats = new HashSet<>(seats); }
 
     synchronized void hold(String user, String seat, int now) {
         if (!seats.contains(seat)) throw new IllegalArgumentException("Unknown seat " + seat);

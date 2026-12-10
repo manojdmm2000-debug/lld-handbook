@@ -60,7 +60,7 @@ There are four ways to add monitoring, and interviewers like candidates who can 
 
 ### Push versus pull
 
-Hooks push events into listeners. What happens next differs by back end: Prometheus *pulls* (scrapes) aggregated metrics from an HTTP endpoint every few seconds, while StatsD-style or OTLP exporters *push* them. The hook design is the same either way, which is exactly the point of keeping the component vendor-neutral.
+Hooks push events into listeners. What happens next differs by back end: Prometheus *pulls* (scrapes) aggregated metrics from an HTTP endpoint at a fixed interval (often 15 to 60 seconds), while StatsD-style or OTLP exporters *push* them. The hook design is the same either way, which is exactly the point of keeping the component vendor-neutral.
 
 ## How it works in code
 
@@ -111,7 +111,7 @@ book 2 -> false
 attempts=3 failures=2
 ```
 
-The first booking took the seats and then crashed in analytics code, so the user saw an error for a booking that actually happened. Later requests are refused because the seats are gone, the "failure" count mixes sold-out with crashes, and the alert logic is welded into the service.
+The first booking took the seats and then crashed in analytics code, so the user saw an error for a booking that actually happened. Later requests are refused because only one seat is left, the crash is invisible in the counters (it is neither a failure nor a success, so `failures=2` are both sold-out), and the alert logic is welded into the service.
 
 ### After: a hook interface with isolated listeners
 
@@ -258,7 +258,7 @@ ManagementFactory.getPlatformMBeanServer()
 TicketService service = new TicketService(clock, store, Arrays.asList(stats, new AlertHook()));
 ```
 
-The service stays the same; only the listener changes. Note that `show` is deliberately not used to key any counter, because the number of shows is unbounded; per-reason counters are fine because reasons are a small fixed set.
+The service stays the same; only the listener changes. Note that `show` is deliberately not used to key any counter, because the number of shows is unbounded; per-reason counters (as in `MetricsHook`) are fine because reasons are a small fixed set.
 
 > **Interview tip:** When an interviewer asks "how would you monitor this?", answer in two parts: what the component *emits* (hook events with reasons and latency) and what *consumes* them (metrics, alerts, traces). Separating the two is the design insight; naming Prometheus or Grafana alone is not.
 

@@ -22,7 +22,7 @@ Every association has three properties you should be able to state out loud:
 | Property | Question it answers | Example |
 |---|---|---|
 | Direction | Who can navigate to whom? | `Doctor` can list its patients; can `Patient` list its doctors too? |
-| Multiplicity | How many on each end? | One doctor to many patients (1..*), or many-to-many (*..*) |
+| Multiplicity | How many on each end? | One doctor to many patients (`1` on one end, `*` on the other), or many-to-many (`*` on both ends) |
 | Role name | What is the other end called from this side? | From `Patient`, the doctor is the "primary physician" |
 
 **Unidirectional** association means only one side holds the reference. `Order` knows its `Customer`, but `Customer` has no list of orders. This is the default you should reach for, because each extra direction is another reference to keep in sync.
@@ -326,33 +326,38 @@ class Enrollment {
 
 class Student {
     final String name;
-    final List<Enrollment> enrollments = new ArrayList<>();
+    private final List<Enrollment> enrollments = new ArrayList<>();
     Student(String name) { this.name = name; }
+    void link(Enrollment e) { enrollments.add(e); }          // called only by Registrar
+    void unlink(Enrollment e) { enrollments.remove(e); }
+    Optional<Enrollment> enrollmentIn(Course c) { return enrollments.stream().filter(e -> e.course == c).findFirst(); }
     List<String> courses() { return enrollments.stream().map(e -> e.course.code).collect(Collectors.toList()); }
 }
 
 class Course {
     final String code; final int capacity;
-    final List<Enrollment> enrollments = new ArrayList<>();
+    private final List<Enrollment> enrollments = new ArrayList<>();
     Course(String code, int capacity) { this.code = code; this.capacity = capacity; }
+    void link(Enrollment e) { enrollments.add(e); }          // called only by Registrar
+    void unlink(Enrollment e) { enrollments.remove(e); }
+    boolean isFull() { return enrollments.size() >= capacity; }
     List<String> students() { return enrollments.stream().map(e -> e.student.name).collect(Collectors.toList()); }
 }
 
 class Registrar {
     Enrollment enrol(Student s, Course c, String semester) {
-        if (s.enrollments.stream().anyMatch(e -> e.course == c))
-            throw new IllegalStateException(s.name + " already in " + c.code);
-        if (c.enrollments.size() >= c.capacity) throw new IllegalStateException(c.code + " is full");
+        if (s.enrollmentIn(c).isPresent()) throw new IllegalStateException(s.name + " already in " + c.code);
+        if (c.isFull()) throw new IllegalStateException(c.code + " is full");
         Enrollment e = new Enrollment(s, c, semester);
-        s.enrollments.add(e);
-        c.enrollments.add(e);
+        s.link(e);
+        c.link(e);
         return e;
     }
     void drop(Student s, Course c) {
-        Enrollment e = s.enrollments.stream().filter(x -> x.course == c).findFirst()
+        Enrollment e = s.enrollmentIn(c)
             .orElseThrow(() -> new IllegalStateException(s.name + " not in " + c.code));
-        s.enrollments.remove(e);
-        c.enrollments.remove(e);
+        s.unlink(e);
+        c.unlink(e);
     }
 }
 

@@ -217,8 +217,8 @@ Report card: Arjun
 How the split pays off:
 
 - **The board changes grade boundaries?** Edit `GradingPolicy` only. Its tests are a few lines with no email server or template in sight.
-- **Switch to SMS?** Add an `SmsNotifier implements ParentNotifier` and wire it in. No existing class is edited, which is the [Open/Closed Principle](#open-closed-principle-ocp) in action.
-- **Cohesion is high.** Every method in `Gradebook` uses `scoresByStudent`; `ReportCardFormatter` only formats. No class has fields that only one method touches.
+- **Switch to SMS?** Add an `SmsNotifier implements ParentNotifier` and wire it in `main`. Apart from that wiring line, no existing class is edited, which is the [Open/Closed Principle](#open-closed-principle-ocp) in action.
+- **Cohesion is high.** Every method in `Gradebook` uses `scoresByStudent`; `ReportCardFormatter` only formats. No class has a field that one method uses while its other methods ignore it.
 - **The coordinator stays thin.** `ReportCardService` has four dependencies and one short method. It decides the order of steps, not the rules.
 - **Defensive copy.** `scoresOf` returns `Collections.unmodifiableList(new ArrayList<>(...))`, a read-only copy, so callers cannot modify the gradebook's internal lists behind its back. A class that owns data should guard it.
 

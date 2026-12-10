@@ -63,18 +63,21 @@ Decorator and Proxy can have identical code. The distinction is intent: a decora
 ### Before: flags and an if-chain
 
 ```java
-// Before: one calculator with a flag per optional charge.
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+
+// Before: one calculator with a flag per optional charge. Money is BigDecimal, never double.
 class FareCalculator {
     boolean surge, night, toll, airportPickup;
-    double surgeMultiplier = 1.0;
+    BigDecimal surgeMultiplier = BigDecimal.ONE;
 
-    double fare(double km) {
-        double f = 50 + km * 12;                   // base fare
-        if (surge) f *= surgeMultiplier;
-        if (night) f += f * 0.20;
-        if (toll) f += 75;
-        if (airportPickup) f += 150;
-        return f;
+    BigDecimal fare(double km) {
+        BigDecimal f = BigDecimal.valueOf(50).add(BigDecimal.valueOf(km).multiply(BigDecimal.valueOf(12)));  // base
+        if (surge) f = f.multiply(surgeMultiplier);
+        if (night) f = f.add(f.multiply(new BigDecimal("0.20")));
+        if (toll) f = f.add(BigDecimal.valueOf(75));
+        if (airportPickup) f = f.add(BigDecimal.valueOf(150));
+        return f.setScale(2, RoundingMode.HALF_UP);
         // Order matters (surge before or after night?) and is buried here.
         // Every new charge edits this method and adds another flag.
     }
@@ -85,7 +88,7 @@ public class Main {
         FareCalculator calc = new FareCalculator();
         System.out.println("Plain 10 km:        " + calc.fare(10));
 
-        calc.surge = true; calc.surgeMultiplier = 1.5;
+        calc.surge = true; calc.surgeMultiplier = new BigDecimal("1.5");
         calc.night = true;
         System.out.println("Surge + night 10 km: " + calc.fare(10));
 
@@ -97,9 +100,9 @@ public class Main {
 ```
 
 ```output
-Plain 10 km:        170.0
-Surge + night 10 km: 306.0
-Next rider, 10 km:   306.0
+Plain 10 km:        170.00
+Surge + night 10 km: 306.00
+Next rider, 10 km:   306.00
 ```
 
 The third line is a real bug: the calculator is a shared object with sticky flags, so the next rider pays surge and night charges. The method also hides a business rule, the order of the charges, in a sequence of `if`s.
@@ -107,15 +110,19 @@ The third line is a real bug: the calculator is a shared object with sticky flag
 ### After: one decorator per charge
 
 ```java
-// Component
+import java.math.BigDecimal;
+
+// Component. Money is BigDecimal, never double; km is a distance, so double is fine.
 interface Fare {
-    double amount(double km);
+    BigDecimal amount(double km);
     String breakdown();
 }
 
 // Concrete component
 class BaseFare implements Fare {
-    public double amount(double km) { return 50 + km * 12; }
+    public BigDecimal amount(double km) {
+        return BigDecimal.valueOf(50).add(BigDecimal.valueOf(km).multiply(BigDecimal.valueOf(12)));
+    }
     public String breakdown() { return "base"; }
 }
 
@@ -126,29 +133,29 @@ abstract class FareDecorator implements Fare {
 }
 
 class Surge extends FareDecorator {
-    private final double multiplier;
-    Surge(Fare inner, double multiplier) { super(inner); this.multiplier = multiplier; }
-    public double amount(double km) { return inner.amount(km) * multiplier; }
+    private final BigDecimal multiplier;
+    Surge(Fare inner, double multiplier) { super(inner); this.multiplier = BigDecimal.valueOf(multiplier); }
+    public BigDecimal amount(double km) { return inner.amount(km).multiply(multiplier); }
     public String breakdown() { return inner.breakdown() + " x surge " + multiplier; }
 }
 
 class NightCharge extends FareDecorator {
     NightCharge(Fare inner) { super(inner); }
-    public double amount(double km) { return inner.amount(km) * 1.20; }
+    public BigDecimal amount(double km) { return inner.amount(km).multiply(new BigDecimal("1.20")); }
     public String breakdown() { return inner.breakdown() + " + night 20%"; }
 }
 
 class Toll extends FareDecorator {
-    private final double toll;
-    Toll(Fare inner, double toll) { super(inner); this.toll = toll; }
-    public double amount(double km) { return inner.amount(km) + toll; }
+    private final long toll;                       // whole rupees
+    Toll(Fare inner, long toll) { super(inner); this.toll = toll; }
+    public BigDecimal amount(double km) { return inner.amount(km).add(BigDecimal.valueOf(toll)); }
     public String breakdown() { return inner.breakdown() + " + toll " + toll; }
 }
 
 // Added later; no existing class changed.
 class AirportPickup extends FareDecorator {
     AirportPickup(Fare inner) { super(inner); }
-    public double amount(double km) { return inner.amount(km) + 150; }
+    public BigDecimal amount(double km) { return inner.amount(km).add(BigDecimal.valueOf(150)); }
     public String breakdown() { return inner.breakdown() + " + airport 150"; }
 }
 
@@ -176,8 +183,8 @@ public class Main {
 ```output
 Plain               170.00  (base)
 Surge + night       306.00  (base x surge 1.5 + night 20%)
-Airport + toll      395.00  (base + airport 150 + toll 75.0)
-Toll then surge     367.50  (base + toll 75.0 x surge 1.5)
+Airport + toll      395.00  (base + airport 150 + toll 75)
+Toll then surge     367.50  (base + toll 75 x surge 1.5)
 Plain again         170.00  (base)
 ```
 
@@ -199,27 +206,27 @@ What changed:
 classDiagram
     class Fare {
         <<interface>>
-        +amount(km) double
+        +amount(km) BigDecimal
         +breakdown() String
     }
     class BaseFare {
-        +amount(km) double
+        +amount(km) BigDecimal
     }
     class FareDecorator {
         <<abstract>>
         #Fare inner
     }
     class Surge {
-        +amount(km) double
+        +amount(km) BigDecimal
     }
     class NightCharge {
-        +amount(km) double
+        +amount(km) BigDecimal
     }
     class Toll {
-        +amount(km) double
+        +amount(km) BigDecimal
     }
     class AirportPickup {
-        +amount(km) double
+        +amount(km) BigDecimal
     }
     Fare <|.. BaseFare
     Fare <|.. FareDecorator
@@ -239,7 +246,7 @@ Every decorator both is a `Fare` and has a `Fare`, which is what allows wrappers
 | Optional features combine freely | There is one fixed combination: just write it |
 | Features vary per object at runtime | Order-dependent rules are complex and easy to get wrong when callers build stacks |
 | You cannot modify the core class | Clients need to check the concrete type (`instanceof BaseFare` fails on a wrapped object) |
-| You want to follow Open/Closed Principle (OCP) for new features | The interface is huge, so every decorator must forward dozens of methods |
+| You want to follow the Open/Closed Principle (OCP) for new features | The interface is huge, so every decorator must forward dozens of methods |
 
 Trade-offs: many small objects and deep wrapping can make debugging harder, because a stack trace passes through every layer. Object identity changes: the decorated object is not `==` the original, and `equals` may not behave as expected. Large interfaces make decorators tedious, because each one must forward every method, which is why base decorator classes that forward by default exist.
 

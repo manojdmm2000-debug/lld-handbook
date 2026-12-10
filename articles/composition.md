@@ -234,7 +234,7 @@ Trade-offs:
 - **Chess:** a `Board` composes its 64 `Square`s, created in the board's constructor; `Piece`s sit on squares but are better modelled as associated, because a captured piece leaves the board.
 - **Elevator system:** an `Elevator` composes its `Door` and its request queue; they have no meaning without that elevator, and the elevator enforces "do not move with doors open".
 
-**What to say:** "Order lines have no meaning outside their order and belong to exactly one, so this is composition. The order creates lines from values in `addLine`, keeps them private, and returns only a read-only snapshot. That makes `Order` the single place where rules like 'no changes after shipping' are enforced, and it maps to cascade delete with orphan removal in the database."
+**What to say:** "Order lines have no meaning outside their order and belong to exactly one, so this is composition. The order creates lines from values in `addLine`, keeps them private, and returns only a read-only snapshot. That makes `Order` the single place where rules like 'no changes after shipping' are enforced, and it maps to a cascading delete in the database, or cascade delete with orphan removal in an ORM."
 
 **Red flags interviewers notice:**
 
@@ -318,6 +318,7 @@ class Invoice {
     void addLine(String item, int qty, int unitPrice) {
         requireOpen();
         if (lines.size() == MAX_LINES) throw new IllegalStateException("max " + MAX_LINES + " lines");
+        if (qty <= 0) throw new IllegalArgumentException("qty must be positive");
         lines.add(new Line(item, qty, unitPrice));
     }
     void changeQty(String item, int qty) {

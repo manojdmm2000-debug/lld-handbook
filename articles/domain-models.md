@@ -338,6 +338,10 @@ final class Loan {                                         // value object insid
     Loan(String copyId, int dueDay) { this.copyId = copyId; this.dueDay = dueDay; }
     String copyId() { return copyId; }
     int dueDay() { return dueDay; }
+    @Override public boolean equals(Object o) {
+        return o instanceof Loan && ((Loan) o).copyId.equals(copyId) && ((Loan) o).dueDay == dueDay;
+    }
+    @Override public int hashCode() { return 31 * copyId.hashCode() + dueDay; }
 }
 
 class FinePolicy {                                         // domain service

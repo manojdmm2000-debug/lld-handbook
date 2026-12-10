@@ -251,6 +251,7 @@ flowchart LR
     M -- no --> R[CallerRunsPolicy: submitting thread runs it]
     E --> W[Idle worker takes task, result into Future]
     N --> W
+    X --> W
 ```
 
 This is the decision path of the invoice pool above: with core and max both 4, a full `ArrayBlockingQueue` goes straight to `CallerRunsPolicy`, which slows the caller instead of creating threads or dropping work.

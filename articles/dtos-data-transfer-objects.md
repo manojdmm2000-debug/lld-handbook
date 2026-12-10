@@ -329,7 +329,8 @@ final class PlaceOrderRequest {
     PlaceOrderRequest(String restaurantId, Map<String, Integer> items) {
         if (items == null || items.isEmpty()) throw new IllegalArgumentException("order has no items");
         for (Map.Entry<String, Integer> e : items.entrySet()) {
-            if (e.getValue() < 1 || e.getValue() > 10) throw new IllegalArgumentException("bad quantity for " + e.getKey());
+            Integer qty = e.getValue();
+            if (qty == null || qty < 1 || qty > 10) throw new IllegalArgumentException("bad quantity for " + e.getKey());
         }
         this.restaurantId = restaurantId;
         this.items = Collections.unmodifiableMap(new HashMap<>(items));

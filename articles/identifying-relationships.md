@@ -233,13 +233,13 @@ Each relationship in the table is visible in the code. `Group` aggregates the us
 ```mermaid
 classDiagram
     class User {
-        <<value object>>
-        +String name
+        <<entity>>
+        -String name
     }
     class Share {
         <<value object>>
-        +User user
-        +long amount
+        -User user
+        -long amount
     }
     class SplitRule {
         <<interface>>
@@ -275,7 +275,7 @@ classDiagram
     BalanceSheet ..> Group : reads
 ```
 
-The diagram uses every relationship type once: aggregation for members, composition for expenses and shares, associations to users, realization for split rules, and dependencies for the rule and the calculator.
+The diagram uses every relationship type: aggregation for members, composition for expenses and shares, associations to users, realization for split rules, and dependencies for the rule and the calculator.
 
 ## When to use it and when not to
 
@@ -377,8 +377,8 @@ classDiagram
         +total() long
     }
     class OrderLine {
-        +int quantity
-        +long unitPrice
+        -int quantity
+        -long unitPrice
     }
     class Customer
     class DeliveryAgent

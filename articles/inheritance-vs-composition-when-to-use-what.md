@@ -37,7 +37,7 @@ The well-known advice "favour object composition over class inheritance" comes f
 
 **Fragile base class** is the classic inheritance problem: a harmless-looking change in a parent breaks subclasses that relied on its internal behaviour. Joshua Bloch's *Effective Java* illustrates it with a subclass of `HashSet` that counts added elements: because `HashSet.addAll` happens to call `add` internally, the count is doubled. The subclass depended on an implementation detail it could not see, and a future JDK could change that detail at any time. The book's fix is a wrapper class that holds a `Set` and forwards to it: composition.
 
-> **Watch out:** Every overridable method that a parent calls on itself is a hidden part of its contract. If you design a class for extension, document those self-calls or make the methods `final`; if you did not design it for extension, make the class `final` or keep its constructors package-private.
+> **Watch out:** Every overridable method that a parent calls on itself is a hidden part of its contract. If you design a class for extension, document those self-calls or make the methods `final`; if you did not design it for extension, make the class `final` or make its constructors private and offer static factories.
 
 ### A decision checklist
 
@@ -260,7 +260,7 @@ classDiagram
 
 Trade-offs to say out loud:
 
-- Composition costs some forwarding code and more small objects to wire up, sometimes handled by a hand-written composition root or a DI container. In the example that cost was one `Retrying` class with a field and a constructor.
+- Composition costs some forwarding code and more small objects to wire up, sometimes handled by a hand-written composition root or a DI container. In the example that cost was one `Retrying` class with two fields and a constructor.
 - Inheritance is less code at first but couples the subclass to the parent's implementation, and that cost grows with every new subclass and every change to the parent.
 - Deep hierarchies (more than two or three levels) are hard to reason about; flat compositions are easier to test because each part can be replaced by a fake.
 
@@ -427,7 +427,7 @@ Quote 2
 ```quiz
 [
   {"q": "Notifications vary by channel and by retry policy. Which design scales best as both grow?", "options": ["A subclass for each channel and retry combination", "One class with a large switch statement", "Channel interface plus a retry wrapper, composed at runtime", "Make Notifier extend every channel"], "answer": 2, "why": "Composing independent pieces adds one class per new option instead of multiplying combinations."},
-  {"q": "Which is a well-known misuse of inheritance in the JDK?", "options": ["IOException extends Exception", "java.util.Stack extends Vector", "ArrayList implements List", "AbstractList implemented by custom lists"], "answer": 1, "why": "A stack is not a vector, and it inherits operations that break stack behaviour."},
+  {"q": "Which is a well-known misuse of inheritance in the JDK?", "options": ["IOException extends Exception", "java.util.Stack extends Vector", "ArrayList implements List", "AbstractList extended by custom lists"], "answer": 1, "why": "A stack is not a vector, and it inherits operations that break stack behaviour."},
   {"q": "A subclass overrides a parent method only to throw UnsupportedOperationException. What does this most likely indicate?", "options": ["The subclass is not substitutable, so composition fits better", "The parent should be final", "Realization is being used correctly", "The code follows the Open/Closed Principle"], "answer": 0, "why": "Refusing parent behaviour breaks LSP, a strong sign the is-a relationship is false."},
   {"q": "A subclass of HashSet counts elements by overriding add and addAll, and the count comes out doubled. What is the root cause?", "options": ["HashSet is not thread-safe", "Generics erase the element type", "The subclass relied on HashSet's internal self-call from addAll to add", "Sets cannot hold duplicates"], "answer": 2, "why": "This is the fragile base class problem: an unseen implementation detail of the parent changed the subclass's behaviour."},
   {"q": "With 4 channels and 3 independent delivery policies, how many classes does a pure composition design need, compared with one subclass per combination?", "options": ["7 versus 12", "12 versus 7", "4 versus 3", "12 versus 12"], "answer": 0, "why": "Composition needs N + M pieces while per-combination subclassing needs N x M classes."}

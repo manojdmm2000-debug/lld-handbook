@@ -226,7 +226,7 @@ The demo is single-threaded for clarity. A thread-safe breaker should:
 
 Structurally, the breaker is usually applied as a [Decorator](#decorator) or [Proxy](#proxy) around a client interface, so business code keeps calling `smsClient.send(...)` and does not know a breaker exists.
 
-> **Interview tip:** Name the composition order explicitly: "timeout on each attempt, retry around that, circuit breaker around the retries, fallback outermost". Then add that `CircuitOpenException` is classified as non-retryable. Getting this order right, and explaining why, is one of the most common follow-ups.
+> **Interview tip:** Name the composition order explicitly: "timeout on each attempt, retry around that, circuit breaker around the retries, fallback outermost". Then add that `CircuitOpenException` is classified as non-retryable by any retry layer further out. Some teams put the retry outside the breaker instead (Resilience4j's default annotation order does this) so every attempt is counted; that also works as long as the retry treats the open-circuit rejection as non-retryable. Stating an order and explaining why is one of the most common follow-ups.
 
 ## Diagram
 

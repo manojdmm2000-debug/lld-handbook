@@ -165,7 +165,7 @@ public class Main {
         registry.register(new CsvExporter());
         registry.register(new JsonExporter());
 
-        // A new format arrives as a new class (or lambda); no existing code is edited
+        // A new format arrives as a new class (here anonymous); no existing code is edited
         registry.register(new Exporter() {
             public String format() { return "markdown"; }
             public String export(Report r) {

@@ -29,7 +29,7 @@ A notification service receives order-update events from checkout, delivery and 
 - **Clean shutdown**: consumers must learn that no more work is coming, without losing items still in the queue.
 - **Safe handoff**: placing an object into a `BlockingQueue` happens-before another thread takes it out (documented as memory consistency effects in the `java.util.concurrent` package). Fields set before `put` are visible to the consumer after `take`, without extra locking.
 
-> **Key insight:** The queue gives visibility for the handoff, not ongoing protection. If the producer keeps modifying an item after `put`, the consumer may see a mix of old and new values. Make items immutable, such as records, and never touch them after handing them over. See [Immutable Objects in Concurrency](#immutable-objects-in-concurrency).
+> **Key insight:** The queue gives visibility for the handoff, not ongoing protection. If the producer keeps modifying an item after `put`, the consumer may see a mix of old and new values. Make items immutable (a final class with final fields and no setters), and never touch them after handing them over. See [Immutable Objects in Concurrency](#immutable-objects-in-concurrency).
 
 ### Shutting down
 
@@ -283,7 +283,7 @@ Trade-offs:
 - **Sending fewer poison pills than consumers**, leaving some consumer threads blocked forever and the JVM unable to exit. Fix: one pill per consumer, after producers finish.
 - **Swallowing `InterruptedException`** without restoring the interrupt flag, so shutdown requests are lost. Fix: `Thread.currentThread().interrupt()` and exit the loop.
 - **Polling with `poll()` in a loop with no timeout**, a busy spin that burns CPU. Fix: `take()` or `poll(timeout, unit)`.
-- **Mutating an item after `put`**. Fix: make items immutable records.
+- **Mutating an item after `put`**. Fix: make items immutable value objects with final fields.
 
 ## Interview questions
 
@@ -311,8 +311,8 @@ Yes. Actions before `put` happen-before actions after the matching `take`, so a 
 **Q: Follow-up: the SMS gateway goes down for ten minutes. What does your design do?**
 Consumers stall, the bounded queue fills, and producers then block or get rejections from `offer` with a timeout. A good answer adds a timeout on each gateway call, retries with backoff, and a fallback such as writing overflow events to durable storage or a dead-letter queue, so request threads stay responsive.
 
-**Q: Follow-up: you use a PriorityBlockingQueue and a poison pill. Why might some consumers never stop?**
-A priority queue orders by priority, not arrival, so the pill may be taken before or after real items depending on its priority, and an unbounded priority queue never blocks producers. Give the pill the lowest priority so it sorts after all real work, and make sure exactly one pill per consumer is added after producers finish.
+**Q: Follow-up: you use a PriorityBlockingQueue and poison pills. Why might consumers exit while real items are still queued?**
+A priority queue orders by priority, not arrival, so a pill that outranks some real items is taken before them, and the consumers stop with work left in the queue. Give the pill the lowest priority so it sorts after all real work, and make sure exactly one pill per consumer is added after producers finish.
 
 ## Practice
 
@@ -347,9 +347,13 @@ class OrderEventRouter {
     OrderEventRouter(int count) {
         processed = new int[count];
         outOfOrder = new int[count];
-        for (int p = 0; p < count; p++) {
-            BlockingQueue<OrderEvent> q = new ArrayBlockingQueue<>(8);
-            partitions.add(q);
+        for (int p = 0; p < count; p++) partitions.add(new ArrayBlockingQueue<>(8));
+    }
+
+    // Consumers start here, not in the constructor, so "this" never escapes half-built.
+    void start() {
+        for (int p = 0; p < partitions.size(); p++) {
+            BlockingQueue<OrderEvent> q = partitions.get(p);
             int me = p;
             consumers.add(Main.startThread(() -> {
                 Map<Integer, Integer> lastStage = new HashMap<>();   // confined to this consumer
@@ -388,6 +392,7 @@ public class Main {
 
     public static void main(String[] args) throws InterruptedException {
         OrderEventRouter router = new OrderEventRouter(2);
+        router.start();
         List<Thread> producers = new ArrayList<>();
         for (int p = 0; p < 3; p++) {
             int first = p;

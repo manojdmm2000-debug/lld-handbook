@@ -274,13 +274,13 @@ classDiagram
     class Knight
     class Archbishop
     class Move {
-        +Pos from
-        +Pos to
-        +Piece moved
-        +Piece captured
+        -Pos from
+        -Pos to
+        -Piece moved
+        -Piece captured
     }
     Game --> Board
-    Game "1" o-- "*" Move : history
+    Game "1" *-- "*" Move : history
     Board "1" o-- "*" Piece : squares
     Piece <|-- Rook
     Piece <|-- Knight
@@ -372,7 +372,7 @@ You designed a parking lot: `ParkingLot` holds a list of `Spot`s, each with a `S
 <details>
 <summary>Show solution</summary>
 
-EV support is a new `SpotType` constant plus one new branch in the single `fits` rule; `ParkingLot` and `Spot` are unchanged. The race happens because "is the spot free?" and "take it" are two steps; making the claim a compare-and-set on an `AtomicReference` means exactly one gate wins each spot, without a global lock. Fifty concurrent arrivals compete for three spots, and the program prints only totals, which are deterministic. See [atomic operations and CAS](#atomic-operations-and-cas).
+EV support is a new `SpotType` constant and a new `VehicleType` constant plus one new branch in the single `fits` rule; `ParkingLot` and `Spot` are unchanged. The race happens because "is the spot free?" and "take it" are two steps; making the claim a compare-and-set on an `AtomicReference` means exactly one gate wins each spot, without a global lock. Fifty concurrent arrivals compete for three spots, and the program prints only totals, which are deterministic. See [atomic operations and CAS](#atomic-operations-and-cas).
 
 ```java
 import java.util.*;

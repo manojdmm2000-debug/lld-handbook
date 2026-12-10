@@ -56,57 +56,62 @@ DRY and the [Single Responsibility Principle](#single-responsibility-principle-s
 Here is the hotel example with the rule copied into three methods. Notice that the refund path still uses the old tax rate.
 
 ```java
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.Arrays;
 import java.util.List;
 
 public class Main {
     public static void main(String[] args) {
         List<String> nights = Arrays.asList("FRI", "SAT", "SUN");
+        BigDecimal rate = new BigDecimal("100");
         BookingScreens screens = new BookingScreens();
-        System.out.println("Quote:   " + screens.quote(nights, 100.0));
-        System.out.println("Charged: " + screens.charge(nights, 100.0));
-        System.out.println("Refund:  " + screens.refund(nights, 100.0));
+        System.out.println("Quote:   " + screens.quote(nights, rate));
+        System.out.println("Charged: " + screens.charge(nights, rate));
+        System.out.println("Refund:  " + screens.refund(nights, rate));
     }
 }
 
 class BookingScreens {
-    double quote(List<String> nights, double baseRate) {
-        double total = 0;
+    BigDecimal quote(List<String> nights, BigDecimal baseRate) {
+        BigDecimal total = BigDecimal.ZERO;
         for (String n : nights) {
-            total += (n.equals("SAT") || n.equals("SUN")) ? baseRate * 1.2 : baseRate;
+            total = total.add((n.equals("SAT") || n.equals("SUN")) ? baseRate.multiply(new BigDecimal("1.2")) : baseRate);
         }
-        return Math.round(total * 1.18 * 100) / 100.0;   // tax updated to 18%
+        return total.multiply(new BigDecimal("1.18")).setScale(2, RoundingMode.HALF_UP);   // tax updated to 18%
     }
 
-    double charge(List<String> nights, double baseRate) {
-        double total = 0;
+    BigDecimal charge(List<String> nights, BigDecimal baseRate) {
+        BigDecimal total = BigDecimal.ZERO;
         for (String n : nights) {
-            total += (n.equals("SAT") || n.equals("SUN")) ? baseRate * 1.2 : baseRate;
+            total = total.add((n.equals("SAT") || n.equals("SUN")) ? baseRate.multiply(new BigDecimal("1.2")) : baseRate);
         }
-        return Math.round(total * 1.18 * 100) / 100.0;   // tax updated to 18%
+        return total.multiply(new BigDecimal("1.18")).setScale(2, RoundingMode.HALF_UP);   // tax updated to 18%
     }
 
-    double refund(List<String> nights, double baseRate) {
-        double total = 0;
+    BigDecimal refund(List<String> nights, BigDecimal baseRate) {
+        BigDecimal total = BigDecimal.ZERO;
         for (String n : nights) {
-            total += (n.equals("SAT") || n.equals("SUN")) ? baseRate * 1.2 : baseRate;
+            total = total.add((n.equals("SAT") || n.equals("SUN")) ? baseRate.multiply(new BigDecimal("1.2")) : baseRate);
         }
-        return Math.round(total * 1.12 * 100) / 100.0;   // forgotten copy, old 12% tax
+        return total.multiply(new BigDecimal("1.12")).setScale(2, RoundingMode.HALF_UP);   // forgotten copy, old 12% tax
     }
 }
 ```
 
 ```output
-Quote:   401.2
-Charged: 401.2
-Refund:  380.8
+Quote:   401.20
+Charged: 401.20
+Refund:  380.80
 ```
 
-The guest was charged 401.2 and refunded 380.8. Three copies of the weekend rule and the tax rate meant three places to update, and one was missed.
+The guest was charged 401.20 and refunded 380.80. Three copies of the weekend rule and the tax rate meant three places to update, and one was missed.
 
 The fix is to give the pricing rule one home. `StayPricer` owns the weekend rule and the tax rate; the three screens only ask it for a number. The refund policy (a full refund here) is a separate piece of knowledge, so it stays in the refund method.
 
 ```java
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.DayOfWeek;
 import java.util.Arrays;
 import java.util.List;
@@ -114,30 +119,33 @@ import java.util.List;
 public class Main {
     public static void main(String[] args) {
         List<DayOfWeek> nights = Arrays.asList(DayOfWeek.FRIDAY, DayOfWeek.SATURDAY, DayOfWeek.SUNDAY);
-        StayPricer pricer = new StayPricer(0.18, 0.20);
+        BigDecimal rate = new BigDecimal("100");
+        StayPricer pricer = new StayPricer(new BigDecimal("0.18"), new BigDecimal("0.20"));
         BookingScreens screens = new BookingScreens(pricer);
-        System.out.println("Quote:   " + screens.quote(nights, 100.0));
-        System.out.println("Charged: " + screens.charge(nights, 100.0));
-        System.out.println("Refund:  " + screens.refund(nights, 100.0));
+        System.out.println("Quote:   " + screens.quote(nights, rate));
+        System.out.println("Charged: " + screens.charge(nights, rate));
+        System.out.println("Refund:  " + screens.refund(nights, rate));
     }
 }
 
 /** Single source of truth for how a stay is priced. */
 class StayPricer {
-    private final double taxRate;
-    private final double weekendSurcharge;
+    private final BigDecimal taxRate;
+    private final BigDecimal weekendSurcharge;
 
-    StayPricer(double taxRate, double weekendSurcharge) {
+    StayPricer(BigDecimal taxRate, BigDecimal weekendSurcharge) {
         this.taxRate = taxRate;
         this.weekendSurcharge = weekendSurcharge;
     }
 
-    double totalFor(List<DayOfWeek> nights, double baseRate) {
-        double subtotal = 0;
+    BigDecimal totalFor(List<DayOfWeek> nights, BigDecimal baseRate) {
+        BigDecimal subtotal = BigDecimal.ZERO;
         for (DayOfWeek night : nights) {
-            subtotal += isWeekend(night) ? baseRate * (1 + weekendSurcharge) : baseRate;
+            subtotal = subtotal.add(isWeekend(night)
+                    ? baseRate.multiply(BigDecimal.ONE.add(weekendSurcharge))
+                    : baseRate);
         }
-        return Math.round(subtotal * (1 + taxRate) * 100) / 100.0;
+        return subtotal.multiply(BigDecimal.ONE.add(taxRate)).setScale(2, RoundingMode.HALF_UP);
     }
 
     private boolean isWeekend(DayOfWeek d) {
@@ -150,16 +158,16 @@ class BookingScreens {
 
     BookingScreens(StayPricer pricer) { this.pricer = pricer; }
 
-    double quote(List<DayOfWeek> nights, double rate)  { return pricer.totalFor(nights, rate); }
-    double charge(List<DayOfWeek> nights, double rate) { return pricer.totalFor(nights, rate); }
-    double refund(List<DayOfWeek> nights, double rate) { return pricer.totalFor(nights, rate); } // full refund policy
+    BigDecimal quote(List<DayOfWeek> nights, BigDecimal rate)  { return pricer.totalFor(nights, rate); }
+    BigDecimal charge(List<DayOfWeek> nights, BigDecimal rate) { return pricer.totalFor(nights, rate); }
+    BigDecimal refund(List<DayOfWeek> nights, BigDecimal rate) { return pricer.totalFor(nights, rate); } // full refund policy
 }
 ```
 
 ```output
-Quote:   401.2
-Charged: 401.2
-Refund:  401.2
+Quote:   401.20
+Charged: 401.20
+Refund:  401.20
 ```
 
 Changing the tax rate is now a one-line edit at the place `StayPricer` is constructed. Using `DayOfWeek` instead of raw strings removes the spelling duplication: the compiler now knows the set of valid days.

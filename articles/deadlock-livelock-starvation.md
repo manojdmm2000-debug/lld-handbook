@@ -223,7 +223,7 @@ sequenceDiagram
     Note over T2: move amount, unlock both
 ```
 
-In `TransferService.transfer`, both directions sort to `alice` first, so the second thread waits while holding nothing, and the hold-and-want cycle from the first program can never form.
+In `TransferService.transfer`, both directions sort to `alice` first, so the second thread waits while holding nothing, and the circular wait from the first program can never form.
 
 ## When to use it and when not to
 

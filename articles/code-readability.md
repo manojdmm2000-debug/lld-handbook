@@ -22,7 +22,7 @@ Readability is not about personal taste. It is about reducing the amount a reade
 | **Explaining variables** (`billableHours`, `dailyCap`) | Decoding a long expression in one go |
 | **Enums or types instead of codes** (`VehicleType.CAR` not `2`) | Remembering what each integer means, and handling invalid codes |
 | **Consistent formatting** | Re-parsing layout instead of logic |
-| **Standard library calls** (`Math.ceilDiv`) | Recognising a hand-rolled idiom |
+| **Standard library calls** (`Math.floorMod`, `Objects.requireNonNull`), or a named helper where none exists | Recognising a hand-rolled idiom |
 | **Small, well-named functions** | Holding many steps at once (see [Function Design](#function-design)) |
 | **Symmetry** | Similar things that look similar are compared at a glance |
 
@@ -332,7 +332,7 @@ class WithdrawalPolicy {
 | Structure | Guard clauses, shallow nesting, one abstraction level per method |
 | Values | Named constants, enums over codes and sentinels |
 | Expressions | Explaining variables and methods |
-| Library | Prefer standard calls (`Math.ceilDiv`) over idioms |
+| Library | Prefer standard calls (`Math.floorMod`) over idioms; otherwise name the idiom (`ceilDiv`) |
 | Style | Automatic formatter, consistent layout |
 | Clever vs clear | Clear wins unless profiling says otherwise |
 

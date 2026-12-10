@@ -170,7 +170,7 @@ classDiagram
     Builder ..> GradeCalculator : builds
 ```
 
-Six types and five relationships in the over-engineered version deliver the same behaviour as the single `Grades` class with one static method.
+Six types and six relationships in the over-engineered version deliver the same behaviour as the single `Grades` class with one static method.
 
 ## When to use it and when not to
 

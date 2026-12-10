@@ -60,13 +60,13 @@ Avoid coupling the sender of a request to its receiver by giving more than one o
 ```java
 final class Expense {
     private final String employee;
-    private final double amount;
+    private final long amount;   // whole currency units; never double for money
     private final boolean hasReceipt;
-    Expense(String employee, double amount, boolean hasReceipt) {
+    Expense(String employee, long amount, boolean hasReceipt) {
         this.employee = employee; this.amount = amount; this.hasReceipt = hasReceipt;
     }
     String employee() { return employee; }
-    double amount() { return amount; }
+    long amount() { return amount; }
     boolean hasReceipt() { return hasReceipt; }
 }
 
@@ -111,13 +111,13 @@ All thresholds live together, so adding a VP level or a fraud check means editin
 ```java
 final class Expense {
     private final String employee;
-    private final double amount;
+    private final long amount;   // whole currency units; never double for money
     private final boolean hasReceipt;
-    Expense(String employee, double amount, boolean hasReceipt) {
+    Expense(String employee, long amount, boolean hasReceipt) {
         this.employee = employee; this.amount = amount; this.hasReceipt = hasReceipt;
     }
     String employee() { return employee; }
-    double amount() { return amount; }
+    long amount() { return amount; }
     boolean hasReceipt() { return hasReceipt; }
 }
 
@@ -131,7 +131,7 @@ abstract class Handler {
     }
 
     String handle(Expense e) {
-        return next == null ? "REJECTED: nobody can approve " + (int) e.amount() : next.handle(e);
+        return next == null ? "REJECTED: nobody can approve " + e.amount() : next.handle(e);
     }
 }
 
@@ -144,12 +144,12 @@ class ReceiptCheck extends Handler {
 
 class Approver extends Handler {
     private final String role;
-    private final double limit;
-    Approver(String role, double limit) { this.role = role; this.limit = limit; }
+    private final long limit;
+    Approver(String role, long limit) { this.role = role; this.limit = limit; }
 
     String handle(Expense e) {
         if (e.amount() <= limit) return "Approved by " + role;   // handles and stops
-        System.out.println("  " + role + " (limit " + (int) limit + ") passes it up");
+        System.out.println("  " + role + " (limit " + limit + ") passes it up");
         return super.handle(e);
     }
 }
@@ -168,7 +168,7 @@ public class Main {
             new Expense("sam", 75_000, true)
         };
         for (Expense e : claims) {
-            System.out.println(e.employee() + " " + (int) e.amount() + ":");
+            System.out.println(e.employee() + " " + e.amount() + ":");
             System.out.println("  => " + chain.handle(e));
         }
     }

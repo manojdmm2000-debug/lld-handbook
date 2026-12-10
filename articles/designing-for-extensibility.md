@@ -62,40 +62,42 @@ Every extension point costs something: an interface to maintain, indirection for
 ### Before: rules hard-wired into the core
 
 ```java
+import java.math.BigDecimal;
 import java.util.Arrays;
 import java.util.List;
 
 final class Line {
     private final String sku, category;
     private final int qty;
-    private final double unitPrice;
-    Line(String sku, String category, int qty, double unitPrice) {
-        this.sku = sku; this.category = category; this.qty = qty; this.unitPrice = unitPrice;
+    private final BigDecimal unitPrice;
+    Line(String sku, String category, int qty, String unitPrice) {
+        this.sku = sku; this.category = category; this.qty = qty; this.unitPrice = new BigDecimal(unitPrice);
     }
     String sku() { return sku; }
     String category() { return category; }
     int qty() { return qty; }
-    double unitPrice() { return unitPrice; }
+    BigDecimal unitPrice() { return unitPrice; }
 }
 
 class Cart {
     // Pricing rules are hard-wired into the core class.
-    double total(List<Line> lines, String coupon, boolean isMember) {
-        double subtotal = lines.stream().mapToDouble(l -> l.qty() * l.unitPrice()).sum();
-        double discount = 0;
-        if ("SAVE10".equals(coupon)) discount += subtotal * 0.10;
-        if (isMember) discount += 50;
+    BigDecimal total(List<Line> lines, String coupon, boolean isMember) {
+        BigDecimal subtotal = BigDecimal.ZERO;
+        for (Line l : lines) subtotal = subtotal.add(l.unitPrice().multiply(BigDecimal.valueOf(l.qty())));
+        BigDecimal discount = BigDecimal.ZERO;
+        if ("SAVE10".equals(coupon)) discount = discount.add(subtotal.multiply(new BigDecimal("0.10")));
+        if (isMember) discount = discount.add(new BigDecimal("50"));
         for (Line l : lines) {
-            if (l.category().equals("books") && l.qty() >= 3) discount += l.unitPrice(); // buy 3 pay 2
+            if (l.category().equals("books") && l.qty() >= 3) discount = discount.add(l.unitPrice()); // buy 3 pay 2
         }
         // Next quarter marketing wants "festival sale" and "first order" rules...
-        return subtotal - discount;
+        return subtotal.subtract(discount);
     }
 }
 
 public class Main {
     public static void main(String[] args) {
-        List<Line> lines = Arrays.asList(new Line("NOVEL-1", "books", 3, 300), new Line("MUG-2", "home", 1, 400));
+        List<Line> lines = Arrays.asList(new Line("NOVEL-1", "books", 3, "300"), new Line("MUG-2", "home", 1, "400"));
         System.out.printf("total = %.2f%n", new Cart().total(lines, "SAVE10", true));
     }
 }
@@ -110,21 +112,22 @@ The cart knows every coupon code and promotion. Partner teams must edit it, and 
 ### After: a stable engine with a discount extension point
 
 ```java
+import java.math.BigDecimal;
 import java.util.*;
 import java.util.stream.Collectors;
 
 final class Line {
     private final String sku, category;
     private final int qty;
-    private final double unitPrice;
-    Line(String sku, String category, int qty, double unitPrice) {
-        this.sku = sku; this.category = category; this.qty = qty; this.unitPrice = unitPrice;
+    private final BigDecimal unitPrice;
+    Line(String sku, String category, int qty, String unitPrice) {
+        this.sku = sku; this.category = category; this.qty = qty; this.unitPrice = new BigDecimal(unitPrice);
     }
     String sku() { return sku; }
     String category() { return category; }
     int qty() { return qty; }
-    double unitPrice() { return unitPrice; }
-    double amount() { return qty * unitPrice; }
+    BigDecimal unitPrice() { return unitPrice; }
+    BigDecimal amount() { return unitPrice.multiply(BigDecimal.valueOf(qty)); }
 }
 
 // Stable, read-only view handed to extensions (they cannot mutate the cart)
@@ -139,15 +142,15 @@ final class CartView {
     List<Line> lines() { return lines; }
     String coupon() { return coupon; }
     boolean member() { return member; }
-    double subtotal() { return lines.stream().mapToDouble(Line::amount).sum(); }
+    BigDecimal subtotal() { return lines.stream().map(Line::amount).reduce(BigDecimal.ZERO, BigDecimal::add); }
 }
 
 final class Discount {
     private final String label;
-    private final double amount;
-    Discount(String label, double amount) { this.label = label; this.amount = amount; }
+    private final BigDecimal amount;
+    Discount(String label, BigDecimal amount) { this.label = label; this.amount = amount; }
     String label() { return label; }
-    double amount() { return amount; }
+    BigDecimal amount() { return amount; }
 }
 
 // Extension point. order() was added in v2 as a default method, so v1 rules still compile.
@@ -157,17 +160,17 @@ interface DiscountRule {
 }
 
 class CouponRule implements DiscountRule {
-    private final String code; private final double pct;
-    CouponRule(String code, double pct) { this.code = code; this.pct = pct; }
+    private final String code; private final BigDecimal pct;
+    CouponRule(String code, String pct) { this.code = code; this.pct = new BigDecimal(pct); }
     public Optional<Discount> apply(CartView c) {
-        return code.equals(c.coupon()) ? Optional.of(new Discount(code, c.subtotal() * pct)) : Optional.empty();
+        return code.equals(c.coupon()) ? Optional.of(new Discount(code, c.subtotal().multiply(pct))) : Optional.empty();
     }
     public int order() { return 10; }
 }
 
 class MemberRule implements DiscountRule {
     public Optional<Discount> apply(CartView c) {
-        return c.member() ? Optional.of(new Discount("member", 50)) : Optional.empty();
+        return c.member() ? Optional.of(new Discount("member", new BigDecimal("50"))) : Optional.empty();
     }
 }
 
@@ -175,9 +178,10 @@ class BuyThreePayTwo implements DiscountRule {
     private final String category;
     BuyThreePayTwo(String category) { this.category = category; }
     public Optional<Discount> apply(CartView c) {
-        double off = c.lines().stream().filter(l -> l.category().equals(category))
-                      .mapToDouble(l -> (l.qty() / 3) * l.unitPrice()).sum();
-        return off > 0 ? Optional.of(new Discount("3-for-2 " + category, off)) : Optional.empty();
+        BigDecimal off = c.lines().stream().filter(l -> l.category().equals(category))
+                      .map(l -> l.unitPrice().multiply(BigDecimal.valueOf(l.qty() / 3)))   // one free per 3
+                      .reduce(BigDecimal.ZERO, BigDecimal::add);
+        return off.signum() > 0 ? Optional.of(new Discount("3-for-2 " + category, off)) : Optional.empty();
     }
 }
 
@@ -187,30 +191,31 @@ final class PricingEngine {
     PricingEngine(List<DiscountRule> rules) {
         this.rules = rules.stream().sorted(Comparator.comparingInt(DiscountRule::order)).collect(Collectors.toList());
     }
-    double total(CartView cart) {
-        double total = cart.subtotal();
+    BigDecimal total(CartView cart) {
+        BigDecimal total = cart.subtotal();
         for (DiscountRule r : rules) {
             Optional<Discount> d = r.apply(cart);
             if (d.isPresent()) {
                 System.out.printf("  - %-14s %8.2f%n", d.get().label(), d.get().amount());
-                total -= d.get().amount();
+                total = total.subtract(d.get().amount());
             }
         }
-        return Math.max(0, total);
+        return total.max(BigDecimal.ZERO);                 // invariant: never negative
     }
 }
 
 public class Main {
     public static void main(String[] args) {
-        CartView cart = new CartView(Arrays.asList(new Line("NOVEL-1", "books", 3, 300),
-                new Line("MUG-2", "home", 1, 400)), "SAVE10", true);
+        CartView cart = new CartView(Arrays.asList(new Line("NOVEL-1", "books", 3, "300"),
+                new Line("MUG-2", "home", 1, "400")), "SAVE10", true);
 
         PricingEngine engine = new PricingEngine(Arrays.asList(
-                new MemberRule(), new BuyThreePayTwo("books"), new CouponRule("SAVE10", 0.10)));
+                new MemberRule(), new BuyThreePayTwo("books"), new CouponRule("SAVE10", "0.10")));
         System.out.printf("total = %.2f%n", engine.total(cart));
 
         // New requirement: a festival rule, added without touching PricingEngine or Cart
-        DiscountRule festival = c -> c.subtotal() > 1000 ? Optional.of(new Discount("festival", 100)) : Optional.empty();
+        DiscountRule festival = c -> c.subtotal().compareTo(new BigDecimal("1000")) > 0
+                ? Optional.of(new Discount("festival", new BigDecimal("100"))) : Optional.empty();
         PricingEngine festive = new PricingEngine(Arrays.asList(new MemberRule(), festival));
         System.out.printf("festive total = %.2f%n", festive.total(cart));
     }
@@ -251,7 +256,7 @@ What makes this extensible:
 classDiagram
     class PricingEngine {
         -List rules
-        +total(CartView cart) double
+        +total(CartView cart) BigDecimal
     }
     class DiscountRule {
         <<interface>>
@@ -262,11 +267,11 @@ classDiagram
         +lines() List
         +coupon() String
         +member() boolean
-        +subtotal() double
+        +subtotal() BigDecimal
     }
     class Discount {
         +label() String
-        +amount() double
+        +amount() BigDecimal
     }
     class CouponRule
     class MemberRule

@@ -167,7 +167,7 @@ analytics events = 2
 
 The third restock prints only the push line because `asha` unsubscribed, and the second restock printed nothing because the stock was not empty before it. The rule "only alert on back-in-stock" lives in the subject; *what* to do about it lives in observers.
 
-> **Watch out:** `List.copyOf(listeners)` in the notify loop is not decoration. If an observer unsubscribes itself during notification, iterating the live `ArrayList` throws `ConcurrentModificationException`. For subjects used from several threads, use `CopyOnWriteArrayList`, which is designed for "read often, modify rarely" lists like listener registries.
+> **Watch out:** `new ArrayList<>(listeners)` in the notify loop is not decoration. If an observer unsubscribes itself during notification, iterating the live `ArrayList` throws `ConcurrentModificationException`. For subjects used from several threads, use `CopyOnWriteArrayList`, which is designed for "read often, modify rarely" lists like listener registries.
 
 ### Design decisions an interviewer may probe
 
@@ -199,7 +199,7 @@ classDiagram
         +onRestock(String sku, int available)
     }
     class AnalyticsCounter {
-        +int events
+        ~int events
         +onRestock(String sku, int available)
     }
     Inventory --> "*" StockListener : notifies
@@ -248,7 +248,7 @@ Trade-off in concrete terms: the inventory class goes from importing three servi
 
 - **Never unsubscribing.** Subjects keep observers alive; forgotten listeners leak memory and keep firing on screens that are already closed. Fix: unsubscribe in the observer's close/dispose path, or tie the subscription to a lifecycle.
 - **Letting one observer's exception break the loop.** Fix: wrap each callback in `try/catch` and log, so a bug in analytics does not stop the email.
-- **Modifying the listener list while iterating it.** Fix: iterate a snapshot (`List.copyOf`) or use `CopyOnWriteArrayList`.
+- **Modifying the listener list while iterating it.** Fix: iterate a snapshot (`new ArrayList<>(listeners)`) or use `CopyOnWriteArrayList`.
 - **Notifying before the state is consistent.** Observers read half-updated data. Fix: finish the change, then notify.
 - **Doing heavy work inside a synchronous callback.** Sending an email inline turns a fast `restock()` into a slow network call. Fix: queue the work or dispatch to an executor.
 - **Observers that update the subject**, causing a notification loop. Fix: make events facts, not triggers, and guard against re-entrant notification.

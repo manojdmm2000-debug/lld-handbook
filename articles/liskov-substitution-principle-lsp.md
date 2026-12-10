@@ -54,6 +54,7 @@ LSP is what makes the [Open/Closed Principle](#open-closed-principle-ocp) work. 
 The violating hierarchy and the batch job that trusts it.
 
 ```java
+import java.math.BigDecimal;
 import java.util.*;
 
 public class Main {
@@ -71,27 +72,27 @@ public class Main {
 }
 
 class Account {
-    private final String id; protected double balance;
-    Account(String id, double balance) { this.id = id; this.balance = balance; }
+    private final String id; protected BigDecimal balance;           // money as BigDecimal, never double
+    Account(String id, long rupees) { this.id = id; this.balance = BigDecimal.valueOf(rupees); }
     String id() { return id; }
-    double balance() { return balance; }
-    void deposit(double amt) { balance += amt; }
-    void withdraw(double amt) {
-        if (amt > balance) throw new IllegalArgumentException("insufficient funds");
-        balance -= amt;
+    BigDecimal balance() { return balance; }
+    void deposit(BigDecimal amt) { balance = balance.add(amt); }
+    void withdraw(BigDecimal amt) {
+        if (amt.compareTo(balance) > 0) throw new IllegalArgumentException("insufficient funds");
+        balance = balance.subtract(amt);
     }
 }
 
 class FixedDepositAccount extends Account {
-    FixedDepositAccount(String id, double balance) { super(id, balance); }
-    @Override void withdraw(double amt) {                       // breaks the base contract
+    FixedDepositAccount(String id, long rupees) { super(id, rupees); }
+    @Override void withdraw(BigDecimal amt) {                   // breaks the base contract
         throw new UnsupportedOperationException(id() + " is locked until maturity");
     }
 }
 
 class MonthlyFeeJob {
-    private final double fee;
-    MonthlyFeeJob(double fee) { this.fee = fee; }
+    private final BigDecimal fee;
+    MonthlyFeeJob(long fee) { this.fee = BigDecimal.valueOf(fee); }
     void run(List<Account> accounts) {
         for (Account a : accounts) { a.withdraw(fee); System.out.println("Charged " + a.id()); }
     }
@@ -101,9 +102,9 @@ class MonthlyFeeJob {
 ```output
 Charged SB-1
 Batch aborted: FD-2 is locked until maturity
-SB-1 balance 4950.0
-FD-2 balance 100000.0
-SB-3 balance 800.0
+SB-1 balance 4950
+FD-2 balance 100000
+SB-3 balance 800
 ```
 
 `SB-3` was never charged because the job aborted at `FD-2`. Adding `if (a instanceof FixedDepositAccount)` to the job would "fix" it, but every caller of `withdraw` would need the same check, which is the classic sign of an LSP violation.
@@ -111,12 +112,14 @@ SB-3 balance 800.0
 The redesign makes the type system tell the truth: only accounts that support withdrawal claim to.
 
 ```java
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.*;
 
 public class Main {
     public static void main(String[] args) {
         SavingsAccount s1 = new SavingsAccount("SB-1", 5000);
-        FixedDeposit fd = new FixedDeposit("FD-2", 100000, 0.07);
+        FixedDeposit fd = new FixedDeposit("FD-2", 100000, "0.07");
         SavingsAccount s3 = new SavingsAccount("SB-3", 800);
 
         new MonthlyFeeJob(50).run(Arrays.asList(s1, s3));          // only withdrawable accounts
@@ -128,37 +131,44 @@ public class Main {
 
 interface Account {
     String id();
-    double balance();
+    BigDecimal balance();
     void creditInterest();
 }
 
 interface Withdrawable extends Account {
-    void withdraw(double amount);                                 // contract: balance drops by amount
+    void withdraw(BigDecimal amount);                             // contract: balance drops by amount
 }
 
 class SavingsAccount implements Withdrawable {
-    private final String id; private double balance;
-    SavingsAccount(String id, double balance) { this.id = id; this.balance = balance; }
+    private static final BigDecimal RATE = new BigDecimal("0.03");
+    private final String id; private BigDecimal balance;
+    SavingsAccount(String id, long rupees) { this.id = id; this.balance = BigDecimal.valueOf(rupees); }
     public String id() { return id; }
-    public double balance() { return balance; }
-    public void creditInterest() { balance = Math.round(balance * 1.03 * 100) / 100.0; }
-    public void withdraw(double amt) {
-        if (amt <= 0 || amt > balance) throw new IllegalArgumentException("bad amount " + amt);
-        balance -= amt;
+    public BigDecimal balance() { return balance; }
+    public void creditInterest() {
+        balance = balance.multiply(BigDecimal.ONE.add(RATE)).setScale(2, RoundingMode.HALF_UP);
+    }
+    public void withdraw(BigDecimal amt) {
+        if (amt.signum() <= 0 || amt.compareTo(balance) > 0) throw new IllegalArgumentException("bad amount " + amt);
+        balance = balance.subtract(amt);
     }
 }
 
 class FixedDeposit implements Account {                         // makes no withdraw promise
-    private final String id; private double balance; private final double rate;
-    FixedDeposit(String id, double balance, double rate) { this.id = id; this.balance = balance; this.rate = rate; }
+    private final String id; private BigDecimal balance; private final BigDecimal rate;
+    FixedDeposit(String id, long rupees, String rate) {
+        this.id = id; this.balance = BigDecimal.valueOf(rupees); this.rate = new BigDecimal(rate);
+    }
     public String id() { return id; }
-    public double balance() { return balance; }
-    public void creditInterest() { balance = Math.round(balance * (1 + rate) * 100) / 100.0; }
+    public BigDecimal balance() { return balance; }
+    public void creditInterest() {
+        balance = balance.multiply(BigDecimal.ONE.add(rate)).setScale(2, RoundingMode.HALF_UP);
+    }
 }
 
 class MonthlyFeeJob {
-    private final double fee;
-    MonthlyFeeJob(double fee) { this.fee = fee; }
+    private final BigDecimal fee;
+    MonthlyFeeJob(long fee) { this.fee = BigDecimal.valueOf(fee); }
     void run(List<? extends Withdrawable> accounts) {
         for (Withdrawable a : accounts) { a.withdraw(fee); System.out.println("Charged " + a.id()); }
     }
@@ -176,9 +186,9 @@ class InterestJob {
 Charged SB-1
 Charged SB-3
 Interest credited to 3 accounts
-SB-1 balance 5098.5
-FD-2 balance 107000.0
-SB-3 balance 772.5
+SB-1 balance 5098.50
+FD-2 balance 107000.00
+SB-3 balance 772.50
 ```
 
 Now it is impossible to pass a fixed deposit to the fee job: the compiler rejects it. Every `Withdrawable` honours the withdraw contract and every `Account` honours the interest contract, so each job can trust every element it receives. The design error that used to surface at runtime in someone else's batch job now surfaces at compile time in the code that made the mistake.

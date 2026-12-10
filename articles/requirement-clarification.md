@@ -224,7 +224,7 @@ Refunded [TEN]
 
 Each output line exercises one bullet of the written scope: refusing a sale that cannot be changed, paying change out of coins the customer just inserted, insufficient funds, sold out, invalid code, and cancel. The scope list doubled as a test list.
 
-Two subtleties came straight from clarification. First, the change check uses a *pool* of bank plus inserted coins, because a customer who inserts two fives for a fifteen-rupee item can be given one of their own fives back. Second, the bank is only updated after the sale commits, so a refused sale leaves it untouched.
+Two subtleties came straight from clarification. First, the change check uses a *pool* of bank plus inserted coins, because a customer who inserts a ten and two fives for a fifteen-rupee item can be given one of their own fives back. Second, the bank is only updated after the sale commits, so a refused sale leaves it untouched.
 
 > **Key insight:** The comment on `makeChange` is a fact worth knowing. Greedy change-making with limited stock works for 5, 10 and 20 because each value divides the next. With 25 and 10, it fails: to return 30 with one 25 and three 10s, greedy takes the 25 and gets stuck, though three 10s would work. That is a good follow-up answer.
 
@@ -266,7 +266,7 @@ Trade-off: each question costs about 30 seconds, and more than ten makes you loo
 ## Real-world usage
 
 - **ISO/IEC/IEEE 29148** is the international standard for requirements engineering and replaced the older IEEE 830 for software requirements specifications.
-- **MoSCoW prioritisation** (Must, Should, Could, Won't have) comes from the DSDM agile method; "Won't have this time" is exactly the interview's out-of-scope list.
+- **MoSCoW prioritisation** (Must, Should, Could, Won't have) was created by Dai Clegg and popularised by the DSDM agile method; "Won't have this time" is exactly the interview's out-of-scope list.
 - **Behaviour-driven development** writes acceptance criteria as Given/When/Then scenarios (Cucumber's Gherkin syntax), which is the "scope doubles as a test list" idea in executable form.
 - **Python PEPs** have Motivation, Rationale and Specification sections, and Kubernetes KEPs list Goals and Non-Goals, so reviewers agree on scope before reviewing design.
 - **Real vending machines** commonly show an "exact change only" indicator when their coin tubes run low, which is the rule the clarified design implements.
@@ -363,9 +363,13 @@ class Show {
 
     String hold(String user, List<String> ids, int now) {
         expireHolds(now);
-        if (ids.size() > MAX_SEATS) return user + ": at most " + MAX_SEATS + " seats";
-        for (String id : ids)
-            if (seats.get(id).state != SeatState.FREE) return user + ": seat " + id + " unavailable";
+        long alreadyHeld = seats.values().stream()
+            .filter(s -> s.state == SeatState.HELD && user.equals(s.holder)).count();
+        if (alreadyHeld + ids.size() > MAX_SEATS) return user + ": at most " + MAX_SEATS + " seats";
+        for (String id : ids) {
+            Seat s = seats.get(id);
+            if (s == null || s.state != SeatState.FREE) return user + ": seat " + id + " unavailable";
+        }
         for (String id : ids) {                       // all-or-nothing: checked first, then held
             Seat s = seats.get(id);
             s.state = SeatState.HELD; s.holder = user; s.heldUntil = now + HOLD_MINUTES;

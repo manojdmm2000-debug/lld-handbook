@@ -17,7 +17,7 @@ UML was created in the mid-1990s at Rational Software, when Grady Booch, James R
 
 ### Two families of diagrams
 
-**Structural diagrams** describe what the system *is*: its parts and how they are connected. They are a snapshot that does not change as the program runs. A class diagram says "an `Appointment` always refers to one `Doctor`", which is true at every moment.
+**Structural diagrams** describe what the system *is*: its parts and how they are connected. They show the static shape rather than what happens over time. A class diagram says "an `Appointment` always refers to one `Doctor`", which is true at every moment.
 
 **Behavioural diagrams** describe what the system *does*: interactions, flows and changes over time. A subset of these, the **interaction diagrams** (sequence, communication, timing and interaction overview), focus on messages passed between objects.
 
@@ -28,7 +28,7 @@ UML was created in the mid-1990s at Rational Software, when Grady Booch, James R
 | Structural | [Component diagram](#component-diagram) | Which modules exist and what interfaces join them? | Medium (closer to HLD) |
 | Structural | Package, deployment, composite structure, profile | Code organisation, servers, internals of a class | Rare |
 | Behavioural | [Use case diagram](#use-case-diagram) | Who uses the system and for what? | Medium (scoping) |
-| Behavioural | Sequence diagram | In what order do objects call each other? | High |
+| Behavioural | [Sequence diagram](#sequence-diagram) | In what order do objects call each other? | High |
 | Behavioural | [Activity diagram](#activity-diagram) | What is the step-by-step flow, with branches? | Medium |
 | Behavioural | [State machine diagram](#state-diagram) | What states can one object be in, and what moves it? | High for stateful objects |
 | Behavioural | Communication, timing, interaction overview | Variants of interaction views | Rare |
@@ -146,7 +146,7 @@ Mapping it to UML:
 
 - Each class becomes a box. `SlotStatus` becomes a box with the `<<enumeration>>` stereotype.
 - `Appointment` stores a `Patient` and a `Doctor`, so there are associations from `Appointment` to both, each with multiplicity 1 at the far end.
-- `AppointmentService` creates `Appointment` objects and keeps them in a private list that nobody else holds. That is composition.
+- `AppointmentService` creates `Appointment` objects and stores them in its private list, the only place they are kept (the caller gets a reference back to read, but the service controls creation and storage). That is composition.
 - `book()` receives `Patient` and `Doctor` as parameters but does not store them, so the service *depends on* them rather than being associated with them.
 - `Doctor` holds a map of `SlotStatus` values, an association to the enum.
 
@@ -262,7 +262,7 @@ UML is the medium for nearly every LLD problem, but which diagram earns its time
 ## Interview questions
 
 **Q: What is the difference between structural and behavioural UML diagrams?**
-Structural diagrams describe the static parts of a system and their relationships, such as classes, objects and components, and stay true at every moment. Behavioural diagrams describe what happens at runtime: interactions, flows and state changes. A class diagram is structural; sequence, activity and state machine diagrams are behavioural.
+Structural diagrams describe the static parts of a system and their relationships, such as classes, objects and components, rather than what happens over time (an object diagram freezes one moment of that structure). Behavioural diagrams describe what happens at runtime: interactions, flows and state changes. A class diagram is structural; sequence, activity and state machine diagrams are behavioural.
 
 **Q: Which UML diagrams would you draw in a 45-minute LLD round?**
 A class diagram for the core entities and relationships, because it maps directly to code. Then one behavioural diagram for the hardest part: a sequence diagram for a multi-object flow like booking, or a state diagram for an object with a lifecycle like an order. Anything more usually costs time better spent on code and trade-offs.
@@ -297,7 +297,7 @@ A library wants software where members borrow physical copies of books. A `Book`
 <details>
 <summary>Show solution</summary>
 
-A class diagram comes first because the questions are about ownership and counts. `Book` creates and owns its copies (composition, 1 to many). A `Member` holds up to two copies (association, `0..2`). `LibraryService` only receives members and copies as parameters, so it depends on them.
+A class diagram comes first because the questions are about ownership and counts. `Book` creates and owns its copies (composition, 1 to many). A `Member` holds up to two copies, and a copy is held by at most one member (association, `0..1` to `0..2`). `LibraryService` only receives members and copies as parameters, so it depends on them.
 
 ```mermaid
 classDiagram
@@ -319,8 +319,8 @@ classDiagram
         +borrow(m, c) String
         +giveBack(m, c) String
     }
-    Book "1" *-- "1..*" BookCopy
-    Member "1" --> "0..2" BookCopy : loans
+    Book "1" *-- "*" BookCopy
+    Member "0..1" --> "0..2" BookCopy : loans
     LibraryService ..> Member
     LibraryService ..> BookCopy
 ```

@@ -360,7 +360,7 @@ How the six signals show up in three classic problems:
 ## Interview questions
 
 **Q: How is an OOD round different from a system design round?**
-OOD is about classes inside one process; system design is about services, storage and scale across machines. A parking lot in OOD is `ParkingSpot.tryOccupy`; in system design it is a reservation service with a database.
+OOD is about classes inside one process; system design is about services, storage and scale across machines. A parking lot in OOD is `Spot.tryOccupy`; in system design it is a reservation service with a database.
 
 **Q: When would you choose an abstract class over an interface?**
 When implementations share state or fixed steps that subclasses must not skip, as `ChannelNotifier` shares a counter and validation. Without shared state, an interface is better because a class can implement many. Often you use both: interface as the public type, abstract class as an optional base.
@@ -392,7 +392,7 @@ Model a small library. The library owns its book copies; members exist independe
 <details>
 <summary>Show solution</summary>
 
-`Library` creates `BookCopy` objects itself (composition) but receives `Member` objects from outside (aggregation), and `Loan` is the association between them. Each invariant lives in the class that owns the data, and `lend` checks the copy before touching the member so a failure leaves nothing half-updated. The fine is a Strategy.
+`Library` creates `BookCopy` objects itself (composition) but only receives `Member` objects as parameters and never stores them, so members live independently, and `Loan` is the association between a member and a copy. Each invariant lives in the class that owns the data, and `lend` checks the copy before touching the member so a failure leaves nothing half-updated. The fine is a Strategy.
 
 ```java
 import java.util.ArrayList;
@@ -415,7 +415,7 @@ class BookCopy {                                   // composed: lives and dies w
     void detach() { currentLoan = null; }
 }
 
-class Member {                                     // aggregated: exists outside the Library
+class Member {                                     // independent: exists outside the Library
     static final int MAX_LOANS = 2;
     private final String name;
     private final List<Loan> loans = new ArrayList<>();

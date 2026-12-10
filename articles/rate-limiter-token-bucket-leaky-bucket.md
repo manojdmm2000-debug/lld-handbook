@@ -67,12 +67,12 @@ class ManualClock implements Clock {
 
 class FixedWindowLimiter {
     private final int limit; private final long windowMs; private final Clock clock;
-    private long windowStart = -1; private int count;
+    private long currentWindow = -1; private int count;
     FixedWindowLimiter(int limit, long windowMs, Clock clock) { this.limit = limit; this.windowMs = windowMs; this.clock = clock; }
 
     synchronized boolean tryAcquire() {
         long window = clock.nowMillis() / windowMs;           // calendar window index
-        if (window != windowStart) { windowStart = window; count = 0; }
+        if (window != currentWindow) { currentWindow = window; count = 0; }
         if (count < limit) { count++; return true; }
         return false;
     }

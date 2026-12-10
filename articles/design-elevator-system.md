@@ -477,7 +477,7 @@ class ZoneStrategy implements DispatchStrategy {
 
 **6. "Real time instead of ticks."** Keep `tick()` as is and drive it from a `ScheduledExecutorService` at a fixed rate on the controller thread. The tests keep calling `tick()` directly, so they stay deterministic.
 
-**7. "Maintenance mode for one car."** A `MAINTENANCE` constant whose `tick` does nothing, with `isIdle()` false so no strategy picks it.
+**7. "Maintenance mode for one car."** A `MAINTENANCE` constant whose `tick` does nothing, plus an `inService()` check on the car that the strategy uses to skip it. `isIdle()` being false is not enough: `NearestCarStrategy` only adds a penalty for a busy car, so it could still pick it.
 
 ## Common mistakes
 
@@ -524,7 +524,7 @@ Add fire recall. When the alarm is triggered, every car clears its pending stops
 <details>
 <summary>Show solution</summary>
 
-A trimmed-down car keeps the focus on the new behaviour. The alarm switches every car to `RECALL` and clears its stops, and `hallCall` checks the alarm flag first. In the full design, `RECALL` and `PARKED` would be two more `CarState` constants, with `isIdle()` false so no strategy picks a recalled car.
+A trimmed-down car keeps the focus on the new behaviour. The alarm switches every car to `RECALL` and clears its stops, and `hallCall` checks the alarm flag first. In the full design, `RECALL` and `PARKED` would be two more `CarState` constants, and the strategy would skip cars in them (a busy car only costs more in `NearestCarStrategy`, so `isIdle()` alone would not exclude it).
 
 ```java
 import java.util.*;

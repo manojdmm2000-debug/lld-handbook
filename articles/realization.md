@@ -263,7 +263,7 @@ Trade-offs:
 - **Interface per class by reflex.** `FooService` plus `FooServiceImpl` with no second implementation adds noise. Fix: add the interface when a second implementation or a test seam appears.
 - **Bloated interfaces.** Implementers stub methods they cannot support. Fix: split into role interfaces (ISP).
 - **Clients that `instanceof`-check the concrete class.** This undoes the point. Fix: move the varying behaviour into the interface.
-- **Wrong notation.** A solid line is inheritance, an open arrowhead is dependency. Fix: dashed line with a hollow triangle at the interface.
+- **Wrong notation.** A solid line with a hollow triangle is inheritance, a dashed line with an open arrowhead is dependency. Fix: dashed line with a hollow triangle at the interface.
 - **State-dependent logic in default methods.** The interface becomes a disguised abstract class. Fix: keep defaults as thin conveniences.
 - **Ignoring the behavioural contract.** Fix: document invariants in the interface and run the same contract tests against every implementation.
 
@@ -300,7 +300,7 @@ Syntactically yes, semantically no. If the contract says `charge` is idempotent 
 
 An e-commerce checkout sells physical books, digital gift cards and shipped electronics. Some items must be shipped (they have a weight), some are taxable (they have a tax rate), and a gift card is taxable but not shipped. Design small role interfaces that items realize, and a checkout that computes shipping only for shippable items and tax only for taxable ones, without any `instanceof` checks on concrete item classes. Print a per-item breakdown and the grand total.
 
-**Hint:** Use two interfaces, `Shippable` and `Taxable`, plus a base `Item` interface for name and price; let each class realize only the roles it supports, and give the checkout separate lists per role.
+**Hint:** Use two interfaces, `Shippable` and `Taxable`, plus a base `Item` interface for name and price; let each class realize only the roles it supports, and have the checkout record each item's roles (one map per role) when the item is added.
 
 <details>
 <summary>Show solution</summary>

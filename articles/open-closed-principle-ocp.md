@@ -65,6 +65,9 @@ OCP needs the [Dependency Inversion Principle](#dependency-inversion-principle-d
 The closed-to-extension version. Every vehicle lives inside one method, and surge rules for one type leak into the others.
 
 ```java
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+
 public class Main {
     public static void main(String[] args) {
         FareCalculator calc = new FareCalculator();
@@ -80,24 +83,25 @@ public class Main {
 }
 
 class FareCalculator {
-    double fare(String type, double km, boolean surge) {
-        double fare;
+    BigDecimal fare(String type, int km, boolean surge) {
+        long rupees;
         switch (type) {
-            case "MINI":  fare = 40 + 10 * km; break;
-            case "SEDAN": fare = 60 + 14 * km; break;
-            case "SUV":   fare = 80 + 18 * km; break;
+            case "MINI":  rupees = 40 + 10 * km; break;
+            case "SEDAN": rupees = 60 + 14 * km; break;
+            case "SUV":   rupees = 80 + 18 * km; break;
             default:      throw new IllegalArgumentException("unknown type " + type);
         }
-        if (surge) fare *= type.equals("SUV") ? 1.3 : 1.5;   // rules for one type leak into all
-        return fare;
+        BigDecimal fare = BigDecimal.valueOf(rupees);
+        if (surge) fare = fare.multiply(new BigDecimal(type.equals("SUV") ? "1.3" : "1.5"));  // rules for one type leak into all
+        return fare.setScale(2, RoundingMode.HALF_UP);
     }
 }
 ```
 
 ```output
-MINI  12km: 160.0
-SEDAN 12km: 342.0
-SUV   12km: 296.0
+MINI  12km: 160.00
+SEDAN 12km: 342.00
+SUV   12km: 296.00
 EV    12km: unknown type EV
 ```
 
@@ -106,15 +110,17 @@ The electric cab is rejected. To support it you must edit `FareCalculator`, a cl
 The open version. `FareRule` is the extension point; the engine only looks rules up and calls them.
 
 ```java
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.*;
 
 public class Main {
     public static void main(String[] args) {
         FareEngine engine = new FareEngine(Arrays.asList(
-                new StandardFare("MINI", 40, 10, 1.5),
-                new StandardFare("SEDAN", 60, 14, 1.5),
-                new StandardFare("SUV", 80, 18, 1.3),
-                new ElectricFare(new StandardFare("EV", 60, 14, 1.5), 0.10)));  // added, nothing edited
+                new StandardFare("MINI", 40, 10, "1.5"),
+                new StandardFare("SEDAN", 60, 14, "1.5"),
+                new StandardFare("SUV", 80, 18, "1.3"),
+                new ElectricFare(new StandardFare("EV", 60, 14, "1.5"), "0.10")));  // added, nothing edited
 
         System.out.println("MINI  12km: " + engine.fare("MINI", new Trip(12, false)));
         System.out.println("SEDAN 12km: " + engine.fare("SEDAN", new Trip(12, true)));
@@ -125,40 +131,43 @@ public class Main {
 }
 
 final class Trip {                                      // immutable value object
-    private final double km; private final boolean surge;
-    Trip(double km, boolean surge) { this.km = km; this.surge = surge; }
-    double km() { return km; }
+    private final int km; private final boolean surge;
+    Trip(int km, boolean surge) { this.km = km; this.surge = surge; }
+    int km() { return km; }
     boolean surge() { return surge; }
 }
 
 interface FareRule {                                    // the extension point
     String vehicleType();
-    double fare(Trip trip);
+    BigDecimal fare(Trip trip);                         // money as BigDecimal, never double
 }
 
 class StandardFare implements FareRule {
-    private final String type; private final double base, perKm, surgeFactor;
-    StandardFare(String type, double base, double perKm, double surgeFactor) {
-        this.type = type; this.base = base; this.perKm = perKm; this.surgeFactor = surgeFactor;
+    private final String type; private final BigDecimal base, perKm, surgeFactor;
+    StandardFare(String type, long base, long perKm, String surgeFactor) {
+        this.type = type; this.base = BigDecimal.valueOf(base); this.perKm = BigDecimal.valueOf(perKm);
+        this.surgeFactor = new BigDecimal(surgeFactor);
     }
     public String vehicleType() { return type; }
-    public double fare(Trip t) {
-        double f = base + perKm * t.km();
-        return t.surge() ? f * surgeFactor : f;
+    public BigDecimal fare(Trip t) {
+        BigDecimal f = base.add(perKm.multiply(BigDecimal.valueOf(t.km())));
+        return (t.surge() ? f.multiply(surgeFactor) : f).setScale(2, RoundingMode.HALF_UP);
     }
 }
 
 class ElectricFare implements FareRule {                // new behaviour in a new class
-    private final FareRule inner; private final double greenDiscount;
-    ElectricFare(FareRule inner, double greenDiscount) { this.inner = inner; this.greenDiscount = greenDiscount; }
+    private final FareRule inner; private final BigDecimal greenDiscount;
+    ElectricFare(FareRule inner, String greenDiscount) { this.inner = inner; this.greenDiscount = new BigDecimal(greenDiscount); }
     public String vehicleType() { return inner.vehicleType(); }
-    public double fare(Trip t) { return Math.round(inner.fare(t) * (1 - greenDiscount) * 100) / 100.0; }
+    public BigDecimal fare(Trip t) {
+        return inner.fare(t).multiply(BigDecimal.ONE.subtract(greenDiscount)).setScale(2, RoundingMode.HALF_UP);
+    }
 }
 
 class FareEngine {                                      // closed: never edited for new vehicles
     private final Map<String, FareRule> rules = new HashMap<>();
     FareEngine(List<FareRule> all) { for (FareRule r : all) rules.put(r.vehicleType(), r); }
-    double fare(String type, Trip trip) {
+    BigDecimal fare(String type, Trip trip) {
         FareRule rule = rules.get(type);
         if (rule == null) throw new IllegalArgumentException("unknown type " + type);
         return rule.fare(trip);
@@ -167,16 +176,16 @@ class FareEngine {                                      // closed: never edited 
 ```
 
 ```output
-MINI  12km: 160.0
-SEDAN 12km: 342.0
-SUV   12km: 296.0
-EV    12km: 205.2
-EV surge  : 307.8
+MINI  12km: 160.00
+SEDAN 12km: 342.00
+SUV   12km: 296.00
+EV    12km: 205.20
+EV surge  : 307.80
 ```
 
-`FareEngine` and `StandardFare` were not touched to add electric cabs. The only edit was in `main`, the wiring code, which is the one place that decides which rules exist. If the wiring instead loaded every `FareRule` through `java.util.ServiceLoader.load(FareRule.class)`, even `main` would not change: a new rule would be a new class plus one line in a `META-INF/services` file. `ElectricFare` wraps another rule, which is the Decorator pattern; choosing among rules by key is the Strategy pattern.
+`FareEngine` and `StandardFare` were not touched to add electric cabs. The only edit was in `main`, the wiring code, which is the one place that decides which rules exist. If the wiring instead loaded every `FareRule` through `java.util.ServiceLoader.load(FareRule.class)`, even `main` would not change: a new rule would be a new class (with a public no-argument constructor, which `ServiceLoader` requires) plus one line in a `META-INF/services` file. `ElectricFare` wraps another rule, which is the Decorator pattern; choosing among rules by key is the Strategy pattern.
 
-The refactor also removed hidden coupling: each surge factor now belongs to its own rule. MINI, SEDAN and SUV share one `StandardFare` class because they differ only by numbers; only behaviour that differs gets its own class.
+The refactor also removed hidden coupling: each surge factor now belongs to its own rule. MINI, SEDAN and SUV share one `StandardFare` class because they differ only by numbers; only behaviour that differs gets its own class. Fares are `BigDecimal` rounded to two decimal places, because money should never be held in `double`.
 
 > **Watch out:** Keyed lookups like `Map<String, FareRule>` silently overwrite on duplicate keys. In production wiring, fail fast if two rules claim the same vehicle type instead of letting the last one win.
 
@@ -203,8 +212,8 @@ classDiagram
         +fare(trip)
     }
     class Trip {
-        +km
-        +surge
+        +km()
+        +surge()
     }
     FareEngine --> FareRule
     FareRule <|.. StandardFare
@@ -306,8 +315,8 @@ public class Main {
     public static void main(String[] args) {
         List<DiscountRule> rules = Arrays.asList(
                 new FlatCouponRule("SAVE100", 100),
-                new BulkItemRule(3, 0.05),
-                new FirstOrderRule(0.10));               // new rule: one new class, one line here
+                new BulkItemRule(3, 5),
+                new FirstOrderRule(10));                 // new rule: one new class, one line here
         CheckoutService checkout = new CheckoutService(rules);
 
         Cart regular = new Cart(1200, 2, "SAVE100", false);
@@ -317,12 +326,12 @@ public class Main {
     }
 }
 
-final class Cart {
-    private final double subtotal; private final int items; private final String coupon; private final boolean firstOrder;
-    Cart(double subtotal, int items, String coupon, boolean firstOrder) {
+final class Cart {                                       // amounts in whole rupees (long), never double
+    private final long subtotal; private final int items; private final String coupon; private final boolean firstOrder;
+    Cart(long subtotal, int items, String coupon, boolean firstOrder) {
         this.subtotal = subtotal; this.items = items; this.coupon = coupon; this.firstOrder = firstOrder;
     }
-    double subtotal() { return subtotal; }
+    long subtotal() { return subtotal; }
     int items() { return items; }
     String coupon() { return coupon; }
     boolean firstOrder() { return firstOrder; }
@@ -330,28 +339,28 @@ final class Cart {
 
 interface DiscountRule {                                 // extension point
     String name();
-    double discount(Cart cart);                          // 0 when the rule does not apply
+    long discount(Cart cart);                            // 0 when the rule does not apply
 }
 
 final class FlatCouponRule implements DiscountRule {
-    private final String code; private final double amount;
-    FlatCouponRule(String code, double amount) { this.code = code; this.amount = amount; }
+    private final String code; private final long amount;
+    FlatCouponRule(String code, long amount) { this.code = code; this.amount = amount; }
     public String name() { return "coupon " + code; }
-    public double discount(Cart c) { return code.equals(c.coupon()) ? amount : 0; }
+    public long discount(Cart c) { return code.equals(c.coupon()) ? amount : 0; }
 }
 
 final class BulkItemRule implements DiscountRule {
-    private final int minItems; private final double rate;
-    BulkItemRule(int minItems, double rate) { this.minItems = minItems; this.rate = rate; }
+    private final int minItems, percent;
+    BulkItemRule(int minItems, int percent) { this.minItems = minItems; this.percent = percent; }
     public String name() { return "bulk"; }
-    public double discount(Cart c) { return c.items() >= minItems ? c.subtotal() * rate : 0; }
+    public long discount(Cart c) { return c.items() >= minItems ? c.subtotal() * percent / 100 : 0; }
 }
 
 final class FirstOrderRule implements DiscountRule {
-    private final double rate;
-    FirstOrderRule(double rate) { this.rate = rate; }
+    private final int percent;
+    FirstOrderRule(int percent) { this.percent = percent; }
     public String name() { return "first order"; }
-    public double discount(Cart c) { return c.firstOrder() ? c.subtotal() * rate : 0; }
+    public long discount(Cart c) { return c.firstOrder() ? c.subtotal() * percent / 100 : 0; }
 }
 
 class CheckoutService {                                  // closed: unchanged when rules are added
@@ -359,10 +368,10 @@ class CheckoutService {                                  // closed: unchanged wh
     CheckoutService(List<DiscountRule> rules) { this.rules = new ArrayList<>(rules); }
 
     String payable(Cart cart) {
-        double total = cart.subtotal();
+        long total = cart.subtotal();
         List<String> applied = new ArrayList<>();
         for (DiscountRule r : rules) {
-            double d = r.discount(cart);
+            long d = r.discount(cart);
             if (d > 0) { total -= d; applied.add(r.name() + " -" + d); }
         }
         return Math.max(total, 0) + " " + applied;
@@ -371,8 +380,8 @@ class CheckoutService {                                  // closed: unchanged wh
 ```
 
 ```output
-Regular:  1100.0 [coupon SAVE100 -100.0]
-Bulk new: 1700.0 [bulk -100.0, first order -200.0]
+Regular:  1100 [coupon SAVE100 -100]
+Bulk new: 1700 [bulk -100, first order -200]
 ```
 
 </details>

@@ -45,7 +45,7 @@ With concurrent writers, `get(k) == null` followed by `containsKey(k)` cannot te
 On `ConcurrentHashMap`, the function you pass runs while that key's bin is locked. That gives atomicity, and three rules:
 
 1. Keep the function short. Other writers that hash to the same bin wait for it.
-2. Never update other keys of the same map inside it. Recursive updates can deadlock or throw `IllegalStateException("Recursive update")` on current JDKs.
+2. Never update other keys of the same map inside it. Recursive updates can deadlock, can loop forever on Java 8, and on Java 9 and later may throw `IllegalStateException("Recursive update")`.
 3. The function runs at most once per call for `computeIfAbsent` on `ConcurrentHashMap`, but other maps' default implementations do not promise that, so do not rely on it for side effects in general.
 
 > **Watch out:** `size()` and `isEmpty()` on a `ConcurrentHashMap` are estimates while other threads are writing; they are fine for metrics, not for invariants such as "at most 100 sessions". Use a separate atomic counter or a `Semaphore` for limits, and `mappingCount()` when the count could exceed `Integer.MAX_VALUE`.
@@ -218,9 +218,11 @@ classDiagram
         +watchers() List
     }
     class Sale {
-        <<record>>
-        +sku String
-        +qty int
+        <<immutable>>
+        -sku String
+        -qty int
+        +sku() String
+        +qty() int
     }
     class Main {
         +main(String[] args)
@@ -304,7 +306,7 @@ Yes. It fires whenever a collection is structurally modified during iteration ot
 It is a check-then-act across two calls, so several threads can pass the check together, and `size()` is only an estimate during concurrent updates. Use a `Semaphore(1000)` or an `AtomicInteger` with CAS to reserve a slot before inserting, and release it on removal.
 
 **Q: Follow-up: inside `computeIfAbsent` for key A, your loader calls `map.get(B)` and sometimes `computeIfAbsent(B, ...)`. What can happen?**
-Reading another key is fine, but computing another key from inside the function is a recursive update. If B hashes to the same bin, the JDK detects it and throws `IllegalStateException("Recursive update")`; across different bins with other threads involved, it risks deadlock. Load dependencies first, outside the function.
+Reading another key is fine, but computing another key from inside the function is a recursive update. If B hashes to the same bin, Java 8 can spin forever, while Java 9 and later detect it and throw `IllegalStateException("Recursive update")`; across different bins with other threads involved, it risks deadlock. Load dependencies first, outside the function.
 
 ## Practice
 

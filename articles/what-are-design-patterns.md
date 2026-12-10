@@ -146,7 +146,7 @@ You have almost certainly used patterns without naming them:
 - `java.io.BufferedReader` wrapping a `FileReader` is Decorator.
 - `Arrays.asList` adapts an array to the `List` interface, an Adapter.
 - `Comparator` passed to `List.sort` is Strategy.
-- `StringBuilder` and `HttpRequest.newBuilder()` follow the Builder idea.
+- `StringBuilder` and `Stream.builder()` follow the Builder idea.
 
 ## Diagram
 

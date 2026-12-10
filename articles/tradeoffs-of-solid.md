@@ -157,7 +157,7 @@ class FeeCalculator {
 900 min -> Rs 200
 ```
 
-Identical output, seven types instead of one. A one-case factory, a one-implementation rounding interface and a decorator for a cap every plan has: each is a prediction that has not come true.
+Identical output, eight types instead of one. A one-case factory, a one-implementation rounding interface and a decorator for a cap every plan has: each is a prediction that has not come true.
 
 > **Watch out:** "It follows SOLID" is not an argument on its own. Count the predictions in a design (every interface with one implementation, every factory with one case) and ask which of them has evidence behind it.
 
@@ -243,9 +243,9 @@ classDiagram
         +feeFor()
     }
     class HourlyPlan {
-        +firstHour
-        +extraHour
-        +dailyCap
+        -firstHour
+        -extraHour
+        -dailyCap
         +feeFor()
     }
     Main ..> Garage : creates per city
@@ -266,7 +266,7 @@ The right-sized design has a single seam, `FeePolicy`, on the one axis that has 
 | Long-lived codebases with many contributors | Code owned by one person that rarely changes |
 | LLD interviews where the interviewer explicitly asks for extensibility | The first 20 minutes of a machine-coding round, when a working core matters most |
 
-Concrete trade-off: the seven-type design costs a reader six extra files before they find a price. Worth it if pricing changes monthly; pure overhead if nobody has touched it in a year.
+Concrete trade-off: the eight-type design costs a reader seven extra files before they find a price. Worth it if pricing changes monthly; pure overhead if nobody has touched it in a year.
 
 ## Real-world usage
 

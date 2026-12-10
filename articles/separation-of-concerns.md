@@ -76,10 +76,10 @@ class OrderHandler {
         if (f.get("rest").equals("Night Owl")) {
             return "ERROR: restaurant closed";
         }
-        double total = 0;
+        int total = 0;                                   // whole rupees
         for (String item : f.get("items").split(",")) {
             String[] nq = item.split(":");
-            double price = nq[0].equals("biryani") ? 220 : nq[0].equals("lassi") ? 60 : 150;
+            int price = nq[0].equals("biryani") ? 220 : nq[0].equals("lassi") ? 60 : 150;
             total += price * Integer.parseInt(nq[1]);
         }
         total += total < 300 ? 40 : 0;
@@ -91,7 +91,7 @@ class OrderHandler {
 ```
 
 ```output
-SMS to Asha: Order #1 confirmed, pay Rs 500.0
+SMS to Asha: Order #1 confirmed, pay Rs 500
 ERROR: restaurant closed
 ```
 
@@ -104,10 +104,10 @@ import java.util.*;
 
 public class Main {
     public static void main(String[] args) {
-        Map<String, Double> prices = new HashMap<>();
-        prices.put("biryani", 220.0);
-        prices.put("lassi", 60.0);
-        prices.put("burger", 150.0);
+        Map<String, Integer> prices = new HashMap<>();   // whole rupees
+        prices.put("biryani", 220);
+        prices.put("lassi", 60);
+        prices.put("burger", 150);
         Menu menu = new Menu(prices, Collections.singleton("Night Owl"));
         OrderService service = new OrderService(menu, new InMemoryOrderStore(), new SmsNotifier());
         RequestParser parser = new RequestParser();
@@ -130,11 +130,11 @@ final class OrderRequest {                               // data from the parser
 final class Order {
     private final int id;
     private final String customer;
-    private final double total;
-    Order(int id, String customer, double total) { this.id = id; this.customer = customer; this.total = total; }
+    private final int total;
+    Order(int id, String customer, int total) { this.id = id; this.customer = customer; this.total = total; }
     int id() { return id; }
     String customer() { return customer; }
-    double total() { return total; }
+    int total() { return total; }
 }
 
 class RequestParser {                                    // concern: input format
@@ -150,19 +150,23 @@ class RequestParser {                                    // concern: input forma
 }
 
 class Menu {                                             // concern: business rules
-    private final Map<String, Double> prices; private final Set<String> closed;
-    Menu(Map<String, Double> prices, Set<String> closed) { this.prices = prices; this.closed = closed; }
+    private final Map<String, Integer> prices; private final Set<String> closed;
+    Menu(Map<String, Integer> prices, Set<String> closed) { this.prices = prices; this.closed = closed; }
     boolean isOpen(String restaurant) { return !closed.contains(restaurant); }
-    double totalFor(Map<String, Integer> items) {
-        double sum = 0;
-        for (Map.Entry<String, Integer> e : items.entrySet()) sum += prices.get(e.getKey()) * e.getValue();
+    int totalFor(Map<String, Integer> items) {
+        int sum = 0;
+        for (Map.Entry<String, Integer> e : items.entrySet()) {
+            Integer price = prices.get(e.getKey());
+            if (price == null) throw new IllegalArgumentException("not on menu: " + e.getKey());
+            sum += price * e.getValue();
+        }
         return sum < 300 ? sum + 40 : sum;               // delivery fee below Rs 300
     }
 }
 
 class InMemoryOrderStore {                               // concern: persistence
     private final Map<Integer, Order> orders = new HashMap<>(); private int nextId = 1;
-    Order save(String customer, double total) {
+    Order save(String customer, int total) {
         Order o = new Order(nextId++, customer, total); orders.put(o.id(), o); return o;
     }
 }
@@ -185,7 +189,7 @@ class OrderService {                                     // coordinates, owns no
 ```
 
 ```output
-SMS to Asha: Order #1 confirmed, pay Rs 500.0
+SMS to Asha: Order #1 confirmed, pay Rs 500
 ERROR: restaurant closed
 ```
 

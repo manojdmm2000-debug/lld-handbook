@@ -340,7 +340,7 @@ A restaurant booking app sends confirmations by email, SMS or push, depending on
 <details>
 <summary>Show solution</summary>
 
-`Notifier.notify` is the fixed workflow; `createChannel()` is the factory method. The channel product carries its own `maxLength()`, so truncation rules stay with the type that owns them. `PushNotifier` was added without touching any existing class.
+`Notifier.send` is the fixed workflow; `createChannel()` is the factory method. The channel product carries its own `maxLength()`, so truncation rules stay with the type that owns them. `PushNotifier` was added without touching any existing class.
 
 ```java
 import java.util.*;
@@ -367,7 +367,7 @@ abstract class Notifier {
 
     protected abstract Channel createChannel();          // factory method
 
-    public final String notify(String recipient, String message) {
+    public final String send(String recipient, String message) {
         if (recipient.trim().isEmpty()) throw new IllegalArgumentException("no recipient");
         Channel channel = createChannel();
         String text = message.length() > channel.maxLength()
@@ -407,10 +407,10 @@ public class Main {
         byPreference.put("+91-98000-00001", new SmsNotifier());
         byPreference.put("ravi", new PushNotifier());
 
-        byPreference.forEach((to, notifier) -> System.out.println(notifier.notify(to, message)));
+        byPreference.forEach((to, notifier) -> System.out.println(notifier.send(to, message)));
 
         Notifier sms = byPreference.get("+91-98000-00001");
-        sms.notify("+91-98000-00002", "OTP 4821");
+        sms.send("+91-98000-00002", "OTP 4821");
         System.out.println("SMS notifier sent " + sms.sentCount() + " messages");
     }
 }

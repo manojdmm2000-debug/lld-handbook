@@ -157,6 +157,7 @@ class Order {
     private Rider rider;
 
     void add(MenuItem item, int qty) {
+        if (qty <= 0) throw new IllegalArgumentException("Quantity must be positive");
         if (status != OrderStatus.PLACED) throw new IllegalStateException("Order locked");
         lines.add(new OrderLine(item, qty));
     }
@@ -165,7 +166,11 @@ class Order {
         return sum < SMALL_ORDER_LIMIT ? sum + SMALL_ORDER_FEE : sum;
     }
     void startPreparing() { move(OrderStatus.PLACED, OrderStatus.PREPARING); }
-    void pickUp(Rider r) { move(OrderStatus.PREPARING, OrderStatus.PICKED_UP); rider = r; }
+    void pickUp(Rider r) {
+        Objects.requireNonNull(r, "rider");
+        move(OrderStatus.PREPARING, OrderStatus.PICKED_UP);
+        rider = r;
+    }
     void deliver() { move(OrderStatus.PICKED_UP, OrderStatus.DELIVERED); }
     void cancel() { move(OrderStatus.PLACED, OrderStatus.CANCELLED); }
 
@@ -257,7 +262,7 @@ The order owns its lines and its status, refers to a rider, and rider selection 
 | You need unit tests around rules | A single function of 30 lines covers the whole feature |
 | Several variants of a behaviour already exist or are planned | Variation is speculative ("we might need X someday") |
 
-The trade-off is upfront time and a few extra types against cheaper changes later. In the example, five small types replaced one map, and in return a fee change touches one method instead of a hunt through the codebase. Over-designing is a real cost too: each needless interface is one more file to read and one more indirection to debug. See [YAGNI (You Aren't Gonna Need It)](#yagni-you-arent-gonna-need-it).
+The trade-off is upfront time and a few extra types against cheaper changes later. In the example, seven small types replaced one map, and in return a fee change touches one method instead of a hunt through the codebase. Over-designing is a real cost too: each needless interface is one more file to read and one more indirection to debug. See [YAGNI (You Aren't Gonna Need It)](#yagni-you-arent-gonna-need-it).
 
 ## Real-world usage
 
@@ -358,7 +363,7 @@ class Member {
     String name() { return name; }
     boolean canBorrow() { return loans.size() < MAX_LOANS; }
     void addLoan(BookCopy c) { loans.add(c); }
-    void removeLoan(BookCopy c) { loans.remove(c); }
+    boolean removeLoan(BookCopy c) { return loans.remove(c); }
     List<String> loanIds() { return loans.stream().map(BookCopy::id).collect(Collectors.toList()); }
 }
 
@@ -369,7 +374,7 @@ class Library {
         member.addLoan(copy);
     }
     void giveBack(BookCopy copy, Member member) {
-        member.removeLoan(copy);
+        if (!member.removeLoan(copy)) throw new IllegalStateException(copy.id() + " is not on loan to " + member.name());
         copy.markReturned();
     }
 }

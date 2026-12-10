@@ -40,7 +40,7 @@ Once requirements are clear (see [requirement clarification](#requirement-clarif
 2. **Signatures** (2 to 4 minutes). Write the types and public method signatures. This is "code as a diagram": precise, and it compiles.
 3. **Code** (the rest). Fill in the method bodies, starting with the riskiest one, then walk through an example input.
 
-The ratio shifts with the problem. A hotel system might be 5, 4 and 30 minutes of the coding time; an LRU cache might be 0.5, 1 and 35. See [UML for interviews](#uml-for-interviews-time-bound-usage) for detailed time budgets.
+The ratio shifts with the problem. A hotel system might split its time 5, 4 and 30 minutes; an LRU cache might be 0.5, 1 and 35. See [UML for interviews](#uml-for-interviews-time-bound-usage) for detailed time budgets.
 
 ### Signatures are a diagram
 
@@ -374,12 +374,12 @@ Yes, briefly, when the problem has several entities, but as a private planning a
 
 You are asked to build an API rate limiter for a payments service: each client may make at most 3 requests, refilling at 1 request per second, and the limiter must be easy to unit-test. First decide whether to go UML first or code first and justify it in one sentence. Then write the signatures and the implementation, and show a deterministic run where a client is throttled and later allowed again.
 
-**Hint:** The structure is one class plus a clock; the difficulty is the refill arithmetic, and a fake clock makes the test deterministic.
+**Hint:** The structure is a small bucket class, a map of buckets and a clock; the difficulty is the refill arithmetic, and a fake clock makes the test deterministic.
 
 <details>
 <summary>Show solution</summary>
 
-Code first: there are only two types (a per-client token bucket and a clock), and the risk is in the refill arithmetic, so a diagram adds nothing that the signatures below do not already show. The clock is injected as a `LongSupplier` of milliseconds so tests advance time by hand instead of sleeping; refill uses whole tokens and moves the last-refill time forward only by the time it consumed, so fractional progress is not lost. See [rate limiter](#rate-limiter-token-bucket-leaky-bucket) for the algorithm in depth.
+Code first: there are only three small types (a per-client token bucket, the limiter that maps clients to buckets, and a clock), and the risk is in the refill arithmetic, so a diagram adds nothing that the signatures below do not already show. The clock is injected as a `LongSupplier` of milliseconds so tests advance time by hand instead of sleeping; refill uses whole tokens and moves the last-refill time forward only by the time it consumed, so fractional progress is not lost. See [rate limiter](#rate-limiter-token-bucket-leaky-bucket) for the algorithm in depth.
 
 ```java
 import java.util.*;

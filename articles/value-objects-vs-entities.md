@@ -36,7 +36,7 @@ The same real-world concept can be either, depending on the domain. An address i
 They are often underused. Developers pass around `String email`, `long amountPaise`, `int quantity`. Replacing those with small types like `Email`, `Money` and `Quantity`:
 
 - puts validation in one place (a `Quantity` can't be negative, an `Email` must contain `@`),
-- normalises once (an `Email` lower-cases its domain so comparisons work),
+- normalises once (an `Email` lower-cases its text so comparisons work),
 - adds behaviour where it belongs (`quantity.minus(other)` checks the units match),
 - makes method signatures self-documenting and prevents argument mix-ups (`transfer(Money, AccountId)` can't be called with arguments swapped),
 - gives safe sharing because they are [immutable](#immutability).
@@ -435,6 +435,6 @@ Rejected: amount cannot be negative
   {"q": "An entity's equals compares all fields, and the entity sits in a HashSet. Its quantity changes. What is the likely result?", "options": ["contains() may now return false for it", "The set re-sorts itself", "Nothing changes", "A ConcurrentModificationException"], "answer": 0, "why": "Its hash code changed, so the set looks in the wrong bucket."},
   {"q": "Why should a value object usually not have its own database primary key?", "options": ["Databases forbid it", "It makes queries slower", "Final classes cannot be saved", "It turns a description into an accidental entity shared by many owners"], "answer": 3, "why": "Shared rows create update anomalies; embedding the values in the owner keeps them independent."},
   {"q": "Entity IDs are assigned by the database on save, and equals compares IDs. What happens with two new, unsaved entities?", "options": ["They are always unequal", "They may compare as equal (both null) or throw, depending on equals", "The database assigns IDs immediately", "Java generates temporary IDs"], "answer": 1, "why": "Before saving, both IDs are null, so ID-based equality breaks unless IDs are assigned at creation."},
-  {"q": "A Booking value object needs to know its customer. What should it hold?", "options": ["A live Customer entity reference", "A copy of every Customer field", "A CustomerId value", "Nothing; look it up by name"], "answer": 2, "why": "Value objects refer to entities by ID values, which keeps them self-contained and immutable."}
+  {"q": "A ShippingLabel value object needs to know its customer. What should it hold?", "options": ["A live Customer entity reference", "A copy of every Customer field", "A CustomerId value", "Nothing; look it up by name"], "answer": 2, "why": "Value objects refer to entities by ID values, which keeps them self-contained and immutable."}
 ]
 ```

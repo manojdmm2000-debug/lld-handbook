@@ -53,13 +53,16 @@ Most of what feels like magic in frameworks and in the JDK is a pattern you can 
 First, the checkout fee logic as a single switch. Note that adding BNPL is impossible without editing `CheckoutService`.
 
 ```java
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+
 // Before: fee logic for every payment method lives in one switch.
 class CheckoutService {
-    double totalWithFee(String method, double amount) {
+    BigDecimal totalWithFee(String method, BigDecimal amount) {
         switch (method) {
-            case "CARD":   return amount + amount * 0.02;
+            case "CARD":   return amount.add(amount.multiply(new BigDecimal("0.02")));
             case "UPI":    return amount;
-            case "WALLET": return amount + 1.0;
+            case "WALLET": return amount.add(BigDecimal.ONE);
             default: throw new IllegalArgumentException("Unknown method " + method);
         }
     }
@@ -68,11 +71,12 @@ class CheckoutService {
 public class Main {
     public static void main(String[] args) {
         CheckoutService c = new CheckoutService();
+        BigDecimal amount = new BigDecimal("500.00");
         for (String m : new String[]{"CARD", "UPI", "WALLET"}) {
-            System.out.printf("%s -> %.2f%n", m, c.totalWithFee(m, 500.0));
+            System.out.println(m + " -> " + c.totalWithFee(m, amount).setScale(2, RoundingMode.HALF_UP));
         }
         try {
-            c.totalWithFee("BNPL", 500.0);
+            c.totalWithFee("BNPL", amount);
         } catch (IllegalArgumentException e) {
             System.out.println("Error: " + e.getMessage());
         }
@@ -90,26 +94,36 @@ Error: Unknown method BNPL
 Now with the [Strategy](#strategy) pattern. Each fee rule becomes an object implementing `FeePolicy`. The checkout service looks up a policy and delegates.
 
 ```java
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
 // After: Strategy pattern. Each fee rule is its own object.
-interface FeePolicy { double apply(double amount); }
+interface FeePolicy { BigDecimal apply(BigDecimal amount); }
 
-class CardFee implements FeePolicy   { public double apply(double a) { return a + a * 0.02; } }
-class UpiFee implements FeePolicy    { public double apply(double a) { return a; } }
-class WalletFee implements FeePolicy { public double apply(double a) { return a + 1.0; } }
+class CardFee implements FeePolicy {
+    public BigDecimal apply(BigDecimal a) { return a.add(a.multiply(new BigDecimal("0.02"))); }
+}
+class UpiFee implements FeePolicy {
+    public BigDecimal apply(BigDecimal a) { return a; }
+}
+class WalletFee implements FeePolicy {
+    public BigDecimal apply(BigDecimal a) { return a.add(BigDecimal.ONE); }
+}
 // Added later without touching CheckoutService:
-class BnplFee implements FeePolicy   { public double apply(double a) { return a + Math.max(10.0, a * 0.03); } }
+class BnplFee implements FeePolicy {
+    public BigDecimal apply(BigDecimal a) { return a.add(new BigDecimal("10.00").max(a.multiply(new BigDecimal("0.03")))); }
+}
 
 class CheckoutService {
     private final Map<String, FeePolicy> policies;
     CheckoutService(Map<String, FeePolicy> policies) { this.policies = policies; }
 
-    double totalWithFee(String method, double amount) {
+    BigDecimal totalWithFee(String method, BigDecimal amount) {
         FeePolicy p = policies.get(method);
         if (p == null) throw new IllegalArgumentException("Unknown method " + method);
-        return p.apply(amount);
+        return p.apply(amount).setScale(2, RoundingMode.HALF_UP);
     }
 }
 
@@ -122,10 +136,10 @@ public class Main {
         policies.put("BNPL", new BnplFee());
         CheckoutService c = new CheckoutService(policies);
         for (String m : policies.keySet()) {
-            System.out.printf("%s -> %.2f%n", m, c.totalWithFee(m, 500.0));
+            System.out.println(m + " -> " + c.totalWithFee(m, new BigDecimal("500.00")));
         }
         // Unit-testing one rule in isolation:
-        System.out.println("BNPL on 100 = " + new BnplFee().apply(100.0));
+        System.out.println("BNPL on 100 = " + new BnplFee().apply(new BigDecimal("100.00")));
     }
 }
 ```
@@ -135,7 +149,7 @@ CARD -> 510.00
 UPI -> 500.00
 WALLET -> 501.00
 BNPL -> 515.00
-BNPL on 100 = 110.0
+BNPL on 100 = 110.00
 ```
 
 Three concrete benefits show up in the output:

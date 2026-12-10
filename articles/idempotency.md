@@ -22,7 +22,7 @@ Formally, an operation `f` is idempotent when `f(f(x)) = f(x)`: applying it agai
 | `DELETE /cart/items/3` | Yes (effect-wise) | The item is gone either way; the second call may return 404 |
 | `POST /payments` | No | Each call creates a new charge |
 | `balance = balance + 100` | No | Applying it twice adds 200 |
-| `UPDATE ... SET balance = 600 WHERE version = 4` | Yes | The second run matches no row |
+| `UPDATE ... SET balance = 600, version = 5 WHERE version = 4` | Yes | The second run matches no row |
 
 ### Idempotent is not the same as safe
 
@@ -145,7 +145,9 @@ class CardNetwork {
 class IdempotencyStore {
     enum State { IN_PROGRESS, DONE }
     static final class Entry {
-        final PayRequest request; State state = State.IN_PROGRESS; PayResponse response;
+        final PayRequest request;
+        volatile PayResponse response;                 // read outside the store's lock in pay()
+        volatile State state = State.IN_PROGRESS;     // written after response, so DONE implies response is visible
         Entry(PayRequest request) { this.request = request; }
     }
     private final Map<String, Entry> entries = new HashMap<>();   // real systems: table + unique index + TTL
@@ -311,7 +313,7 @@ At least as long as any client could still retry, which includes offline mobile 
 The key is still in progress, so the retry cannot just replay a stored response. Because the service passed the same key (or a derived one) to the payment provider, it can query or re-send to the provider safely, learn that the charge exists, store that result and return it. Without a downstream key you would need manual reconciliation.
 
 **Q: Follow-up: can you make "add ₹100 to the wallet" idempotent without a separate key table?**
-Yes, by turning it into a conditional or keyed write. Either record each top-up as a ledger row with a unique `top_up_id` and derive the balance from the ledger, or use a conditional update such as "set balance to 600 where version is 4". In both cases a repeat is rejected by the database rather than applied twice.
+Yes, by turning it into a conditional or keyed write. Either record each top-up as a ledger row with a unique `top_up_id` and derive the balance from the ledger, or use a conditional update such as "set balance to 600 and version to 5 where version is 4". In both cases a repeat is rejected by the database rather than applied twice.
 
 **Q: Is an idempotent operation automatically safe to retry concurrently?**
 Not always. Two concurrent `PUT`s with different values are each idempotent, but their order decides the final state, so a delayed retry of an old `PUT` can overwrite a newer one. Conditional requests with `If-Match` and a version, or idempotency keys with fingerprints, close that gap.

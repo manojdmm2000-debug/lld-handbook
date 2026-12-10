@@ -42,7 +42,7 @@ Java has more than one flavour of class, and interviewers sometimes probe whethe
 
 | Kind | What it is | Typical use |
 |---|---|---|
-| Top-level class | Declared in its own file; `public` or package-private | Domain types like `Book`, `Order` |
+| Top-level class | Declared directly in a source file, not inside another class; `public` or package-private | Domain types like `Book`, `Order` |
 | Static nested class | Declared inside another class with `static`; no link to an outer instance | Helpers tightly tied to one class, such as a `Builder` |
 | Inner class | Non-static nested class; every instance holds a hidden reference to an outer instance | Iterators that read the outer collection's fields |
 | Local and anonymous class | Declared inside a method | One-off callbacks (mostly replaced by lambdas) |
@@ -398,7 +398,7 @@ S1 free again? true
 ```quiz
 [
   {"q": "Which is the strongest reason to make a class's fields private?", "options": ["It makes the code run faster", "It lets the class enforce its own invariants", "Java requires it for compilation", "It reduces memory usage"], "answer": 1, "why": "Only the class's own methods can change private state, so it alone controls whether the rules hold."},
-  {"q": "A Book stores both a boolean borrowed and a nullable dueDate. What is the main risk?", "options": ["Higher memory use", "Slower lookups", "Books cannot be serialized", "The two fields can disagree"], "answer": 3, "why": "Storing derived state twice lets the copies drift apart; deriving borrowed from dueDate removes the risk."},
+  {"q": "A Book stores both a boolean borrowed and a nullable dueDay. What is the main risk?", "options": ["Higher memory use", "Slower lookups", "Books cannot be serialized", "The two fields can disagree"], "answer": 3, "why": "Storing derived state twice lets the copies drift apart; deriving borrowed from dueDay removes the risk."},
   {"q": "Which type is the best fit for an immutable value class?", "options": ["An immutable ISBN value", "A shopping cart that items are added to", "A seat that moves from free to held to booked", "A connection pool"], "answer": 0, "why": "Immutable value classes suit values that never change; the others change state over time."},
   {"q": "A nested Iterator class never reads the outer list's fields. How should it be declared?", "options": ["As a public top-level class in the same file", "As a static nested class", "As an inner (non-static) class", "As an anonymous class"], "answer": 1, "why": "A static nested class avoids holding a hidden reference to the outer object, which can keep it alive unnecessarily."},
   {"q": "In a parking lot design, where does the rule 'a truck needs a large spot' belong?", "options": ["In a ParkingUtils static helper", "In the Main method", "In ParkingSpot, which knows its own size", "In the Ticket class"], "answer": 2, "why": "The rule depends on the spot's size, so the class that owns that data should decide whether a vehicle fits."}

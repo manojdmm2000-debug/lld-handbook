@@ -242,12 +242,12 @@ Trade-off: `final` everywhere on local variables adds visual noise for little ga
 - **Letting `this` escape from the constructor.** The final-field visibility guarantee only holds if no other thread sees the object before construction finishes. Fix: register listeners or start threads after construction.
 - **Making ORM entities or subclass-proxied services final.** Proxies need to subclass them. Fix: keep those classes and their proxied methods non-final.
 - **Working around effectively-final with mutable holders.** A one-element array inside a lambda brings back shared mutable state. Fix: restructure, for example with a stream reduction.
-- **Confusing `final`, `finally` and `finalize`.** Fix: remember they are a modifier, a block and a deprecated GC hook respectively.
+- **Confusing `final`, `finally` and `finalize`.** Fix: remember they are a modifier, a block and a GC hook (deprecated since Java 9) respectively.
 
 ## Interview questions
 
 **Q: What is the difference between `final`, `finally` and `finalize`?**
-`final` is a modifier that prevents reassignment, overriding or subclassing. `finally` is a block after `try` that runs whether or not an exception is thrown. `finalize` is a deprecated `Object` method once called by the GC before reclaiming an object.
+`final` is a modifier that prevents reassignment, overriding or subclassing. `finally` is a block after `try` that runs whether or not an exception is thrown. `finalize` is an `Object` method the GC may call before reclaiming an object; it is unreliable even in Java 8 and was deprecated in Java 9.
 
 **Q: Does a final `List` field make the list immutable?**
 No. It stops the field from pointing to another list, but `add` and `remove` still work. Copy it and wrap it with `Collections.unmodifiableList(new ArrayList<>(list))` for an unmodifiable list, and make the elements immutable too.

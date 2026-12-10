@@ -38,7 +38,7 @@ Convention over configuration does not remove decisions; it moves them into the 
 - **Maven and Gradle:** source code is expected in `src/main/java`, tests in `src/test/java`, resources in `src/main/resources`. A build file can be a few lines because the layout is assumed.
 - **`java.util.ServiceLoader`:** implementations of an interface are discovered because a file named after the interface, such as `META-INF/services/com.shop.PaymentMethod`, lists their class names. The file name is the convention; no central registry is edited.
 - **JDBC 4 driver loading:** `DriverManager` uses `ServiceLoader` to find drivers listed in `META-INF/services/java.sql.Driver`, so the old `Class.forName("...Driver")` line is no longer needed.
-- **`java.util.ResourceBundle`:** `ResourceBundle.getBundle("messages", Locale.FRANCE)` looks for `messages_fr_FR`, then `messages_fr`, then `messages`, purely by naming convention.
+- **`java.util.ResourceBundle`:** `ResourceBundle.getBundle("messages", Locale.FRANCE)` looks for `messages_fr_FR`, then `messages_fr`, then (after trying the default locale's names) the base `messages`, purely by naming convention.
 - **The `main` method:** the `java` launcher looks for `public static void main(String[] args)` by name and signature; nothing declares the entry point.
 - **JUnit:** JUnit 3 found test methods because their names started with `test`. JUnit 4 and 5 moved to the `@Test` annotation, which is a light form of configuration. Maven Surefire still uses a naming convention to pick test *classes*, by default those matching patterns such as `*Test` and `*Tests`.
 - **JavaBeans:** `getName()` / `setName()` define a property `name`; `java.beans.Introspector` derives properties from these names, and libraries such as Jackson rely on the same rule.
@@ -125,7 +125,7 @@ class CommandRouter {
         this.target = target;
         for (Method m : target.getClass().getMethods()) {
             if (!m.getName().startsWith(PREFIX)) continue;
-            if (m.getParameterCount() != 1)                                       // near-miss: fail loudly
+            if (m.getParameterCount() != 1 || m.getParameterTypes()[0] != String.class)  // near-miss: fail loudly
                 throw new IllegalStateException(m.getName() + " must take exactly one String");
             CommandName override = m.getAnnotation(CommandName.class);
             String name = override != null ? override.value()
@@ -216,6 +216,7 @@ final class ServerConfig {
         ServerConfig build() {                              // explicit values are still validated
             if (port < 1 || port > 65535) throw new IllegalArgumentException("bad port " + port);
             if (workerThreads < 1) throw new IllegalArgumentException("workerThreads must be at least 1");
+            if (timeoutSeconds < 1) throw new IllegalArgumentException("timeoutSeconds must be at least 1");
             return new ServerConfig(this);
         }
     }
@@ -246,7 +247,7 @@ If you introduce a convention in a codebase, treat it like an API:
 flowchart TD
     A[CommandRouter scans methods of ChatCommands] --> B{Name starts with cmd?}
     B -- No --> C[Ignore, e.g. formatTime]
-    B -- Yes --> H{Exactly one parameter?}
+    B -- Yes --> H{Exactly one String parameter?}
     H -- No --> I[Throw IllegalStateException]
     H -- Yes --> D{Has CommandName annotation?}
     D -- Yes --> E[Use annotation value]

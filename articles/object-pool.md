@@ -242,7 +242,7 @@ sequenceDiagram
         P->>D: new DbConnection()
         P-->>C: new connection
     else cap reached
-        P-->>C: wait, then timeout error
+        P-->>C: wait for a release, or timeout error
     end
     C->>D: query(sql)
     C->>P: release(connection)

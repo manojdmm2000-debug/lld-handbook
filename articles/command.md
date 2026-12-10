@@ -290,7 +290,8 @@ Trade-off in concrete terms: three buttons become a `Command` interface, three c
 
 - **Text editor or drawing tool:** `InsertText`, `DeleteText`, `MoveShape` commands with an `UndoManager` holding undo and redo stacks. This is the classic "design undo" follow-up.
 - **Elevator system:** hall and cabin button presses become `ElevatorRequest` commands placed in a queue that the controller processes, decoupling buttons from scheduling.
-- **Bank or ATM:** `Withdraw`, `Deposit`, and `Transfer` as commands gives you an audit log, retries keyed by a request ID, and reversal. **Vending machine and smart home:** buttons map to commands, so remapping a button is configuration.
+- **Bank or ATM:** `Withdraw`, `Deposit`, and `Transfer` as commands gives you an audit log, retries keyed by a request ID, and reversal.
+- **Vending machine and smart home:** buttons map to commands, so remapping a button is configuration.
 - **Task scheduler or job queue:** jobs are commands persisted to a queue and executed by workers.
 
 **What to say:** "Each user action becomes a `Command` object with `execute` and `undo`. The `Editor` is the invoker: it runs a command, pushes it to an undo stack, and clears the redo stack. Each command captures the state it needs when it executes, like the deleted text, so undo restores exactly what was there. Because the invoker only knows the interface, logging or permission checks go in one place for every action."

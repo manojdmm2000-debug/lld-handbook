@@ -272,6 +272,7 @@ class PercentSplit implements SplitStrategy {
         int total = 0;
         for (int p : percents.values()) total += p;
         if (total != 100) throw new IllegalArgumentException("percentages add to " + total + ", not 100");
+        if (!percents.keySet().equals(new LinkedHashSet<>(participants))) throw new IllegalArgumentException("percentages must name every participant");
         Map<User, Long> shares = new LinkedHashMap<>();
         long assigned = 0;
         for (User u : participants) {
@@ -368,6 +369,7 @@ class Group {
 
     Expense addExpense(String desc, User paidBy, long amount, List<User> participants, SplitStrategy strategy) {
         if (amount <= 0) throw new IllegalArgumentException("amount must be positive");
+        if (participants.isEmpty()) throw new IllegalArgumentException("an expense needs at least one participant");
         if (!members.contains(paidBy) || !members.containsAll(participants))
             throw new IllegalArgumentException("everyone must be a member of " + name);
         Map<User, Long> shares = strategy.split(amount, participants);
@@ -542,7 +544,7 @@ The invariant holds (nets sum to zero, no lost updates), and the result also exp
 Edge cases:
 
 - A total that does not divide evenly (1000.00 among 3): remainder paise assigned deterministically, sum verified.
-- Percentages that add to 99 or 101, or exact amounts that miss the total: rejected by the strategy.
+- Percentages that add to 99 or 101, percentages or exact amounts that do not name exactly the participants, or exact amounts that miss the total: rejected by the strategy.
 - A payer who is not a participant: allowed; every participant owes the payer their full share.
 - A participant or payer outside the group: rejected before any split runs.
 - Zero or negative amounts: rejected; refunds are modelled as a reversing expense, not a negative one.

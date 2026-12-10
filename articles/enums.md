@@ -185,7 +185,7 @@ Parsed: Rider is on the way
 
 Invalid names no longer compile, the transition table lives in one place, and `Order.moveTo` refuses anything the table doesn't allow. `EnumMap` keeps the dashboard in declaration order and is faster and more compact than a `HashMap`. Each constant passes its ETA to the constructor, so adding a `READY_FOR_PICKUP` status does not compile until someone decides its ETA; a `switch` statement elsewhere would have silently skipped it.
 
-The transitions are set in a `static` block rather than the constructor because, while each constant is being constructed, the constants declared after it do not exist yet, and Java forbids enum constructors from reading the enum's static fields. The static block runs after all constants are created. The `next` field is private and only read through `canMoveTo`, so no caller can alter the table.
+The transitions are set in a `static` block rather than the constructor because, while each constant is being constructed, the constants declared after it do not exist yet, and Java forbids enum constructors from reading the enum's static fields (other than compile-time constants). The static block runs after all constants are created. The `next` field is private and only read through `canMoveTo`, so no caller can alter the table.
 
 ## Diagram
 

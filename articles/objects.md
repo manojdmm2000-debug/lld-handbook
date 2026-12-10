@@ -121,7 +121,7 @@ final class Location {
         if (this == o) return true;
         if (!(o instanceof Location)) return false;
         Location l = (Location) o;
-        return Double.compare(lat, l.lat) == 0 && Double.compare(lng, l.lng) == 0 && label.equals(l.label);
+        return Double.compare(lat, l.lat) == 0 && Double.compare(lng, l.lng) == 0 && Objects.equals(label, l.label);
     }
     @Override public int hashCode() { return Objects.hash(lat, lng, label); }
     @Override public String toString() { return "Location[lat=" + lat + ", lng=" + lng + ", label=" + label + "]"; }
@@ -171,7 +171,7 @@ Rides from Home: 2
 Alias sees same ride: R1 Side gate
 ```
 
-Now a `Location` can't be edited in place; changing a pickup means pointing the ride at a new value. Because `Location` is a `final` class with `final` fields that overrides `equals` and `hashCode` to compare those fields, so two separately created "Home" locations count as the same map key. `Ride` keeps identity semantics: two rides are different even with the same pickup, and the alias `copyOfR1Ref` sees R1's change because it is the same ride.
+Now a `Location` can't be edited in place; changing a pickup means pointing the ride at a new value. Because `Location` is a `final` class with `final` fields that overrides `equals` and `hashCode` to compare those fields, two separately created "Home" locations count as the same map key. `Ride` keeps identity semantics: two rides are different even with the same pickup, and the alias `copyOfR1Ref` sees R1's change because it is the same ride.
 
 ## Diagram
 

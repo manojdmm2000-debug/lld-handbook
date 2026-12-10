@@ -77,57 +77,58 @@ Two virtual calls, two runtime types considered: **double dispatch**.
 ### Before: type checks in every calculator
 
 ```java
+import java.math.BigDecimal;
 import java.util.Arrays;
 import java.util.List;
 
 interface Item {}
 final class Book implements Item {
     private final String title;
-    private final double price;
-    Book(String title, double price) { this.title = title; this.price = price; }
+    private final BigDecimal price;   // money as BigDecimal, never double
+    Book(String title, BigDecimal price) { this.title = title; this.price = price; }
     public String title() { return title; }
-    public double price() { return price; }
+    public BigDecimal price() { return price; }
 }
 final class Electronics implements Item {
     private final String name;
-    private final double price;
+    private final BigDecimal price;
     private final double weightKg;
-    Electronics(String name, double price, double weightKg) {
+    Electronics(String name, BigDecimal price, double weightKg) {
         this.name = name; this.price = price; this.weightKg = weightKg;
     }
     public String name() { return name; }
-    public double price() { return price; }
+    public BigDecimal price() { return price; }
     public double weightKg() { return weightKg; }
 }
 final class Grocery implements Item {
     private final String name;
-    private final double price;
+    private final BigDecimal price;
     private final boolean perishable;
-    Grocery(String name, double price, boolean perishable) {
+    Grocery(String name, BigDecimal price, boolean perishable) {
         this.name = name; this.price = price; this.perishable = perishable;
     }
     public String name() { return name; }
-    public double price() { return price; }
+    public BigDecimal price() { return price; }
     public boolean perishable() { return perishable; }
 }
 
 class TaxCalculator {
-    double tax(Item item) {
+    BigDecimal tax(Item item) {
         // type checks everywhere; forget one and it silently falls through
-        if (item instanceof Book) return 0;
-        if (item instanceof Electronics) return ((Electronics) item).price() * 0.18;
-        if (item instanceof Grocery) return ((Grocery) item).price() * 0.05;
-        return 0;
+        if (item instanceof Book) return BigDecimal.ZERO;
+        if (item instanceof Electronics) return ((Electronics) item).price().multiply(new BigDecimal("0.18"));
+        if (item instanceof Grocery) return ((Grocery) item).price().multiply(new BigDecimal("0.05"));
+        return BigDecimal.ZERO;
     }
 }
 // ShippingCalculator, InvoicePrinter... would each repeat the same if-chain
 
 public class Main {
     public static void main(String[] args) {
-        List<Item> cart = Arrays.asList(new Book("Clean Code", 450),
-                new Electronics("Earbuds", 2000, 0.3), new Grocery("Milk", 60, true));
-        double tax = 0;
-        for (Item i : cart) tax += new TaxCalculator().tax(i);
+        List<Item> cart = Arrays.asList(new Book("Clean Code", new BigDecimal("450")),
+                new Electronics("Earbuds", new BigDecimal("2000"), 0.3), new Grocery("Milk", new BigDecimal("60"), true));
+        BigDecimal tax = BigDecimal.ZERO;
+        for (Item i : cart) tax = tax.add(new TaxCalculator().tax(i));
         System.out.printf("tax = %.2f%n", tax);
     }
 }
@@ -137,11 +138,12 @@ public class Main {
 tax = 363.00
 ```
 
-Each new operation repeats the `instanceof` chain, and the final `return 0` means a new `GiftCard` type is silently taxed at zero.
+Each new operation repeats the `instanceof` chain, and the final `return BigDecimal.ZERO` means a new `GiftCard` type is silently taxed at zero.
 
 ### After: one visitor per operation
 
 ```java
+import java.math.BigDecimal;
 import java.util.Arrays;
 import java.util.List;
 
@@ -150,33 +152,33 @@ interface Item { <R> R accept(ItemVisitor<R> v); }
 
 final class Book implements Item {
     private final String title;
-    private final double price;
-    Book(String title, double price) { this.title = title; this.price = price; }
+    private final BigDecimal price;
+    Book(String title, BigDecimal price) { this.title = title; this.price = price; }
     public String title() { return title; }
-    public double price() { return price; }
+    public BigDecimal price() { return price; }
     public <R> R accept(ItemVisitor<R> v) { return v.visitBook(this); }
 }
 final class Electronics implements Item {
     private final String name;
-    private final double price;
+    private final BigDecimal price;
     private final double weightKg;
-    Electronics(String name, double price, double weightKg) {
+    Electronics(String name, BigDecimal price, double weightKg) {
         this.name = name; this.price = price; this.weightKg = weightKg;
     }
     public String name() { return name; }
-    public double price() { return price; }
+    public BigDecimal price() { return price; }
     public double weightKg() { return weightKg; }
     public <R> R accept(ItemVisitor<R> v) { return v.visitElectronics(this); }
 }
 final class Grocery implements Item {
     private final String name;
-    private final double price;
+    private final BigDecimal price;
     private final boolean perishable;
-    Grocery(String name, double price, boolean perishable) {
+    Grocery(String name, BigDecimal price, boolean perishable) {
         this.name = name; this.price = price; this.perishable = perishable;
     }
     public String name() { return name; }
-    public double price() { return price; }
+    public BigDecimal price() { return price; }
     public boolean perishable() { return perishable; }
     public <R> R accept(ItemVisitor<R> v) { return v.visitGrocery(this); }
 }
@@ -188,16 +190,18 @@ interface ItemVisitor<R> {
     R visitGrocery(Grocery g);
 }
 
-class TaxVisitor implements ItemVisitor<Double> {
-    public Double visitBook(Book b) { return 0.0; }
-    public Double visitElectronics(Electronics e) { return e.price() * 0.18; }
-    public Double visitGrocery(Grocery g) { return g.price() * 0.05; }
+class TaxVisitor implements ItemVisitor<BigDecimal> {
+    public BigDecimal visitBook(Book b) { return BigDecimal.ZERO; }
+    public BigDecimal visitElectronics(Electronics e) { return e.price().multiply(new BigDecimal("0.18")); }
+    public BigDecimal visitGrocery(Grocery g) { return g.price().multiply(new BigDecimal("0.05")); }
 }
 
-class ShippingVisitor implements ItemVisitor<Double> {
-    public Double visitBook(Book b) { return 30.0; }
-    public Double visitElectronics(Electronics e) { return 50 + e.weightKg() * 100; }
-    public Double visitGrocery(Grocery g) { return g.perishable() ? 80.0 : 40.0; }
+class ShippingVisitor implements ItemVisitor<BigDecimal> {
+    public BigDecimal visitBook(Book b) { return new BigDecimal("30"); }
+    public BigDecimal visitElectronics(Electronics e) {   // 50 base plus 100 per kg
+        return new BigDecimal("50").add(BigDecimal.valueOf(e.weightKg()).multiply(new BigDecimal("100")));
+    }
+    public BigDecimal visitGrocery(Grocery g) { return new BigDecimal(g.perishable() ? "80" : "40"); }
 }
 
 class LabelVisitor implements ItemVisitor<String> {
@@ -207,15 +211,15 @@ class LabelVisitor implements ItemVisitor<String> {
 }
 
 public class Main {
-    static double sum(List<Item> cart, ItemVisitor<Double> v) {
-        double total = 0;
-        for (Item i : cart) total += i.accept(v);   // double dispatch
+    static BigDecimal sum(List<Item> cart, ItemVisitor<BigDecimal> v) {
+        BigDecimal total = BigDecimal.ZERO;
+        for (Item i : cart) total = total.add(i.accept(v));   // double dispatch
         return total;
     }
 
     public static void main(String[] args) {
-        List<Item> cart = Arrays.asList(new Book("Clean Code", 450),
-                new Electronics("Earbuds", 2000, 0.3), new Grocery("Milk", 60, true));
+        List<Item> cart = Arrays.asList(new Book("Clean Code", new BigDecimal("450")),
+                new Electronics("Earbuds", new BigDecimal("2000"), 0.3), new Grocery("Milk", new BigDecimal("60"), true));
 
         System.out.printf("tax      = %.2f%n", sum(cart, new TaxVisitor()));
         System.out.printf("shipping = %.2f%n", sum(cart, new ShippingVisitor()));
@@ -244,6 +248,7 @@ The visitors are stateless and return results, so one `TaxVisitor` can be shared
 When an operation is needed at only one or two call sites, a whole visitor class can feel heavy. Java 8 lambdas allow a compact variant: `Item` declares one `match` method that takes **one function per element type**, and each element calls the function for its own type. The compiler still forces every call site to supply all three cases, because the method has three required parameters.
 
 ```java
+import java.math.BigDecimal;
 import java.util.Arrays;
 import java.util.List;
 import java.util.function.Function;
@@ -256,9 +261,9 @@ interface Item {
 
 final class Book implements Item {
     private final String title;
-    private final double price;
-    Book(String title, double price) { this.title = title; this.price = price; }
-    double price() { return price; }
+    private final BigDecimal price;
+    Book(String title, BigDecimal price) { this.title = title; this.price = price; }
+    BigDecimal price() { return price; }
     public <R> R match(Function<Book, R> b, Function<Electronics, R> e, Function<Grocery, R> g) {
         return b.apply(this);
     }
@@ -266,9 +271,9 @@ final class Book implements Item {
 
 final class Electronics implements Item {
     private final String name;
-    private final double price;
-    Electronics(String name, double price) { this.name = name; this.price = price; }
-    double price() { return price; }
+    private final BigDecimal price;
+    Electronics(String name, BigDecimal price) { this.name = name; this.price = price; }
+    BigDecimal price() { return price; }
     public <R> R match(Function<Book, R> b, Function<Electronics, R> e, Function<Grocery, R> g) {
         return e.apply(this);
     }
@@ -276,9 +281,9 @@ final class Electronics implements Item {
 
 final class Grocery implements Item {
     private final String name;
-    private final double price;
-    Grocery(String name, double price) { this.name = name; this.price = price; }
-    double price() { return price; }
+    private final BigDecimal price;
+    Grocery(String name, BigDecimal price) { this.name = name; this.price = price; }
+    BigDecimal price() { return price; }
     public <R> R match(Function<Book, R> b, Function<Electronics, R> e, Function<Grocery, R> g) {
         return g.apply(this);
     }
@@ -286,14 +291,14 @@ final class Grocery implements Item {
 
 public class Main {
     public static void main(String[] args) {
-        List<Item> cart = Arrays.asList(new Book("Clean Code", 450),
-                new Electronics("Earbuds", 2000), new Grocery("Milk", 60));
-        double tax = 0;
+        List<Item> cart = Arrays.asList(new Book("Clean Code", new BigDecimal("450")),
+                new Electronics("Earbuds", new BigDecimal("2000")), new Grocery("Milk", new BigDecimal("60")));
+        BigDecimal tax = BigDecimal.ZERO;
         for (Item i : cart) {
-            tax += i.<Double>match(
-                    book -> 0.0,
-                    elec -> elec.price() * 0.18,
-                    food -> food.price() * 0.05);   // leave one out and it will not compile
+            tax = tax.add(i.<BigDecimal>match(
+                    book -> BigDecimal.ZERO,
+                    elec -> elec.price().multiply(new BigDecimal("0.18")),
+                    food -> food.price().multiply(new BigDecimal("0.05"))));   // leave one out and it will not compile
         }
         System.out.printf("tax = %.2f%n", tax);
     }

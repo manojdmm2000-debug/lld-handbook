@@ -35,7 +35,7 @@ Beyond spelling, Java has naming idioms that readers recognize instantly, and us
 
 - **Accessors.** The JavaBeans convention is `getPrice()` and `setPrice()`, with `isActive()` for booleans; the JDK's own `java.beans.Introspector` and libraries such as Jackson rely on it to discover properties. The code in this handbook is Java 8, so value classes use it: `Trip` has `getDistanceKm()` and `isDuringPeakHours()`. (Records, added in later Java versions, break the convention on purpose and generate `distanceKm()`; you will meet both styles.)
 - **Static factories.** `of` builds from parts (`EnumSet.of`, `LocalDate.of`, `Optional.of`), `from` converts from another type (`Instant.from`), `valueOf` converts and may cache (`Integer.valueOf`), `parse` reads text (`Integer.parseInt`, `Duration.parse`), and `newX` or `create` promise a fresh instance.
-- **Conversions.** `toX()` returns a new representation (`toString`, `toArray`, `Collectors.toList`); `asX()` returns a view backed by the original (`Arrays.asList`).
+- **Conversions.** `toX()` returns a new representation (`toString`, `toArray`, `LocalDateTime.toLocalDate`); `asX()` returns a view backed by the original (`Arrays.asList`).
 - **Interfaces.** Java does not prefix interfaces with `I`. Name the interface after the role (`PaymentGateway`) and the implementation after what makes it specific (`StripePaymentGateway`). A lone `PaymentGatewayImpl` usually means the interface was not needed yet.
 
 > **Interview tip:** In a machine-coding round, interviewers skim your class list before reading any method. A list like `ParkingLot`, `ParkingSpot`, `Ticket`, `FeeCalculator`, `EntryGate` already communicates the design. A list like `Manager`, `Helper`, `Data`, `Utils` communicates that you have not decided who does what.
@@ -141,6 +141,8 @@ The output is identical, which is the point: renaming is a pure readability refa
 - `calc(d, t, f)` became `fareFor(trip)`: the method name reads as a phrase at the call site, `calculator.fareFor(trip)`, and the three loose parameters became an immutable `Trip` value class whose fields and getters carry units (`getDistanceKm()`, `getDurationMinutes()`).
 - `f` became `duringPeakHours`, read through `isDuringPeakHours()`, a boolean that reads like a yes/no question.
 - Magic numbers became named constants. A product manager's "change the surge" now maps to a text search for `PEAK_SURGE_MULTIPLIER`.
+
+The fare is still a `double` only so that the output stays identical to the original; production pricing code would hold money in a `Money` type or `BigDecimal`, as the "Names versus types" section above suggests.
 
 Modern IDEs rename safely across the whole project (Shift+F6 in IntelliJ IDEA, F2 in VS Code with the Java extension), so there is no excuse for keeping a bad name once you notice it. Names are only the first step; [Code Readability](#code-readability) covers structure and layout.
 
@@ -257,7 +259,7 @@ A library system has this late-fee code: `class LibHelper { static double chk(St
 <details>
 <summary>Show solution</summary>
 
-`LibHelper.chk` becomes `LateFeeCalculator.lateFeeFor(Loan)`. The `"B"` string becomes `ItemType.BOOK`, which owns its `dailyLateFee`, so adding a new item type no longer means editing a ternary. The flag `p` becomes the `premiumMember` field, read through `isPremiumMember()`, and 14, 0.5 and 500 become named constants.
+`LibHelper.chk` becomes `LateFeeCalculator.lateFeeFor(Loan)`. The `"B"` string becomes `ItemType.BOOK`, which owns its `dailyLateFee`, so adding a new item type no longer means editing a ternary. The flag `p` becomes the `premiumMember` field, read through `isPremiumMember()`, and 14, 0.5 and 500 become named constants. The fee stays a `double` only because the task is to keep every result unchanged; new code would use a money type.
 
 ```java
 import java.util.Arrays;

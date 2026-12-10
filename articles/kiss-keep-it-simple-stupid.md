@@ -61,7 +61,7 @@ public class Main {
     public static void main(String[] args) {
         PricingEngine engine = new PricingEngine();
         engine.register(new Rule(10, t -> t.seat().equals("RECLINER"), p -> p + 150));
-        engine.register(new Rule(20, Ticket::matinee, p -> p * 0.8));
+        engine.register(new Rule(20, Ticket::matinee, p -> p * 80 / 100));
         engine.register(new Rule(30, Ticket::student, p -> p - 30));
         engine.register(new Rule(40, t -> true, p -> Math.max(p, 100)));
 
@@ -83,13 +83,13 @@ final class Ticket {
 final class Rule {
     private final int priority;
     private final Predicate<Ticket> when;
-    private final DoubleUnaryOperator apply;
-    Rule(int priority, Predicate<Ticket> when, DoubleUnaryOperator apply) {
+    private final LongUnaryOperator apply;
+    Rule(int priority, Predicate<Ticket> when, LongUnaryOperator apply) {
         this.priority = priority; this.when = when; this.apply = apply;
     }
     int priority() { return priority; }
     Predicate<Ticket> when() { return when; }
-    DoubleUnaryOperator apply() { return apply; }
+    LongUnaryOperator apply() { return apply; }
 }
 
 class PricingEngine {
@@ -100,20 +100,20 @@ class PricingEngine {
         rules.sort(Comparator.comparingInt(Rule::priority));
     }
 
-    double price(Ticket t, double base) {
+    long price(Ticket t, long base) {          // whole rupees
         return rules.stream()
                 .filter(r -> r.when().test(t))
                 .map(Rule::apply)
-                .reduce(DoubleUnaryOperator.identity(), DoubleUnaryOperator::andThen)
-                .applyAsDouble(base);
+                .reduce(LongUnaryOperator.identity(), LongUnaryOperator::andThen)
+                .applyAsLong(base);
     }
 }
 ```
 
 ```output
-200.0
-250.0
-100.0
+200
+250
+100
 ```
 
 Nothing here is wrong, but the order of rules matters (surcharge before discount, floor last) and that order is hidden in priority numbers. Swap 20 and 10 and recliner matinee tickets change price silently. The fourth rule, a minimum price, is easy to miss because it looks like every other rule. Here is the same behaviour written plainly.
@@ -140,18 +140,19 @@ final class Ticket {
 }
 
 class TicketPricer {
-    private static final double RECLINER_SURCHARGE = 150;
-    private static final double MATINEE_FACTOR = 0.8;
-    private static final double STUDENT_DISCOUNT = 30;
-    private static final double MINIMUM_PRICE = 100;
+    // all amounts in whole rupees
+    private static final long RECLINER_SURCHARGE = 150;
+    private static final long MATINEE_PERCENT = 80;
+    private static final long STUDENT_DISCOUNT = 30;
+    private static final long MINIMUM_PRICE = 100;
 
-    double price(Ticket ticket, double basePrice) {
-        double price = basePrice;
+    long price(Ticket ticket, long basePrice) {
+        long price = basePrice;
         if (ticket.seat() == Seat.RECLINER) {
             price += RECLINER_SURCHARGE;
         }
         if (ticket.matinee()) {
-            price *= MATINEE_FACTOR;
+            price = price * MATINEE_PERCENT / 100;
         }
         if (ticket.student()) {
             price -= STUDENT_DISCOUNT;
@@ -162,9 +163,9 @@ class TicketPricer {
 ```
 
 ```output
-200.0
-250.0
-100.0
+200
+250
+100
 ```
 
 The output is identical. The second version reads top to bottom in the order the rules apply, names every number, and can be explained to a product manager line by line. A unit test failure points at one line. The `Seat` enum also removes the string comparison that a typo could break.
@@ -183,7 +184,7 @@ KISS applies to class design, not just methods. In an LLD interview, a parking l
 classDiagram
     class TicketPricer {
         -RECLINER_SURCHARGE
-        -MATINEE_FACTOR
+        -MATINEE_PERCENT
         -STUDENT_DISCOUNT
         -MINIMUM_PRICE
         +price()

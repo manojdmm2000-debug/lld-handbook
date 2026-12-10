@@ -232,7 +232,7 @@ classDiagram
     Main ..> Split : uses
 ```
 
-The right-sized design has one interface with the two required implementations; `Main` depends only on `Split`, and a future `PercentSplit` would be one more box under `Split`.
+The right-sized design has one interface with the two required implementations; `Main` creates them directly and calls both through `shares`, and a future `PercentSplit` would be one more box under `Split`.
 
 ## When to use it and when not to
 
@@ -342,18 +342,18 @@ enum VehicleType {
 
 class Tariff {
     private final int freeMinutes;
-    private final int dailyCapHours;
+    private final int maxBillableHours;
 
-    Tariff(int freeMinutes, int dailyCapHours) {
+    Tariff(int freeMinutes, int maxBillableHours) {
         this.freeMinutes = freeMinutes;
-        this.dailyCapHours = dailyCapHours;
+        this.maxBillableHours = maxBillableHours;
     }
 
     int fee(VehicleType type, int minutesParked) {
         if (minutesParked < 0) throw new IllegalArgumentException("minutes cannot be negative: " + minutesParked);
         if (minutesParked <= freeMinutes) return 0;
         int billableHours = (minutesParked + 59) / 60;                 // any started hour is charged
-        return Math.min(billableHours, dailyCapHours) * type.ratePerHour;
+        return Math.min(billableHours, maxBillableHours) * type.ratePerHour;
     }
 }
 ```

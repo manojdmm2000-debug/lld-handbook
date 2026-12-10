@@ -352,7 +352,7 @@ You are designing the logger for a ride-booking backend. Logs must be written to
 <details>
 <summary>Show solution</summary>
 
-`Logger` holds a `LogFormat`, a `LogSink` and a minimum `Level`. Two formats and two sinks cover four combinations with four small classes, and a fifth format would add one class, not two. The test sink records lines so assertions need no console capture.
+`Logger` holds a `LogFormat`, a `LogSink` and a minimum `Level`. Two formats and two sinks cover four combinations with four small classes, and a third format would add one class, not one subclass per sink. The test sink records lines so assertions need no console capture.
 
 ```java
 import java.util.*;

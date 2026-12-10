@@ -233,7 +233,7 @@ Trade-offs: CAS code avoids blocking and deadlock but is harder to get right onc
 - `java.util.concurrent.ConcurrentHashMap` (see [Concurrent Collections](#concurrent-collections)) uses CAS to insert into empty bins and to update its size counters, which are striped in the same spirit as `LongAdder`.
 - `ConcurrentLinkedQueue` is a CAS-based lock-free queue (the Michael-Scott algorithm, per its Javadoc).
 - `ReentrantLock`, `Semaphore` and `CountDownLatch` are built on `AbstractQueuedSynchronizer`, whose `state` field is updated with CAS.
-- Micrometer and other metrics libraries commonly back counters with `LongAdder` or `DoubleAdder` for low-contention increments.
+- Micrometer and other metrics libraries commonly back counters with `LongAdder` or `DoubleAdder` so increments stay cheap under heavy contention.
 - JPA's `@Version` optimistic locking applies the same compare-then-write idea at the database level: an `UPDATE ... WHERE version = ?` that affects zero rows is a failed CAS.
 
 ## In an LLD interview

@@ -233,7 +233,7 @@ classDiagram
     class Playlist {
         -List tracks
         +iterator() Iterator
-        +byArtist(String a) Iterable
+        ~byArtist(String a) Iterable
     }
     class PlayableIterator {
         -int cursor
@@ -252,7 +252,7 @@ The playlist only creates iterators, and each iterator owns its own cursor and f
 
 | Use a custom iterator when | Avoid it when |
 |---|---|
-| You must hide internal storage but let callers loop | You can simply return an unmodifiable view (`List.copyOf`, `Collections.unmodifiableList`) |
+| You must hide internal storage but let callers loop | You can simply return an unmodifiable view (`Collections.unmodifiableList`) |
 | There is a traversal rule every caller would repeat | A `Stream` with `filter` expresses the rule more clearly |
 | Data is lazy or paged (API pages, DB cursors) | The data is tiny and already in a standard collection |
 | You need several traversal orders over one structure (tree in-order and level-order) | You would be re-implementing what `ArrayList` already gives you |

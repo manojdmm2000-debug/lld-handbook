@@ -243,8 +243,8 @@ classDiagram
         +settleReturn(loan) int
     }
     class Loan {
-        +memberId String
-        +dueDate LocalDate
+        -memberId String
+        -dueDate LocalDate
     }
     class Notifier {
         <<interface>>
@@ -280,7 +280,7 @@ Concrete trade-offs: designing for testability added one interface and two const
 
 - **`java.time.Clock`** (Java 8) exists largely for testability: `Clock.fixed(...)` and `Clock.offset(...)` let tests control "now", and every `now(Clock)` factory in `java.time` accepts one.
 - **JUnit 5** (JUnit Jupiter) provides `@Test`, `@BeforeEach`, `@ParameterizedTest`, `assertThrows` and `@Nested`, and creates a new test class instance for each test method by default so tests do not share fields.
-- **Mockito** creates mocks with `mock(...)` or `@Mock`, stubs with `when(...).thenReturn(...)`, and checks interactions with `verify(...)`. Since Mockito 5 the inline mock maker is the default, so final classes can be mocked without extra configuration.
+- **Mockito** creates mocks with `mock(...)` or `@Mock`, stubs with `when(...).thenReturn(...)`, and checks interactions with `verify(...)`. Since Mockito 5 (which needs Java 11) the inline mock maker is the default, so final classes can be mocked without extra configuration; on Java 8, Mockito 4 gets the same ability from the `mockito-inline` artifact.
 - **`java.util.Random` with a seed** is specified to produce the same sequence for the same seed, so injecting `new Random(42)` makes shuffles, random tie-breaks and simulated failures repeatable in tests.
 - **Testcontainers** starts real databases or brokers in Docker for integration tests, covering what unit tests replace with fakes.
 
@@ -288,7 +288,7 @@ Concrete trade-offs: designing for testability added one interface and two const
 
 Testability is how an interviewer checks whether your design is really decoupled.
 
-- **Rate limiter:** a token bucket that reads `System.currentTimeMillis()` cannot be tested without sleeping. Pass a `Clock` or a time supplier so a test can move time forward by 500 ms and assert that exactly one token was refilled.
+- **Rate limiter:** a token bucket that reads `System.currentTimeMillis()` cannot be tested without sleeping. Pass a `Clock` or a time supplier so a test can move time forward by 500 ms and assert exactly how many tokens were refilled.
 - **Cab booking:** the fare calculator depends on time of day (night surcharge) and a surge source. Inject both, as in the practice below, so the 22:00 boundary and a 2x surge are each one short test.
 - **Parking lot or hotel check-out:** the fee depends on entry and exit times, and payment goes through a gateway. Inject a `Clock` and a `PaymentGateway` interface; tests use a fake gateway that can be told to fail, which exercises the error path without real money.
 
@@ -349,9 +349,11 @@ A cab booking app computes fares as a base of 50 plus 10 per km. Between 22:00 a
 <details>
 <summary>Show solution</summary>
 
-`FareCalculator` takes a `Clock` and a `SurgeSource` through its constructor, so each test pins the time and supplies its own surge stub as a lambda. The boundary tests at 21:59 and 22:00 catch the most common off-by-one bug in time windows, and the small `assertThrows` helper covers the error path.
+`FareCalculator` takes a `Clock` and a `SurgeSource` through its constructor, so each test pins the time and supplies its own surge stub as a lambda. The boundary tests at 21:59 and 22:00 catch the most common off-by-one bug in time windows, and the small `assertThrows` helper covers the error path. The fare is computed in `BigDecimal`, so rounding down to whole rupees never suffers from binary floating-point error.
 
 ```java
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.*;
 import java.util.*;
 
@@ -367,24 +369,24 @@ public class Main {
 
     // ---------- tests ----------
     static void dayFare() {
-        FareCalculator calc = new FareCalculator(clockAt("10:00"), zone -> 1.0);
+        FareCalculator calc = new FareCalculator(clockAt("10:00"), zone -> BigDecimal.ONE);
         assertEquals(150L, calc.fareInRupees("BLR-central", 10));
     }
     static void nightBoundary() {
-        FareCalculator calc = new FareCalculator(clockAt("22:00"), zone -> 1.0);
+        FareCalculator calc = new FareCalculator(clockAt("22:00"), zone -> BigDecimal.ONE);
         assertEquals(187L, calc.fareInRupees("BLR-central", 10));
     }
     static void justBeforeNight() {
-        FareCalculator calc = new FareCalculator(clockAt("21:59"), zone -> 1.0);
+        FareCalculator calc = new FareCalculator(clockAt("21:59"), zone -> BigDecimal.ONE);
         assertEquals(150L, calc.fareInRupees("BLR-central", 10));
     }
     static void surgeApplied() {
-        SurgeSource stub = zone -> zone.equals("airport") ? 2.0 : 1.0;
+        SurgeSource stub = zone -> zone.equals("airport") ? new BigDecimal("2") : BigDecimal.ONE;
         FareCalculator calc = new FareCalculator(clockAt("10:00"), stub);
         assertEquals(300L, calc.fareInRupees("airport", 10));
     }
     static void rejectsNegativeDistance() {
-        FareCalculator calc = new FareCalculator(clockAt("10:00"), zone -> 1.0);
+        FareCalculator calc = new FareCalculator(clockAt("10:00"), zone -> BigDecimal.ONE);
         assertThrows(IllegalArgumentException.class, () -> calc.fareInRupees("BLR-central", -1));
     }
 
@@ -408,12 +410,12 @@ public class Main {
 }
 
 // ---------- production code ----------
-interface SurgeSource { double multiplierFor(String zone); }
+interface SurgeSource { BigDecimal multiplierFor(String zone); }
 
 class FareCalculator {
     static final int BASE_FARE = 50, PER_KM = 10;
     static final LocalTime NIGHT_START = LocalTime.of(22, 0), NIGHT_END = LocalTime.of(6, 0);
-    static final double NIGHT_MULTIPLIER = 1.25;
+    static final BigDecimal NIGHT_MULTIPLIER = new BigDecimal("1.25");
     private final Clock clock;
     private final SurgeSource surge;
 
@@ -421,9 +423,9 @@ class FareCalculator {
 
     long fareInRupees(String zone, int distanceKm) {
         if (distanceKm < 0) throw new IllegalArgumentException("distance must not be negative");
-        double fare = BASE_FARE + PER_KM * distanceKm;
-        if (isNight(LocalTime.now(clock))) fare *= NIGHT_MULTIPLIER;
-        return (long) Math.floor(fare * surge.multiplierFor(zone));
+        BigDecimal fare = BigDecimal.valueOf(BASE_FARE + PER_KM * distanceKm);
+        if (isNight(LocalTime.now(clock))) fare = fare.multiply(NIGHT_MULTIPLIER);
+        return fare.multiply(surge.multiplierFor(zone)).setScale(0, RoundingMode.FLOOR).longValueExact();
     }
 
     private boolean isNight(LocalTime t) { return !t.isBefore(NIGHT_START) || t.isBefore(NIGHT_END); }
