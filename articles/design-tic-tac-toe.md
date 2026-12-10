@@ -163,7 +163,9 @@ sequenceDiagram
     participant S as MoveStrategy
     participant B as Board
     participant W as WinTracker
-    G->>P: current()
+    G->>G: current()
+    G->>P: strategy
+    P-->>G: MoveStrategy
     G->>S: nextCell(board)
     S-->>G: (2, 0)
     G->>G: check status and turn
@@ -483,7 +485,7 @@ Edge cases to mention:
 - **Move after a win or draw:** rejected with the final status.
 - **Win on the last cell:** must be reported as a win, not a draw. That is why the win check runs before `isFull`.
 - **Both diagonals through the centre:** on odd N the centre cell updates both diagonal counters.
-- **N = 1 or 2:** refused in the `Board` constructor; a 2×2 game is won by whoever moves second, which is not a game.
+- **N = 1 or 2:** refused in the `Board` constructor; a 2×2 game is always won by whoever moves first (any two cells share a line), which is not a game.
 - **Same symbol for both players:** refused in the `Game` constructor.
 
 ## Follow-ups interviewers ask

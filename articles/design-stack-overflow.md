@@ -219,15 +219,16 @@ abstract class Post {
     private final Map<User, VoteType> votes = new HashMap<>();   // one entry per voter: no duplicates possible
     private final List<Comment> comments = new ArrayList<>();
     Post(long id, User author, String body) { this.id = id; this.author = author; this.body = body; }
-    VoteType voteOf(User u) { return votes.get(u); }
-    void putVote(User u, VoteType v) { votes.put(u, v); }
-    int score() {
+    // Locked on the post, the same monitor the service holds for check-and-record, so readers such as searchByTag are safe.
+    synchronized VoteType voteOf(User u) { return votes.get(u); }
+    synchronized void putVote(User u, VoteType v) { votes.put(u, v); }
+    synchronized int score() {
         int s = 0;
         for (VoteType v : votes.values()) s += v == VoteType.UP ? 1 : -1;
         return s;
     }
-    void addComment(Comment c) { comments.add(c); }
-    int commentCount() { return comments.size(); }
+    synchronized void addComment(Comment c) { comments.add(c); }
+    synchronized int commentCount() { return comments.size(); }
     abstract String label();
 }
 

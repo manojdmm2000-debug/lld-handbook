@@ -324,7 +324,10 @@ class IdleState implements MachineState {
 class SelectingState implements MachineState {
     public String name() { return "Selecting"; }
     public MachineState select(CoffeeMachine m, String drink) { m.choose(drink); return this; }
-    public MachineState insert(CoffeeMachine m, int amount) { return m.acceptMoney(amount) ? new PaidState() : this; }
+    public MachineState insert(CoffeeMachine m, int amount) {
+        if (m.acceptMoney(amount)) return new PaidState();
+        return m.hasSelection() ? this : new IdleState();   // a failed reservation refunded and cleared the selection
+    }
     public MachineState cancel(CoffeeMachine m) { m.refundAll(); return new IdleState(); }
 }
 
@@ -372,6 +375,7 @@ class CoffeeMachine {
     public synchronized void finishMaintenance() { state = state.finishMaintenance(this); }
 
     Inventory inventory() { return inventory; }
+    boolean hasSelection() { return selected != null; }
 
     boolean choose(String drink) {
         Recipe r = menu.get(drink);
@@ -657,7 +661,7 @@ That machine takes payment in one call, so there are no phases between calls. Th
 Both sessions could see enough milk for one more drink and both start it. Making check-and-hold a single atomic operation in `Inventory.reserve` means only one succeeds; the other session refunds. Per-ingredient locks would also work but need a fixed lock order to avoid deadlock, so one inventory lock is simpler.
 
 **Q: Follow-up: how would you avoid alert storms when milk is low?**
-Make the alert edge-triggered: raise it when the level crosses below the threshold, remember that it was raised, and re-arm only when a refill brings the level back above. The demo shows one alert for milk even though two later drinks took it lower.
+Make the alert edge-triggered: raise it when the level crosses below the threshold, remember that it was raised, and re-arm only when a refill brings the level back above. The demo shows one alert for milk even though the masala tea later took it lower.
 
 **Q: Follow-up: a customer wants an extra shot. Decorator or data?**
 Data. An extra shot changes bean and water quantities and the price, which is a derived recipe. Decorator would be justified if add-ons changed the brewing behaviour itself, and even then it would wrap the process, not the recipe.

@@ -568,7 +568,7 @@ Edge cases to mention:
 
 ## Follow-ups interviewers ask
 
-**1. "Keep the six-seater for walk-ins until 30 minutes before."** A new `TableAssignmentStrategy` that excludes protected tables unless the start is near. `ReservationBook` does not change.
+**1. "Keep the six-seater for walk-ins until 30 minutes before."** A new `TableAssignmentStrategy` that keeps large tables away from smaller parties. The sketch below has the size rule only; the 30-minute window also needs the booking's start time, so `choose` gains a `start` parameter, a one-line change at its single call site in `ReservationBook`.
 
 ```java
 class ProtectLargeTablesStrategy implements TableAssignmentStrategy {

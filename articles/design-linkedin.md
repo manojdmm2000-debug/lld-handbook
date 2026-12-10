@@ -619,7 +619,7 @@ Edge cases to mention:
 
 **1. "Add Follow, without mutual consent."** A second, directed relation, kept apart from connections: `Map<Member, Set<Member>> following`. `FeedService` reads the union of connections and followed members. `ConnectionService` and the degree search do not change, because degree is defined on connections only.
 
-**2. "Expire invitations after 30 days."** Add an `EXPIRED` constant to `RequestState` and a sweeper that calls `expire()` on old pending requests, which only `PENDING` overrides. Nothing outside the enum and the sweeper changes.
+**2. "Expire invitations after 30 days."** Add an `EXPIRED` constant to `RequestState` with an `expire()` transition that only `PENDING` overrides, and a sweeper that expires old pending requests through a new synchronized `ConnectionService.expire(r)`, which also removes them from `pending`. `ConnectionRequest` gains a one-line `expire()`; the graph, profiles and feed do not change.
 
 ```java
 enum RequestState {
@@ -658,7 +658,7 @@ enum RequestState {
 BFS explores the graph level by level, so the first time it reaches the target the depth is the shortest path length, which is the degree. DFS can reach the target first through a long path and would have to keep searching to find the shortest one. BFS also makes a depth cap natural: stop after level 3.
 
 **Q: How does the State pattern help with connection requests?**
-Each state decides what accept, decline and withdraw mean. Only Pending allows them; the terminal states refuse. Illegal transitions such as accepting a withdrawn invitation fail in one place, and adding a state such as Expired touches only the enum.
+Each state decides what accept, decline and withdraw mean. Only Pending allows them; the terminal states refuse. Illegal transitions such as accepting a withdrawn invitation fail in one place, and the transition rules for a new state such as Expired live only in the enum.
 
 **Q: Why keep `ConnectionRequest` separate from the graph edge?**
 They have different lifecycles. Requests can be declined, withdrawn or expire, and are kept for history and abuse detection; an edge exists only once both people agree. Separating them keeps the graph free of half-agreed relationships.

@@ -445,7 +445,7 @@ public class Main {
   states: COMPLETED COMPLETED COMPLETED CANCELLED CANCELLED
 ```
 
-R1's fare is Rs 50 base + 10 km at Rs 12 + 25 minutes at Rs 1.50 = Rs 207.50. At the stadium, R2 takes the only sedan, so R3 sees zero supply (2x) and R4 sees zero supply and two waiting requests (2x). When R2 completes, `serveWaiting` gives D4 to R3, the oldest waiting ride. R3 pays Rs 232.00, twice R2's fare for the same trip, because its quote was locked at request time. R4 cancels free because it never left REQUESTED; R5 pays the flat fee because a driver was already on the way.
+R1's fare is Rs 50 base + 10 km at Rs 12 + 25 minutes at Rs 1.50 = Rs 207.50. At the stadium, R2 takes the only sedan, so R3 sees zero supply (2x) and R4 sees zero supply and a demand of two, the waiting R3 plus itself (2x). When R2 completes, `serveWaiting` gives D4 to R3, the oldest waiting ride. R3 pays Rs 232.00, twice R2's fare for the same trip, because its quote was locked at request time. R4 cancels free because it never left REQUESTED; R5 pays the flat fee because a driver was already on the way.
 
 > **Watch out:** Never mark a driver busy by setting a field after you have chosen them ("if free then busy = true"). Two requests can both read "free". The claim must be a single compare-and-set, and the code that wins it is responsible for releasing it on every path that does not end in an accepted ride.
 

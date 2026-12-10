@@ -365,7 +365,7 @@ class OrderService {
         if (coupon != null) {
             DiscountStrategy d = coupons.get(coupon);
             if (d == null) throw new ShopException("unknown coupon " + coupon);
-            discount = d.discount(subtotal);
+            discount = Math.min(d.discount(subtotal), subtotal);           // a total never goes negative
         }
         inventory.reserve(lines);                                            // 1. hold stock (may throw)
         Order order = new Order("ORD-" + (++seq), cart.customer, lines, subtotal, discount);
@@ -561,7 +561,7 @@ Edge cases to mention:
 
 - **Empty cart:** refused before any side effect.
 - **Unknown or inapplicable coupon:** refused with a reason before reserving stock.
-- **Discount larger than the subtotal:** clamp with `Math.min(discount, subtotal)` in checkout so a total can never go negative.
+- **Discount larger than the subtotal:** checkout clamps with `Math.min(discount, subtotal)` so a total can never go negative.
 - **Price changed after adding to cart:** the order uses the price at checkout and snapshots it; show the new price before payment.
 - **Payment declined:** release the reservation, cancel the order; a retry is a new order with a new key.
 - **Payment reply lost:** retry `charge` with the same order id; the gateway returns the original answer.
@@ -640,7 +640,7 @@ Add a **15-minute reservation expiry** for orders awaiting an asynchronous payme
 <details>
 <summary>Show solution</summary>
 
-`ExpiringInventory` keeps on-hand counts and a map of holds by order id. Every public method first sweeps holds whose expiry has passed, so availability is always computed from live holds only. `confirm` removes the hold and commits the stock if the hold is still present, and returns `false` if it has expired. A `MutableClock` moves time forward in the test.
+`ExpiringInventory` keeps on-hand counts and a map of holds by order id. `available`, `hold` and `confirm` first sweep holds whose expiry has passed, so availability is always computed from live holds only. `confirm` removes the hold and commits the stock if the hold is still present, and returns `false` if it has expired. A `MutableClock` moves time forward in the test.
 
 ```java
 import java.time.*;

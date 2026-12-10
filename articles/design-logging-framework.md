@@ -188,7 +188,7 @@ sequenceDiagram
     L->>L: new LogEvent(clock time, thread, ...)
     L->>AU: append(event) via safeAppend
     AU->>AU: ThresholdFilter WARN passes, JSON line stored
-    L->>P: additive, so walk to parent
+    L->>P: additive, so walk up (shop has no appenders) to root
     P->>CO: append(event) via safeAppend
     CO->>CO: DenyKeywordFilter passes
     CO->>F: format(event)

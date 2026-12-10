@@ -145,7 +145,7 @@ classDiagram
 
 **Atomic counter with compare-and-set, in `Tier.tryTake`.** The available count is an `AtomicInteger`. `tryTake` reads the count, refuses if it is smaller than the quantity, and otherwise tries to swap it for `count - qty`; if another thread changed it first, it reads again. The count can never go below zero, a request for 3 never takes 2, and no thread ever blocks. Under thousands of buyers this beats a lock, and it maps directly to a database conditional update (`available = available - 3 where available >= 3`). See [Atomic Operations and CAS](#atomic-operations-and-cas).
 
-**Idempotency key, in `TicketingService.request`.** Results are stored in a `ConcurrentHashMap` keyed by the client's request id, filled with `computeIfAbsent`. The first call runs the work; any concurrent or later call with the same id gets that same result without running it again.  See [Idempotency](#idempotency).
+**Idempotency key, in `TicketingService.request`.** Results are stored in a `ConcurrentHashMap` keyed by the client's request id, filled with `computeIfAbsent`. The first call runs the work; any concurrent or later call with the same id gets that same result without running it again. See [Idempotency](#idempotency).
 
 **Observer, in `OfferListener`.** When expiry promotes a waitlisted user, the service does not know how to notify anyone; it calls the listener, which in production sends a push message or email. Adding SMS is a new listener. See [Observer](#observer).
 
@@ -541,7 +541,7 @@ Edge cases to mention:
 - **Same request id with different parameters:** the stored answer wins. Production systems also store a hash of the parameters and reject a mismatch.
 - **Quantity zero, negative or above the limit; unknown tier:** `INVALID` or `LIMIT_EXCEEDED` before touching inventory.
 - **Tickets return while a request is deciding to waitlist:** the re-check under the waitlist lock catches it, so no fan waits for tickets that are sitting free.
-- **Head of the waitlist wants more than is free:** strict FIFO keeps them at the head. An alternative is to skip to the next entry that fits, which sells faster but is less fair; state which you chose.
+- **Head of the waitlist wants more than is free:** strict FIFO keeps them at the head of the waitlist. An alternative is to skip to the next entry that fits, which sells faster but is less fair; state which you chose. Note one gap in this version: a brand-new request still tries `tier.tryTake` first, so it can take a leftover ticket the head is too large to use. To close that gap, send every request for a tier to the waitlist whenever its queue is non-empty, at the cost of taking the waitlist lock on the hot path during a sell-out.
 - **Waitlisted user has since bought elsewhere and would exceed the limit:** dropped from the waitlist during promotion.
 - **Payment racing the expiry sweep:** both synchronize on the hold and check its status, so exactly one wins.
 
@@ -622,7 +622,7 @@ Build the virtual waiting room. Fans who join before the sale opens are placed i
 <details>
 <summary>Show solution</summary>
 
-Early arrivals are shuffled once at opening, so refreshing at 9:59:59 buys no advantage over arriving at 9:55, but arriving before the opening still beats arriving after it. Passes last two ticks: ana and bo are admitted at tick 1 and their passes have lapsed by tick 3. The duplicate join by bo is ignored.
+Early arrivals are shuffled once at opening, so refreshing at 9:59:59 buys no advantage over arriving at 9:55, but arriving before the opening still beats arriving after it. Passes last two ticks: di and bo are admitted at tick 1 and their passes have lapsed by tick 3. The duplicate join by bo is ignored.
 
 ```java
 import java.util.*;

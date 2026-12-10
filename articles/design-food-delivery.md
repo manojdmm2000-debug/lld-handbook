@@ -313,10 +313,12 @@ class DispatchService implements OrderListener {
     }
 
     public void onStatus(Order o, OrderStatus from, OrderStatus to) {
-        if (to == OrderStatus.ACCEPTED && !tryAssign(o)) {
-            synchronized (waiting) { waiting.addLast(o); }
-            System.out.println("  " + o.id + " waiting for an agent");
+        if (to == OrderStatus.ACCEPTED) {
+            synchronized (waiting) {   // try and enqueue under one lock, so a release cannot slip in between
+                if (!tryAssign(o)) { waiting.addLast(o); System.out.println("  " + o.id + " waiting for an agent"); }
+            }
         }
+        if (to == OrderStatus.CANCELLED) { synchronized (waiting) { waiting.remove(o); } }   // a cancelled order must not take an agent later
         if ((to == OrderStatus.DELIVERED || to == OrderStatus.CANCELLED) && o.agent() != null) {
             System.out.println("  " + o.agent().id + " is free again");
             o.agent().release();

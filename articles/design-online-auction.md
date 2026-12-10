@@ -286,6 +286,7 @@ final class Auction {
     private final List<AuctionListener> listeners = new CopyOnWriteArrayList<>();
     private final List<Bid> history = new ArrayList<>();
     private AuctionStatus status = AuctionStatus.SCHEDULED;
+    private boolean closeAnnounced;
 
     Auction(String id, Item item, long startPrice, long reservePrice, long startTime, long endTime,
             Clock clock, IncrementPolicy increments, ExtensionPolicy extension) {
@@ -324,13 +325,13 @@ final class Auction {
         return bid;
     }
 
-    /** Called by the house's scheduler; closes exactly once. */
+    /** Called by the house's scheduler; announces the close exactly once, even if a late bid closed it. */
     void tick() {
         boolean closedNow;
         synchronized (this) {
-            AuctionStatus before = status;
             refreshStatus(clock.now());
-            closedNow = before != status && (status == AuctionStatus.SOLD || status == AuctionStatus.UNSOLD);
+            closedNow = !closeAnnounced && (status == AuctionStatus.SOLD || status == AuctionStatus.UNSOLD);
+            if (closedNow) closeAnnounced = true;
         }
         if (closedNow) for (AuctionListener l : listeners) l.onClosed(this);
     }
@@ -543,7 +544,7 @@ Edge cases:
 - Highest bid below the reserve: `UNSOLD`; the history is kept for the seller to see.
 - No bids at all: `UNSOLD`, `highest()` returns `null`.
 - The seller bidding on their own item: rejected. Detecting a seller's second account is fraud tooling, out of scope.
-- `tick` called twice after close: `onClosed` fires once, because only the call that changes the status notifies.
+- `tick` called twice after close: `onClosed` fires once, because a flag set under the lock records that the close was announced. The flag also covers a late bid that was the first to see the end time: it closes the auction and is rejected, and the next `tick` still announces the result.
 
 ## Follow-ups interviewers ask
 

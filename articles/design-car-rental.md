@@ -234,7 +234,7 @@ final class TimeRange {
         this.start = start; this.end = end;
     }
     boolean overlaps(TimeRange o) { return start.isBefore(o.end) && o.start.isBefore(end); }
-    long billableDays() { long h = Duration.between(start, end).toHours(); return Math.max(1, (h + 23) / 24); }
+    long billableDays() { long m = Duration.between(start, end).toMinutes(); return Math.max(1, (m + 1439) / 1440); }   // started 24-hour days
     public String toString() { return start.toLocalDate() + " " + start.toLocalTime() + " -> " + end.toLocalDate() + " " + end.toLocalTime(); }
 }
 
@@ -606,7 +606,7 @@ Those bookings were accepted on the assumption that the car would be at their pi
 The statuses only gate which transition is legal; the work for each step lives in the service and does not vary by state. A transition table on the enum is short, readable and still rejects illegal moves in one place. If statuses started to carry different behaviour, State classes would be the next step.
 
 **Q: How do you compute billable days and late fees without floating point?**
-Billable days are started 24-hour blocks: `(hours + 23) / 24`, minimum one. Late fees use started hours after the grace period, integer paise rates and an explicit cap. Everything is `long`, so the bill is exact and reproducible.
+Billable days are started 24-hour blocks: `(minutes + 1439) / 1440`, minimum one, so a window of 24 hours and 30 minutes is two days. Late fees use started hours after the grace period, integer paise rates and an explicit cap. Everything is `long`, so the bill is exact and reproducible.
 
 **Q: Why are pricing and late fees strategies rather than methods on `VehicleType`?**
 The rules change independently of the vehicle catalogue (promotions, corporate contracts, regional pricing), and the same SUV can be priced differently by contract. Injected strategies let each rule be tested in isolation and swapped without touching the reservation flow.

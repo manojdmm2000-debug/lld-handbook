@@ -45,7 +45,7 @@ summary: A Jira-style task tracker with a data-driven status workflow, member-ch
 
 ### Out of scope
 
-Sub-tasks, epics and sprints, custom fields, attachments, roles and permissions beyond membership, full-text search, persistence, and the UI. Time tracking and story points appear only in the concurrency demo.
+Sub-tasks, epics and sprints, custom fields, attachments, roles and permissions beyond membership, full-text search, persistence, and the UI. Story points appear only in the concurrency demo.
 
 ## Entities and responsibilities
 
@@ -274,12 +274,13 @@ class Task {
     Task(String id, Project project, String title, Priority priority, LocalDate due) {
         this.id = id; this.project = project; this.title = title; this.priority = priority; this.due = due;
     }
-    Status status() { return status; }
-    Priority priority() { return priority; }
-    User assignee() { return assignee; }
+    // Getters lock the task so search and publish, which run outside the service's task lock, see current values.
+    synchronized Status status() { return status; }
+    synchronized Priority priority() { return priority; }
+    synchronized User assignee() { return assignee; }
     LocalDate due() { return due; }
-    long version() { return version; }
-    int commentCount() { return comments.size(); }
+    synchronized long version() { return version; }
+    synchronized int commentCount() { return comments.size(); }
     void setStatus(Status s) { status = s; version++; }
     void setPriority(Priority p) { priority = p; version++; }
     void setAssignee(User u) { assignee = u; version++; }

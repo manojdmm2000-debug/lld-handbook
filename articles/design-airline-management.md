@@ -62,7 +62,7 @@ Search and routing across connections, payments, check-in and boarding passes, b
 | `Booking` | PNR, instance, fare class, passengers, seats, amount paid, status | fields |
 | `BookingStatus` | Enum: Confirmed, Cancelled | |
 
-**Relationships.** A `FlightInstance` has an **association** with its `Flight` and its `Aircraft`: both outlive any one departure and are shared by many instances, which is why the seat map is defined once per aircraft model (a small [Flyweight](#flyweight)). `Aircraft` **composes** its `Seat`s. `AirlineSystem` **composes** the `Booking`s; each `Booking` is **associated** with one `FlightInstance` and one `FareClass`. `FareClass` **aggregates** a shared `RefundPolicy` instance: two fare classes use the same `FlexRefund` object.
+**Relationships.** A `FlightInstance` has an **association** with its `Flight` and its `Aircraft`: both outlive any one departure and are shared by many instances, which is why the seat map is defined once per aircraft model (a small [Flyweight](#flyweight)). `Aircraft` **composes** its `Seat`s. `AirlineSystem` **composes** the `Booking`s; each `Booking` is **associated** with one `FlightInstance` and one `FareClass`. `FareClass` **aggregates** a stateless `RefundPolicy`: two fare classes use the same `FlexRefund` rule.
 
 ## Class diagram
 
@@ -159,7 +159,7 @@ classDiagram
 
 **Facade, in `AirlineSystem`.** Agents and the website see four operations; time checks, refund lookup and the order of releases on cancellation stay inside. See [Facade](#facade).
 
-**Deliberately not used: the State pattern for `Booking`.** A booking here has two statuses and only one transition (Confirmed to Cancelled), checked in one helper (`live`). State classes would add five types to express one `if`. If the lifecycle grows (Held, Ticketed, CheckedIn, Boarded, NoShow), that is the moment to introduce [State](#state).
+**Deliberately not used: the State pattern for `Booking`.** A booking here has two statuses and only one transition (Confirmed to Cancelled), checked in one helper (`live`). State classes would add an interface and two classes to express one `if`. If the lifecycle grows (Held, Ticketed, CheckedIn, Boarded, NoShow), that is the moment to introduce [State](#state).
 
 > **Key insight:** Sell capacity and assign seats as two separate atomic steps on the same per-departure lock. Selling all-or-nothing per cabin is what stops oversell; seat claiming is what stops two people in 12C; neither needs the other to happen at the same time.
 
@@ -181,7 +181,7 @@ sequenceDiagram
     FI-->>Sys: 10A, 10B, 10C
     Agent->>Sys: cancel(PNR001) on 28 Mar
     Sys->>FC: refunds
-    Sys->>RP: refund(paid, 3, 4 days)
+    Sys->>RP: refund(paid, 3, 3 days 20 h)
     RP-->>Sys: 0.00
     Sys->>FI: freeSeats(10A, 10B, 10C)
     Sys->>FI: unsell(ECONOMY, 3)
@@ -515,7 +515,7 @@ public class Main {
   confirmed 2, sold 10 (2 seats stay unsold, no family is split)
 ```
 
-Exactly one booking owns 12C, exactly 12 singles are confirmed, and exactly two families of five are confirmed, leaving two places unsold rather than splitting a third family. The counts are the same on every run; only which threads win changes. Without the lock, two families could each read "12 sold of 12? no, 7 sold" and both add five.
+Exactly one booking owns 12C, exactly 12 singles are confirmed, and exactly two families of five are confirmed, leaving two places unsold rather than splitting a third family. The counts are the same on every run; only which threads win changes. Without the lock, two families could each read "5 sold, room for five more" and both add five, selling 15 places in a 12-seat cabin.
 
 Edge cases to mention:
 

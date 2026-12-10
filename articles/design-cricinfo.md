@@ -686,7 +686,7 @@ Every number on a scorecard is a function of the balls bowled, so storing balls 
 The last event is replaced and the scorecard is rebuilt by replaying the log, so every derived number (total, extras, batter and bowler figures) is right by construction. In production you would append a correction event instead, to keep the log append-only.
 
 **Q: Where do T20, ODI and Test differ, and how is that modelled?**
-In overs per innings, bowler quota, powerplay overs and the number of innings per side. Those rules sit behind a `MatchFormat` strategy that `Innings` and `Match` consult, so the engine never checks a format name.
+In overs per innings, bowler quota, powerplay overs and the number of innings per side. The first three sit behind a `MatchFormat` strategy that `Innings` consults, so the engine never checks a format name; the innings count becomes one more method on the same strategy, asked by `Match`, when Tests are added (follow-up 4).
 
 **Q: Why is there no `Over` class?**
 An over is a span of events, started by `OverStarted` and ended by the sixth legal delivery. A container class would duplicate what the log already says and could disagree with it. Per-over totals are part of the projection when a view needs them.
@@ -805,7 +805,7 @@ The first stand is 6 runs in 4 balls because the wide added a run but no ball. N
 | Shape | Append-only ball log plus projections |
 | Source of truth | Events (`OverStarted`, `BatterIn`, `Delivery`); scorecard is derived |
 | Corrections | Replace or append a correction, then replay |
-| Format rules | `MatchFormat` strategy: overs, bowler quota, powerplay, innings count |
+| Format rules | `MatchFormat` strategy: overs, bowler quota, powerplay (innings count added for Tests) |
 | Commentary | Observer on committed events |
 | Cricket rules | Wides and no-balls are not legal balls; byes not charged to the bowler; odd runs rotate strike |
 | Concurrency | Single writer, idempotent by ball sequence; readers get immutable snapshots via `volatile` |

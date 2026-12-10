@@ -170,7 +170,7 @@ sequenceDiagram
     B->>T: trim messages every subscription has acked
 ```
 
-The publish returns as soon as the message is in the log; delivery is separate. Dispatch decides under the broker's lock what to deliver and then calls subscribers **outside** the lock, so a slow handler cannot freeze publishing or other subscribers. The nack does not move the cursor; it only reschedules. The ack moves it by exactly one, and only if it matches the in-flight offset, so a late ack from an earlier attempt cannot skip a message.
+The publish returns as soon as the message is in the log; delivery is separate. Dispatch decides under the broker's lock what to deliver and then calls subscribers **outside** the lock, so a slow handler cannot freeze publishing or acks. (Handlers still run one after another on the dispatching thread here; a production broker gives each subscription its own executor so a slow handler does not delay the others.) The nack does not move the cursor; it only reschedules. The ack moves it by exactly one, and only if it matches the in-flight offset, so a late ack from an earlier attempt cannot skip a message.
 
 ## Code
 
@@ -222,7 +222,9 @@ class Topic {
     private final List<Message> log = new ArrayList<>();
     private long baseOffset;                         // offset of log.get(0); older messages are trimmed
     private final List<Subscription> subscriptions = new ArrayList<>();
-    Topic(String name, int capacity) { this.name = name; this.capacity = capacity; }
+    private final boolean retainAll;                 // true for dead letters: kept for inspection and replay
+    Topic(String name, int capacity) { this(name, capacity, false); }
+    Topic(String name, int capacity, boolean retainAll) { this.name = name; this.capacity = capacity; this.retainAll = retainAll; }
 
     synchronized Message append(String key, String payload) {
         if (endOffset() - minCommitted() >= capacity)
@@ -236,6 +238,7 @@ class Topic {
     synchronized Message at(long offset) { return log.get((int) (offset - baseOffset)); }
     synchronized void attach(Subscription s) { subscriptions.add(s); }
     synchronized void trim() {                       // drop what every subscriber has acked
+        if (retainAll) return;
         long keepFrom = minCommitted();
         while (baseOffset < keepFrom) { log.remove(0); baseOffset++; }
     }
@@ -251,6 +254,7 @@ class Subscription {
     volatile long committed;                                // next offset to deliver; all below are acked
     Message inFlight;                                // at most one: keeps per-topic order
     int attempts;
+    String lastError = "ack timeout";                // reason recorded with a dead letter
     Instant dueAt;                                   // redeliver at this time if not acked
     Subscription(Topic topic, Subscriber subscriber, long from) {
         this.topic = topic; this.subscriber = subscriber; this.committed = from;
@@ -264,7 +268,7 @@ class Broker {
     private final Duration ackTimeout;
     private final Map<String, Topic> topics = new LinkedHashMap<>();
     private final List<Subscription> subscriptions = new ArrayList<>();
-    private final Topic deadLetters = new Topic("dead-letters", Integer.MAX_VALUE);
+    private final Topic deadLetters = new Topic("dead-letters", Integer.MAX_VALUE, true);
 
     Broker(Clock clock, RetryPolicy retry, Duration ackTimeout) {
         this.clock = clock; this.retry = retry; this.ackTimeout = ackTimeout;
@@ -290,10 +294,11 @@ class Broker {
         if (s.inFlight == null || s.inFlight.offset != offset) return;
         if (s.attempts < retry.maxAttempts()) s.dueAt = clock.instant().plus(retry.delayBefore(s.attempts + 1));
         else s.dueAt = clock.instant();              // out of attempts: dead-letter on next dispatch
+        s.lastError = reason;
         System.out.println("    " + s.subscriber.id() + " nack " + s.inFlight + ": " + reason);
     }
     private void advance(Subscription s) {
-        s.committed++; s.inFlight = null; s.attempts = 0;
+        s.committed++; s.inFlight = null; s.attempts = 0; s.lastError = "ack timeout";
         s.topic.trim();
     }
 
@@ -306,7 +311,7 @@ class Broker {
                 if (s.inFlight != null) {
                     if (now.isBefore(s.dueAt)) continue;                  // still waiting for ack
                     if (s.attempts >= retry.maxAttempts()) {
-                        deadLetters.append(s.subscriber.id(), s.inFlight.toString());
+                        deadLetters.append(s.subscriber.id(), s.inFlight + " after " + s.attempts + " attempts: " + s.lastError);
                         System.out.println("    " + s.subscriber.id() + " gives up on " + s.inFlight + " -> dead-letters");
                         advance(s);
                     }
@@ -689,7 +694,7 @@ The ack timeout expires and the broker redelivers the same offset. The subscribe
 No. Offset assignment, the capacity check and the append happen in one critical section on the topic. Without the lock, both could read the same end offset, or both could pass the capacity check for the last slot.
 
 **Q: Follow-up: one subscriber is very slow. How does it affect the others?**
-It does not delay their deliveries, because each subscription has its own cursor and dispatch calls handlers outside the lock. It does hold back trimming, so eventually the topic fills and publishers feel backpressure. Then you raise capacity, disconnect the laggard, or let it skip ahead by choice.
+It does not delay their deliveries, because each subscription has its own cursor and handlers run outside the broker's lock (in production, on a per-subscription executor). It does hold back trimming, so eventually the topic fills and publishers feel backpressure. Then you raise capacity, disconnect the laggard, or let it skip ahead by choice.
 
 **Q: Follow-up: how would you scale consumption of one subscription across several machines?**
 Partition the topic by key and give each partition to exactly one member of a consumer group, with offsets per partition. Order holds per key, which is usually what the business needs, and throughput scales with the number of partitions.

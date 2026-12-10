@@ -5,7 +5,7 @@ minutes: 27
 summary: A library system that separates a Book from its physical copies, enforces borrowing limits and fine blocks, queues reservations that turn a returned copy into a hold, computes fines through a strategy on an injected clock, and searches by title or author.
 ---
 
-> **In one line:** A library system tests whether you separate the title from the copy: search, reservations and holds work on the `Book`, loans and status work on the `BookItem`, and the only contended operation is "this copy goes to this member", which must be atomic together with the member's loan limit.
+> **In one line:** A library system tests whether you separate the title from the copy: search and the reservation queue work on the `Book`, while loans, holds and status work on the `BookItem`, and the only contended operation is "this copy goes to this member", which must be atomic together with the member's loan limit.
 
 > **Analogy:** A library card catalogue lists one card per title, but the shelves hold several physical copies with their own barcodes. The desk stamps a due date on one copy, not on the title. When you ask for a title that is all out, the librarian writes your name in a reservation book, and the next copy that comes back goes onto the hold shelf with your name on a slip. Where the analogy breaks: at a real desk only one librarian handles a copy at a time, while an online system can get two "borrow" clicks for the last copy in the same millisecond.
 
@@ -64,7 +64,7 @@ Acquisitions, inter-library loans, e-books, lost and damaged book processing (be
 | `HoldListener` | Observer: told when a returned copy is on hold for a member | `holdReady` |
 | `Library` | Facade: owns the maps, enforces rules and lock order | `checkout`, `returnItem`, `reserve`, `payFine` |
 
-**Relationships.** `Library` **composes** the `Catalog` and the hold queues, which have no life outside it, and **aggregates** books, copies and members registered from outside. A `BookItem` has an **association** with its `Book` (many copies, one title). A `Loan` associates one `BookItem` and one `Member`; the member's list of active loans is an aggregation of those loans. `PerDayFinePolicy` **realizes** `FinePolicy`, injected into `Library` through its constructor ([Dependency Inversion](#dependency-inversion-principle-dip)). `MembershipType` is an enum whose constants carry data, so adding a type is one line. See [Value Objects vs Entities](#value-objects-vs-entities) for why `Book` and `Loan` are immutable and `BookItem` is not.
+**Relationships.** `Library` **composes** the `Catalog`, the hold queues and the `BookItem` copies it creates in `addCopy`, none of which have a life outside it, and **aggregates** the books and members registered from outside. A `BookItem` has an **association** with its `Book` (many copies, one title). A `Loan` associates one `BookItem` and one `Member`; the member's list of active loans is an aggregation of those loans. `PerDayFinePolicy` **realizes** `FinePolicy`, injected into `Library` through its constructor ([Dependency Inversion](#dependency-inversion-principle-dip)). `MembershipType` is an enum whose constants carry data, so adding a type is one line. See [Value Objects vs Entities](#value-objects-vs-entities) for why `Book` and `Loan` are immutable and `BookItem` is not.
 
 ## Class diagram
 

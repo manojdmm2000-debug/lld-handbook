@@ -147,7 +147,7 @@ classDiagram
 
 ## Patterns and why
 
-**State, in `Phase` and its seven implementations.** Each phase answers four questions: which lamps, how long, may it end early, and what comes next. `GreenPhase.endEarly` returns true when a preemption arrives, while yellow and all-red use the default `false`, so "never cut a clearance interval" is a property of the class, not an `if` in the controller. The controller's `tick()` stays three lines whatever phases exist, which is the **Open/Closed Principle** at work: a protected left-turn phase is a new class. See [State](#state) and [State Diagram](#state-diagram).
+**State, in `Phase` and its seven implementations.** Each phase answers four questions: which lamps, how long, may it end early, and what comes next. `GreenPhase.endEarly` returns true when a preemption arrives, while yellow and all-red use the default `false`, so "never cut a clearance interval" is a property of the class, not an `if` in the controller. The controller's `tick()` stays two lines whatever phases exist, which is the **Open/Closed Principle** at work: a protected left-turn phase is a new class. See [State](#state) and [State Diagram](#state-diagram).
 
 **Strategy, in `TimingPlan`.** Fixed and adaptive timing differ only in how a green duration is computed. `GreenPhase.duration` asks the current plan, so `setPlan` at 07:00 changes behaviour from the next green without touching any phase. The plan reads the `QueueSensor` interface, never detector hardware, which serves **Dependency Inversion** and makes the adaptive plan testable with a map. See [Strategy](#strategy).
 
@@ -395,7 +395,10 @@ class IntersectionController {
         log(pedestrianWaiting ? "button pressed again (already queued)" : "pedestrian button pressed");
         pedestrianWaiting = true;
     }
-    synchronized void requestPreemption(Axis axis) { log("emergency vehicle approaching on " + axis); preemptAxis = axis; }
+    synchronized void requestPreemption(Axis axis) {
+        if (preemptAxis != null) { log("preemption for " + axis + " refused: held by " + preemptAxis); return; }   // first vehicle wins
+        log("emergency vehicle approaching on " + axis); preemptAxis = axis;
+    }
     synchronized void clearPreemption() { log("emergency vehicle cleared"); preemptAxis = null; }
     synchronized void setPlan(TimingPlan p) { log("timing plan -> " + p.name()); plan = p; }
     synchronized void manualControl(Map<Approach, Light> lights) { log("technician sets lamps manually"); enter(new ManualPhase(lights)); }
