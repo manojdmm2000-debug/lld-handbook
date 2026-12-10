@@ -17,7 +17,7 @@ A cab-fare service keeps a `RateCardCache` that loads city fare tables from the 
 
 A [Singleton](#singleton) has two jobs: create the instance once, and publish it safely. "Publish safely" means that when another thread reads the reference, it also sees every field the constructor wrote, not a half-initialised object. Lazy creation (waiting until the first call) is where both jobs get hard, because "check if null, then create" is a **check-then-act** race: two threads can both pass the check before either one acts.
 
-There are five standard implementations. This article compares them as design options. The underlying Java Memory Model rules (happens-before, why `volatile` prevents reordering) are covered in [Thread-safe Singleton (concurrency)](#thread-safe-singleton-concurrency) and [Memory Visibility](#memory-visibility).
+There are five standard implementations. This article compares them as design options. The underlying Java Memory Model rules (happens-before, why `volatile` prevents reordering) are covered in [Thread-safe Singleton (Memory Model & Safe Publication)](#thread-safe-singleton-concurrency) and [Memory Visibility](#memory-visibility).
 
 | Variant | Lazy? | Cost per `getInstance()` call | Code size | Main risk |
 |---|---|---|---|---|

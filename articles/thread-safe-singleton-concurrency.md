@@ -1,5 +1,5 @@
 ---
-title: Thread-safe Singleton
+title: Thread-safe Singleton (Memory Model & Safe Publication)
 importance: High
 minutes: 17
 summary: Why naive lazy singletons race, what the Java Memory Model says about publication, why double-checked locking needs volatile, and why the holder idiom is safe.

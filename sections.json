@@ -507,7 +507,7 @@
       },
       {
         "slug": "thread-safe-singleton-concurrency",
-        "title": "Thread-safe Singleton"
+        "title": "Thread-safe Singleton (Memory Model & Safe Publication)"
       },
       {
         "slug": "concurrent-collections",

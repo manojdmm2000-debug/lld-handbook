@@ -51,7 +51,7 @@ A **data race** is two accesses to the same variable from different threads, at 
 
 - stop and status flags written by one thread and read by others,
 - publishing an immutable object: write its fields, then write the reference to a volatile field ("safe publication"),
-- the field in double-checked locking ([Thread-safe Singleton](#thread-safe-singleton-concurrency)).
+- the field in double-checked locking ([Thread-safe Singleton (Memory Model & Safe Publication)](#thread-safe-singleton-concurrency)).
 
 It does **not** make compound actions atomic. `volatile int count; count++` still loses updates; use [atomics](#atomic-operations-and-cas) or a lock.
 
