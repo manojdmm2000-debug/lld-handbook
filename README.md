@@ -2,6 +2,8 @@
 
 A study site for Low Level Design (LLD) interviews: 143 topics in 16 sections, from OOP fundamentals and SOLID to design patterns, concurrency, error handling and the interview approach.
 
+**Live site:** https://lld-handbook.vercel.app (hosted on Vercel; every push to `main` redeploys it)
+
 Every article includes:
 - a one-line definition and an analogy
 - a clear explanation with interview tips
