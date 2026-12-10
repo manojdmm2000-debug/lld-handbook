@@ -78,10 +78,10 @@ class BookingManager {
     String book(String user, String userType, String show, int qty, String payType, String payRef) {
         if (!seatsLeft.containsKey(show)) return "ERROR no such show";
         if (seatsLeft.get(show) < qty) return "ERROR sold out";
-        double price = show.equals("Coldplay") ? 4500 : 2000;
-        double total = price * qty;
-        if (userType.equals("STUDENT")) total = total * 0.9;
-        double fee = userType.equals("VIP") ? 0 : 50 * qty;
+        long price = show.equals("Coldplay") ? 4500 : 2000;    // whole rupees
+        long total = price * qty;
+        if (userType.equals("STUDENT")) total = total * 90 / 100;
+        long fee = userType.equals("VIP") ? 0 : 50 * qty;
         total = total + fee;
         String receipt;
         if (payType.equals("CARD")) {
@@ -102,10 +102,10 @@ class BookingManager {
 ```
 
 ```output
-EMAIL asha@mail: 1 x Coldplay, paid 4100.0 (CARD-4444)
-OK 4100.0
-EMAIL ravi@mail: 1 x Coldplay, paid 4500.0 (UPI-ravi@okbank)
-OK 4500.0
+EMAIL asha@mail: 1 x Coldplay, paid 4100 (CARD-4444)
+OK 4100
+EMAIL ravi@mail: 1 x Coldplay, paid 4500 (UPI-ravi@okbank)
+OK 4500
 ERROR sold out
 ERROR bad upi id
 ERROR unsupported payment WALLET
@@ -121,21 +121,21 @@ Label each block of `book` by who would ask to change it: the pricing team (pric
 
 ```java
 // sketch of the extracted classes (bodies moved unchanged from book)
-class TicketPricer  { double total(String show, String userType, int qty) { /* moved as is */ } }
+class TicketPricer  { long total(String show, String userType, int qty) { /* moved as is */ } }
 class PaymentDesk   { String charge(String payType, String payRef)      { /* moved as is */ } }
 class SeatStore     { boolean has(String show, int qty) { /* ... */ } void reserve(String show, int qty) { /* ... */ } }
-class EmailSender   { void confirm(String user, int qty, String show, double total, String receipt) { /* ... */ } }
+class EmailSender   { void confirm(String user, int qty, String show, long total, String receipt) { /* ... */ } }
 ```
 
 Rerun: same output, and each piece can now be tested alone.
 
 ### Step 2: OCP, replace the growing type branch with types
 
-Two `if`-chains branch on type codes. Payment type is the one that keeps growing (wallet is next), so it gets an interface and a lookup by key. Customer type becomes an `enum` carrying its discount factor and fee, which is enough for a small fixed set; an interface there would be speculative (YAGNI).
+Two `if`-chains branch on type codes. Payment type is the one that keeps growing (wallet is next), so it gets an interface and a lookup by key. Customer type becomes an `enum` carrying its payable percentage and fee, which is enough for a small fixed set; an interface there would be speculative (YAGNI).
 
 ```java
 interface PaymentMethod { String code(); String charge(String reference); }
-enum CustomerType { REGULAR(1.0, 50), STUDENT(0.9, 50), VIP(1.0, 0); /* factor, fee per ticket; fields and constructor as in the final code */ }
+enum CustomerType { REGULAR(100, 50), STUDENT(90, 50), VIP(100, 0); /* payable percent, fee per ticket; fields and constructor as in the final code */ }
 ```
 
 ### Step 3: LSP, give every payment the same contract
@@ -157,8 +157,8 @@ public class Main {
     public static void main(String[] args) {
         Map<String, Integer> seats = new HashMap<>();
         seats.put("Coldplay", 2); seats.put("Arijit Live", 100);
-        Map<String, Double> prices = new HashMap<>();
-        prices.put("Coldplay", 4500.0); prices.put("Arijit Live", 2000.0);
+        Map<String, Long> prices = new HashMap<>();             // whole rupees
+        prices.put("Coldplay", 4500L); prices.put("Arijit Live", 2000L);
         BookingService m = new BookingService(
                 new InMemorySeats(seats),
                 new TicketPricer(prices),
@@ -173,16 +173,16 @@ public class Main {
 }
 
 enum CustomerType {
-    REGULAR(1.0, 50), STUDENT(0.9, 50), VIP(1.0, 0);
-    final double factor; final double feePerTicket;
-    CustomerType(double factor, double fee) { this.factor = factor; this.feePerTicket = fee; }
+    REGULAR(100, 50), STUDENT(90, 50), VIP(100, 0);
+    final int payablePercent; final long feePerTicket;
+    CustomerType(int payablePercent, long fee) { this.payablePercent = payablePercent; this.feePerTicket = fee; }
 }
 
 class PaymentRejected extends RuntimeException { PaymentRejected(String why) { super(why); } }
 
 interface PaymentMethod { String code(); String charge(String reference); }   // receipt or throws
 interface SeatInventory { boolean exists(String show); boolean has(String show, int qty); void reserve(String show, int qty); }
-interface Notifier { void confirmed(String user, int qty, String show, double total, String receipt); }
+interface Notifier { void confirmed(String user, int qty, String show, long total, String receipt); }
 
 class CardPayment implements PaymentMethod {
     public String code() { return "CARD"; }
@@ -200,10 +200,10 @@ class UpiPayment implements PaymentMethod {
 }
 
 class TicketPricer {
-    private final Map<String, Double> basePrice;
-    TicketPricer(Map<String, Double> basePrice) { this.basePrice = basePrice; }
-    double total(String show, CustomerType type, int qty) {
-        return basePrice.get(show) * qty * type.factor + type.feePerTicket * qty;
+    private final Map<String, Long> basePrice;
+    TicketPricer(Map<String, Long> basePrice) { this.basePrice = basePrice; }
+    long total(String show, CustomerType type, int qty) {
+        return basePrice.get(show) * qty * type.payablePercent / 100 + type.feePerTicket * qty;
     }
 }
 
@@ -216,7 +216,7 @@ class InMemorySeats implements SeatInventory {
 }
 
 class ConsoleEmail implements Notifier {
-    public void confirmed(String user, int qty, String show, double total, String receipt) {
+    public void confirmed(String user, int qty, String show, long total, String receipt) {
         System.out.println("EMAIL " + user + ": " + qty + " x " + show + ", paid " + total + " (" + receipt + ")");
     }
 }
@@ -233,7 +233,7 @@ class BookingService {
     String book(String user, String userType, String show, int qty, String payType, String payRef) {
         if (!seats.exists(show)) return "ERROR no such show";
         if (!seats.has(show, qty)) return "ERROR sold out";
-        double total = pricer.total(show, CustomerType.valueOf(userType), qty);
+        long total = pricer.total(show, CustomerType.valueOf(userType), qty);
         PaymentMethod method = payments.get(payType);
         if (method == null) return "ERROR unsupported payment " + payType;
         try {
@@ -249,16 +249,16 @@ class BookingService {
 ```
 
 ```output
-EMAIL asha@mail: 1 x Coldplay, paid 4100.0 (CARD-4444)
-OK 4100.0
-EMAIL ravi@mail: 1 x Coldplay, paid 4500.0 (UPI-ravi@okbank)
-OK 4500.0
+EMAIL asha@mail: 1 x Coldplay, paid 4100 (CARD-4444)
+OK 4100
+EMAIL ravi@mail: 1 x Coldplay, paid 4500 (UPI-ravi@okbank)
+OK 4500
 ERROR sold out
 ERROR bad upi id
 ERROR unsupported payment WALLET
 ```
 
-The output matches step 0 line for line: a refactor, not a rewrite. The original `bookings` list was written but never read, so it was removed (confirm with a usage search in real code). Money also stays in `double`, because the output must match the golden master exactly; moving to `BigDecimal` or integer paise is a real improvement, but it changes what is printed, so it belongs in its own deliberate commit after the refactor.
+The output matches step 0 line for line: a refactor, not a rewrite. The original `bookings` list was written but never read, so it was removed (confirm with a usage search in real code). Money is whole rupees in a `long` in both versions, and the student discount is the same integer arithmetic (`* 90 / 100` became `* payablePercent / 100`), so the totals match exactly. Had step 0 used `double`, switching to `long` or `BigDecimal` would change what is printed (`4100.0` becomes `4100`), so it would belong in its own deliberate commit, not inside the refactor.
 
 > **Watch out:** The original priced an unknown type like `"GOLD"` silently as regular; the new code's `CustomerType.valueOf` throws `IllegalArgumentException`. The pinned script never sent an unknown type, so the golden master missed this drift. Pin edge cases before refactoring.
 

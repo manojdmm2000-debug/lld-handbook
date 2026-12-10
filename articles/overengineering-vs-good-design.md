@@ -57,6 +57,8 @@ Three practical refinements make the test sharper:
 The overengineered version. It runs and gives correct results for the one case it handles, but most of the structure serves nothing in the requirements.
 
 ```java
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.*;
 import java.util.function.*;
 
@@ -67,9 +69,9 @@ public class Main {
         SplitStrategyRegistry<Participant> registry = new SplitStrategyRegistry<>();
         registry.register("EQUAL", new EqualSplitStrategyFactory<>());
         SplitRequest<Participant> req = new SplitRequestBuilder<Participant>()
-                .total(1200).participants(Arrays.asList(new Participant("asha"), new Participant("ravi"),
+                .total(new BigDecimal("1200")).participants(Arrays.asList(new Participant("asha"), new Participant("ravi"),
                         new Participant("meera"))).build();
-        Map<Participant, Double> result = registry.lookup("EQUAL").create().split(req);
+        Map<Participant, BigDecimal> result = registry.lookup("EQUAL").create().split(req);
         bus.publish("split completed for " + result.size());
         result.forEach((p, amt) -> System.out.println(p.name() + " owes " + amt));
     }
@@ -82,27 +84,28 @@ class Participant {
 }
 
 class SplitRequest<T extends Participant> {
-    private final double total; private final List<T> participants;
-    SplitRequest(double total, List<T> participants) { this.total = total; this.participants = participants; }
-    double total() { return total; }
+    private final BigDecimal total; private final List<T> participants;
+    SplitRequest(BigDecimal total, List<T> participants) { this.total = total; this.participants = participants; }
+    BigDecimal total() { return total; }
     List<T> participants() { return participants; }
 }
 
 class SplitRequestBuilder<T extends Participant> {
-    private double total; private List<T> participants;
-    SplitRequestBuilder<T> total(double t) { total = t; return this; }
+    private BigDecimal total; private List<T> participants;
+    SplitRequestBuilder<T> total(BigDecimal t) { total = t; return this; }
     SplitRequestBuilder<T> participants(List<T> p) { participants = p; return this; }
     SplitRequest<T> build() { return new SplitRequest<>(total, participants); }
 }
 
-interface SplitStrategy<T extends Participant> { Map<T, Double> split(SplitRequest<T> r); }
+interface SplitStrategy<T extends Participant> { Map<T, BigDecimal> split(SplitRequest<T> r); }
 interface SplitStrategyFactory<T extends Participant> { SplitStrategy<T> create(); }
 
 class EqualSplitStrategyFactory<T extends Participant> implements SplitStrategyFactory<T> {
     public SplitStrategy<T> create() {
         return r -> {
-            Map<T, Double> out = new LinkedHashMap<>();
-            for (T p : r.participants()) out.put(p, r.total() / r.participants().size());
+            Map<T, BigDecimal> out = new LinkedHashMap<>();
+            BigDecimal n = BigDecimal.valueOf(r.participants().size());
+            for (T p : r.participants()) out.put(p, r.total().divide(n, 2, RoundingMode.HALF_UP));
             return out;
         };
     }
@@ -123,12 +126,12 @@ class EventBus {
 
 ```output
 [event] split completed for 3
-asha owes 400.0
-ravi owes 400.0
-meera owes 400.0
+asha owes 400.00
+ravi owes 400.00
+meera owes 400.00
 ```
 
-Count what is there: a generic type parameter nobody varies, a factory that creates a stateless strategy, a string-keyed registry that returns `null` for a typo, a builder for two fields, and an event bus with one subscriber that prints. Meanwhile the "exact amounts" requirement is not implemented at all, money is a `double`, and a bill of 1000 split three ways would print `333.3333333333333` for everyone, so the shares would not reconcile with the bill.
+Count what is there: a generic type parameter nobody varies, a factory that creates a stateless strategy, a string-keyed registry that returns `null` for a typo, a builder for two fields, and an event bus with one subscriber that prints. Meanwhile the "exact amounts" requirement is not implemented at all, and each share is rounded on its own with no rule for the leftover paisa: a bill of 1000 split three ways would print `333.33` for everyone, and those shares add up to 999.99, not the bill.
 
 > **Watch out:** The overengineered version *looks* extensible, but try adding exact splits: the strategy needs per-person amounts, which `SplitRequest` cannot carry. You would have to change the request, the builder, the strategy signature and the factory. Speculative flexibility usually guesses the wrong axis of change, so it does not even buy the flexibility it promised.
 

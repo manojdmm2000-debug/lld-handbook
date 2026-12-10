@@ -64,76 +64,85 @@ Code is compiled and tested; comments are neither. When the code changes and the
 The EMI formula is a good test case: the maths is standard, but the units, the edge case and the rounding policy are exactly the kind of knowledge that disappears without comments.
 
 ```java
+import java.math.BigDecimal;
+import java.math.MathContext;
+import java.math.RoundingMode;
+
 public class Main {
     public static void main(String[] args) {
-        System.out.println(EmiCalculator.monthlyInstalment(500_000, 9.0, 60));
-        System.out.println(EmiCalculator.monthlyInstalment(120_000, 0.0, 12));
-        System.out.println(EmiCalculator.monthlyInstalment(2_000_000, 8.5, 240));
+        System.out.println(EmiCalculator.monthlyInstalment(new BigDecimal("500000"), new BigDecimal("9.0"), 60));
+        System.out.println(EmiCalculator.monthlyInstalment(new BigDecimal("120000"), BigDecimal.ZERO, 12));
+        System.out.println(EmiCalculator.monthlyInstalment(new BigDecimal("2000000"), new BigDecimal("8.5"), 240));
     }
 }
 
 /**
  * Computes equated monthly instalments (EMI) for fixed-rate loans.
- * Amounts are in rupees; results are rounded to the nearest paisa.
+ * Amounts are in rupees; results are rounded half-up to the nearest paisa.
  */
 final class EmiCalculator {
+    // 16 significant digits for intermediate steps: the monthly rate and (1 + r)^n
+    // do not terminate in decimal, so an unbounded divide would throw.
+    private static final MathContext MC = MathContext.DECIMAL64;
+
     private EmiCalculator() {}
 
     /**
      * Returns the fixed monthly payment that repays {@code principal} in {@code months}
      * instalments at the given annual interest rate.
      *
-     * @param principal     amount borrowed, must be positive
+     * @param principal     amount borrowed in rupees, must be positive
      * @param annualRatePct yearly rate in percent, for example 9.0 for 9%; may be 0
      * @param months        number of instalments, must be positive
      * @throws IllegalArgumentException if principal or months is not positive
      */
-    static double monthlyInstalment(double principal, double annualRatePct, int months) {
-        if (principal <= 0 || months <= 0) throw new IllegalArgumentException("principal and months must be positive");
+    static BigDecimal monthlyInstalment(BigDecimal principal, BigDecimal annualRatePct, int months) {
+        if (principal.signum() <= 0 || months <= 0) throw new IllegalArgumentException("principal and months must be positive");
 
         // Promotional loans can be interest free. The standard formula divides by
         // (1 + r)^n - 1, which is zero when r is zero, so handle that case directly.
-        if (annualRatePct == 0) return roundToPaisa(principal / months);
+        if (annualRatePct.signum() == 0) return roundToPaisa(principal.divide(BigDecimal.valueOf(months), MC));
 
-        double r = annualRatePct / 12 / 100;   // banks quote yearly; EMI compounds monthly
-        double growth = Math.pow(1 + r, months);
-        return roundToPaisa(principal * r * growth / (growth - 1));
+        BigDecimal r = annualRatePct.divide(BigDecimal.valueOf(1200), MC);   // banks quote yearly; EMI compounds monthly
+        BigDecimal growth = BigDecimal.ONE.add(r).pow(months, MC);
+        return roundToPaisa(principal.multiply(r).multiply(growth).divide(growth.subtract(BigDecimal.ONE), MC));
     }
 
-    private static double roundToPaisa(double rupees) { return Math.round(rupees * 100) / 100.0; }
+    private static BigDecimal roundToPaisa(BigDecimal rupees) { return rupees.setScale(2, RoundingMode.HALF_UP); }
 }
 ```
 
 ```output
 10379.18
-10000.0
+10000.00
 17356.46
 ```
 
 Why each comment is there:
 
-- **The class Javadoc** states units (rupees) and the rounding policy (nearest paisa). Neither is visible from the signature, and both matter to any caller reconciling numbers with a statement.
+- **The class Javadoc** states units (rupees) and the rounding policy (half-up to the nearest paisa). Neither is visible from the signature, and both matter to any caller reconciling numbers with a statement.
 - **The method Javadoc** fixes the contract: `annualRatePct` is a yearly percentage such as `9.0`, it may be zero, and invalid inputs throw `IllegalArgumentException`. This is the comment that would have prevented the bug in the introduction.
-- **The zero-rate comment** explains *why* there is a special case. Without it, a future developer "simplifying" the method would delete the branch and get `0.0 / 0.0`, which is `NaN` with doubles, on interest-free promotional loans. The second output line, 10000.0 for 120000 over 12 months, comes from that branch.
-- **The inline rate comment** captures domain knowledge: rates are quoted per year but compounded per month. The code `annualRatePct / 12 / 100` is correct but its reason is not obvious.
+- **The `MathContext` comment** explains why the constant exists. `BigDecimal.divide` without a precision throws when the result does not terminate (8.5 / 1200 is `0.0070833...`), so intermediate steps are held to 16 significant digits and only the final result is rounded to paise.
+- **The zero-rate comment** explains *why* there is a special case. Without it, a future developer "simplifying" the method would delete the branch, and every interest-free promotional loan would fail with `ArithmeticException: Division undefined`, because the formula becomes zero divided by zero. The second output line, 10000.00 for 120000 over 12 months, comes from that branch.
+- **The inline rate comment** captures domain knowledge: rates are quoted per year but compounded per month. Dividing `annualRatePct` by 1200 (12 months times 100 percent) is correct but its reason is not obvious.
 - **No comment** on `growth` or `roundToPaisa`. Their names already say what they are.
 
-A real banking system would use `BigDecimal` for money rather than `double`; the example keeps `double` so the comments stay the focus. That is itself the kind of decision worth a one-line comment in production code.
+Money is `BigDecimal` throughout, constructed from strings so `9.0` is exactly 9.0, and the only rounding is the final `setScale(2, RoundingMode.HALF_UP)`. That choice is visible in the code; the precision and rounding policy are not, which is why they get comments.
 
 ### The same method, commented badly
 
 ```java
 // EMI method
 // Author: R.K. 12/03/2019, modified S.P. 2021, modified again 2023
-static double emi(double p, double r, int n) {
-    // double emi = p * r / n;   old formula, do not use
-    r = r / 12 / 100;  // divide r by 12 and by 100
-    double x = Math.pow(1 + r, n);  // x is 1 + r to the power n
-    return p * r * x / (x - 1);  // return the EMI
+static BigDecimal emi(BigDecimal p, BigDecimal r, int n) {
+    // BigDecimal emi = p.multiply(r).divide(BigDecimal.valueOf(n));   old formula, do not use
+    r = r.divide(BigDecimal.valueOf(1200), MC);  // divide r by 1200
+    BigDecimal x = BigDecimal.ONE.add(r).pow(n, MC);  // x is 1 + r to the power n
+    return p.multiply(r).multiply(x).divide(x.subtract(BigDecimal.ONE), MC).setScale(2, RoundingMode.HALF_UP);  // return the EMI
 }
 ```
 
-Every comment here either repeats the code, records history that `git log` holds, or keeps dead code alive. And none of them mentions the zero-rate trap or the units, the two things a reader actually needs.
+Every comment here either repeats the code, records history that `git log` holds, or keeps dead code alive. And none of them mentions the zero-rate trap, the units or why `MC` exists, the things a reader actually needs.
 
 > **Interview tip:** In a machine coding round you have no time for heavy Javadoc. One-line comments on the two or three non-obvious decisions (why a lock is needed, why a rule exists, what unit a field uses) show judgement. Comments on every getter show the opposite.
 
@@ -141,10 +150,11 @@ Every comment here either repeats the code, records history that `git log` holds
 
 ```mermaid
 flowchart LR
-    A[EmiCalculator class] --> A1["Javadoc: units rupees, rounding to paisa"]
+    A[EmiCalculator class] --> A1["Javadoc: units rupees, half-up rounding to paisa"]
+    M["MC = DECIMAL64"] --> M1["Why comment: non-terminating division needs a precision"]
     B["monthlyInstalment()"] --> B1["Javadoc: @param units and ranges, @throws"]
-    C["annualRatePct == 0 branch"] --> C1["Why comment: formula divides by zero"]
-    D["r = annualRatePct / 12 / 100"] --> D1["Domain comment: yearly quote, monthly compounding"]
+    C["annualRatePct is zero branch"] --> C1["Why comment: formula divides by zero"]
+    D["r = annualRatePct / 1200"] --> D1["Domain comment: yearly quote, monthly compounding"]
     E["growth, roundToPaisa()"] --> E1[No comment: names say it]
 ```
 
@@ -184,7 +194,7 @@ Comments are rarely asked about directly, but they show up whenever you write co
 
 - Comments narrating every line, which suggests the code itself is not clear.
 - A shared class with no mention of thread-safety when the design is concurrent.
-- Units missing on money or time fields (`int timeout`, `double amount`).
+- Units missing on money or time fields (`int timeout`, `long amount`).
 - Large blocks of commented-out alternatives left in the submitted code.
 
 ## Common mistakes
@@ -326,6 +336,6 @@ t=2600ms allowed=false
   {"q": "What should you do with a block of commented-out old code?", "options": ["Delete it; version control keeps the history", "Keep it in case it is needed", "Move it to the top of the file", "Convert it to Javadoc"], "answer": 0, "why": "Dead code in comments confuses readers and is already preserved in version control."},
   {"q": "Which is the best @param description for annualRatePct?", "options": ["the rate", "yearly rate in percent, for example 9.0 for 9%; may be 0", "double value", "rate parameter for the method"], "answer": 1, "why": "Good Javadoc states meaning, units and allowed values."},
   {"q": "A shared RateLimiter class will be used by many request threads. What is the most important thing its class Javadoc must state?", "options": ["The author and creation date", "How many lines the class has", "The name of the private refill method", "Whether it is thread-safe"], "answer": 3, "why": "Callers cannot infer thread-safety from method signatures, so it belongs in the contract."},
-  {"q": "A developer deletes the zero-rate branch in monthlyInstalment as redundant. What happens for a 0% loan with doubles?", "options": ["An ArithmeticException is thrown", "The result is NaN because the formula computes 0.0 / 0.0", "The result is the principal divided by months", "The compiler rejects the code"], "answer": 1, "why": "Floating-point division of zero by zero yields NaN rather than throwing, which is why the why-comment protects that branch."}
+  {"q": "A developer deletes the zero-rate branch in monthlyInstalment as redundant. What happens for a 0% loan with BigDecimal?", "options": ["An ArithmeticException is thrown", "The result is NaN", "The result is the principal divided by months", "The compiler rejects the code"], "answer": 0, "why": "The formula becomes zero divided by zero, and BigDecimal.divide throws ArithmeticException (Division undefined), which is why the why-comment protects that branch."}
 ]
 ```

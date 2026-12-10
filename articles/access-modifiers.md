@@ -9,7 +9,7 @@ summary: The four Java access levels, what each one actually allows, and how to 
 
 > **Analogy:** Think of an office building. The lobby is `public` (anyone walks in), each floor is a package where staff move freely between rooms, the training room is `protected` (staff plus trainees from partner firms), and your desk drawer is `private`. The analogy breaks in one way: Java's `private` locks the drawer per job title, not per person, so any object of the same class can open it.
 
-A bank's core account class started with `public double balance;` because the first feature, showing a balance on screen, only needed to read it. A year later a reconciliation script, a promotions job and a support tool all write to that field directly. When the bank introduces an overdraft limit, there is no single place to enforce it: the rule has to be copied into every piece of code that ever touched `balance`, and one of them is missed. The field's visibility had quietly made it part of the bank's public API. Access modifiers are how you avoid making promises like that by accident.
+A bank's core account class started with `public long balance;` because the first feature, showing a balance on screen, only needed to read it. A year later a reconciliation script, a promotions job and a support tool all write to that field directly. When the bank introduces an overdraft limit, there is no single place to enforce it: the rule has to be copied into every piece of code that ever touched `balance`, and one of them is missed. The field's visibility had quietly made it part of the bank's public API. Access modifiers are how you avoid making promises like that by accident.
 
 ## The idea
 
@@ -64,18 +64,18 @@ Start with the narrowest level that works, and widen only with a reason. Everyth
 ```java
 class Account {
     public String id;
-    public double balance;
-    public Account(String id, double balance) { this.id = id; this.balance = balance; }
+    public long balance;   // whole rupees
+    public Account(String id, long balance) { this.id = id; this.balance = balance; }
 }
 
 public class Main {
     public static void main(String[] args) {
-        Account acc = new Account("AC-1", 100.0);
+        Account acc = new Account("AC-1", 100);
 
         // promotions job
-        acc.balance += 25.0;
+        acc.balance += 25;
         // support tool "fixing" a dispute
-        acc.balance -= 400.0;
+        acc.balance -= 400;
         // someone reassigns the identity
         acc.id = "AC-999";
 
@@ -85,7 +85,7 @@ public class Main {
 ```
 
 ```output
-AC-999 balance -275.0
+AC-999 balance -275
 ```
 
 The account ends up overdrawn and with a changed ID, and no single method was in a position to say no.
@@ -246,7 +246,7 @@ Visibility decisions show up every time you draw a class:
 ## Common mistakes
 
 - **Thinking `protected` means "subclasses only".** In Java it also opens the member to the entire package. Fix: use package-private or private if you do not want same-package access.
-- **Protected fields.** Exposing `protected double balance` lets every subclass break the invariant. Fix: keep fields private and expose protected hook methods; see [Inheritance](#inheritance) for why subclasses are the hardest callers to control.
+- **Protected fields.** Exposing `protected long balance` lets every subclass break the invariant. Fix: keep fields private and expose protected hook methods; see [Inheritance](#inheritance) for why subclasses are the hardest callers to control.
 - **Making things public for tests.** It permanently enlarges the API for a temporary need. Fix: package-private members plus same-package tests, or test through the public API.
 - **Public setters for every private field.** `private` plus `setBalance()` is still public mutable state, just with more typing. Fix: expose intention-revealing operations like `withdraw`.
 - **Getters that leak.** Returning the internal `List` lets callers modify it. Fix: return an unmodifiable view as `ledgerView` does, or a copy.

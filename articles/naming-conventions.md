@@ -62,6 +62,9 @@ Sometimes the best fix for a confusing name is a type. `double amount` needs a c
 ### Before: correct but opaque
 
 ```java
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+
 public class Main {
     public static void main(String[] args) {
         RdMgr m = new RdMgr();
@@ -71,17 +74,19 @@ public class Main {
 }
 
 class RdMgr {
-    double calc(double d, int t, boolean f) {
-        double x = 50 + d * 12 + t * 1.5;
-        if (f) x = x * 1.25;
-        return Math.max(x, 80);
+    BigDecimal calc(double d, int t, boolean f) {
+        BigDecimal x = new BigDecimal("50")
+                .add(BigDecimal.valueOf(d).multiply(new BigDecimal("12")))
+                .add(BigDecimal.valueOf(t).multiply(new BigDecimal("1.5")));
+        if (f) x = x.multiply(new BigDecimal("1.25"));
+        return x.max(new BigDecimal("80")).setScale(2, RoundingMode.HALF_UP);
     }
 }
 ```
 
 ```output
 306.25
-98.0
+98.00
 ```
 
 To know what `306.25` means you must decode `d`, `t`, `f`, `x`, `50`, `12`, `1.5`, `1.25` and `80`, and you must guess that the class "manages rides" when it actually just prices them.
@@ -89,6 +94,9 @@ To know what `306.25` means you must decode `d`, `t`, `f`, `x`, `50`, `12`, `1.5
 ### After: the same logic, named
 
 ```java
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+
 public class Main {
     public static void main(String[] args) {
         FareCalculator calculator = new FareCalculator();
@@ -114,25 +122,25 @@ final class Trip {
 }
 
 class FareCalculator {
-    private static final double BASE_FARE = 50;
-    private static final double RATE_PER_KM = 12;
-    private static final double RATE_PER_MINUTE = 1.5;
-    private static final double PEAK_SURGE_MULTIPLIER = 1.25;
-    private static final double MINIMUM_FARE = 80;
+    private static final BigDecimal BASE_FARE = new BigDecimal("50");
+    private static final BigDecimal RATE_PER_KM = new BigDecimal("12");
+    private static final BigDecimal RATE_PER_MINUTE = new BigDecimal("1.5");
+    private static final BigDecimal PEAK_SURGE_MULTIPLIER = new BigDecimal("1.25");
+    private static final BigDecimal MINIMUM_FARE = new BigDecimal("80");
 
-    double fareFor(Trip trip) {
-        double fare = BASE_FARE
-                + trip.getDistanceKm() * RATE_PER_KM
-                + trip.getDurationMinutes() * RATE_PER_MINUTE;
-        if (trip.isDuringPeakHours()) fare *= PEAK_SURGE_MULTIPLIER;
-        return Math.max(fare, MINIMUM_FARE);
+    BigDecimal fareFor(Trip trip) {
+        BigDecimal fare = BASE_FARE
+                .add(BigDecimal.valueOf(trip.getDistanceKm()).multiply(RATE_PER_KM))
+                .add(BigDecimal.valueOf(trip.getDurationMinutes()).multiply(RATE_PER_MINUTE));
+        if (trip.isDuringPeakHours()) fare = fare.multiply(PEAK_SURGE_MULTIPLIER);
+        return fare.max(MINIMUM_FARE).setScale(2, RoundingMode.HALF_UP);
     }
 }
 ```
 
 ```output
 306.25
-98.0
+98.00
 ```
 
 The output is identical, which is the point: renaming is a pure readability refactoring. What changed:
@@ -142,7 +150,7 @@ The output is identical, which is the point: renaming is a pure readability refa
 - `f` became `duringPeakHours`, read through `isDuringPeakHours()`, a boolean that reads like a yes/no question.
 - Magic numbers became named constants. A product manager's "change the surge" now maps to a text search for `PEAK_SURGE_MULTIPLIER`.
 
-The fare is still a `double` only so that the output stays identical to the original; production pricing code would hold money in a `Money` type or `BigDecimal`, as the "Names versus types" section above suggests.
+Both versions keep the fare in `BigDecimal` and round it once to two decimal places, so the money is exact and the outputs match line for line. Only the distance stays a `double`, because it is a measurement rather than money; a larger codebase would go one step further and wrap the fare in a `Money` type, as the "Names versus types" section above suggests.
 
 Modern IDEs rename safely across the whole project (Shift+F6 in IntelliJ IDEA, F2 in VS Code with the Java extension), so there is no excuse for keeping a bad name once you notice it. Names are only the first step; [Code Readability](#code-readability) covers structure and layout.
 
@@ -252,16 +260,18 @@ Not in Java. The convention is to give the interface the role name, `PaymentGate
 
 ## Practice
 
-A library system has this late-fee code: `class LibHelper { static double chk(String m, int d, boolean p) { int x = d - 14; if (x <= 0) return 0; double r = m.equals("B") ? 5 : 10; double v = x * r; if (p) v = v / 2; return Math.min(v, 500); } }` where `"B"` means book and anything else means DVD. Rename and restructure it so every name and number explains itself, without changing any result. Print the fee for four sample loans.
+A library system has this late-fee code: `class LibHelper { static BigDecimal chk(String m, int d, boolean p) { int x = d - 14; if (x <= 0) return new BigDecimal("0.00"); BigDecimal r = new BigDecimal(m.equals("B") ? "5" : "10"); BigDecimal v = r.multiply(BigDecimal.valueOf(x)); if (p) v = v.multiply(new BigDecimal("0.5")); return v.min(new BigDecimal("500")).setScale(2, RoundingMode.HALF_UP); } }` where `"B"` means book and anything else means DVD. Rename and restructure it so every name and number explains itself, without changing any result. Print the fee for four sample loans.
 
 **Hint:** Turn the item code into an enum that carries its daily rate, group the parameters into an immutable value class, and name every number.
 
 <details>
 <summary>Show solution</summary>
 
-`LibHelper.chk` becomes `LateFeeCalculator.lateFeeFor(Loan)`. The `"B"` string becomes `ItemType.BOOK`, which owns its `dailyLateFee`, so adding a new item type no longer means editing a ternary. The flag `p` becomes the `premiumMember` field, read through `isPremiumMember()`, and 14, 0.5 and 500 become named constants. The fee stays a `double` only because the task is to keep every result unchanged; new code would use a money type.
+`LibHelper.chk` becomes `LateFeeCalculator.lateFeeFor(Loan)`. The `"B"` string becomes `ItemType.BOOK`, which owns its `dailyLateFee`, so adding a new item type no longer means editing a ternary. The flag `p` becomes the `premiumMember` field, read through `isPremiumMember()`, and 14, 0, 0.5 and 500 become named constants. The fee stays a `BigDecimal` rounded to two decimal places, exactly as in the original, so every result is unchanged.
 
 ```java
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.Arrays;
 import java.util.List;
 
@@ -280,11 +290,11 @@ public class Main {
 }
 
 enum ItemType {
-    BOOK(5), DVD(10);
+    BOOK("5"), DVD("10");
 
-    private final double dailyLateFee;
-    ItemType(double dailyLateFee) { this.dailyLateFee = dailyLateFee; }
-    double getDailyLateFee() { return dailyLateFee; }
+    private final BigDecimal dailyLateFee;
+    ItemType(String dailyLateFee) { this.dailyLateFee = new BigDecimal(dailyLateFee); }
+    BigDecimal getDailyLateFee() { return dailyLateFee; }
 }
 
 final class Loan {
@@ -309,24 +319,25 @@ final class Loan {
 
 class LateFeeCalculator {
     private static final int LOAN_PERIOD_DAYS = 14;
-    private static final double PREMIUM_MEMBER_DISCOUNT = 0.5;
-    private static final double MAXIMUM_LATE_FEE = 500;
+    private static final BigDecimal NO_FEE = new BigDecimal("0.00");
+    private static final BigDecimal PREMIUM_MEMBER_DISCOUNT = new BigDecimal("0.5");
+    private static final BigDecimal MAXIMUM_LATE_FEE = new BigDecimal("500");
 
-    double lateFeeFor(Loan loan) {
+    BigDecimal lateFeeFor(Loan loan) {
         int daysOverdue = loan.getDaysBorrowed() - LOAN_PERIOD_DAYS;
-        if (daysOverdue <= 0) return 0;
-        double fee = daysOverdue * loan.getItemType().getDailyLateFee();
-        if (loan.isPremiumMember()) fee *= PREMIUM_MEMBER_DISCOUNT;
-        return Math.min(fee, MAXIMUM_LATE_FEE);
+        if (daysOverdue <= 0) return NO_FEE;
+        BigDecimal fee = loan.getItemType().getDailyLateFee().multiply(BigDecimal.valueOf(daysOverdue));
+        if (loan.isPremiumMember()) fee = fee.multiply(PREMIUM_MEMBER_DISCOUNT);
+        return fee.min(MAXIMUM_LATE_FEE).setScale(2, RoundingMode.HALF_UP);
     }
 }
 ```
 
 ```output
-Loan[itemType=BOOK, daysBorrowed=10, premiumMember=false] -> fee 0.0
-Loan[itemType=BOOK, daysBorrowed=20, premiumMember=false] -> fee 30.0
-Loan[itemType=DVD, daysBorrowed=20, premiumMember=true] -> fee 30.0
-Loan[itemType=DVD, daysBorrowed=90, premiumMember=false] -> fee 500.0
+Loan[itemType=BOOK, daysBorrowed=10, premiumMember=false] -> fee 0.00
+Loan[itemType=BOOK, daysBorrowed=20, premiumMember=false] -> fee 30.00
+Loan[itemType=DVD, daysBorrowed=20, premiumMember=true] -> fee 30.00
+Loan[itemType=DVD, daysBorrowed=90, premiumMember=false] -> fee 500.00
 ```
 
 </details>

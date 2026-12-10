@@ -119,6 +119,8 @@ The checkout method knows about grams, paise, the flat address format and the `|
 ### After: one adapter per provider
 
 ```java
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.Arrays;
 import java.util.List;
 
@@ -168,17 +170,20 @@ class SwiftShipAdapter implements ShippingProvider {
 
 // A second provider that already speaks a different dialect.
 class BlueParcelClient {
-    double rateUsd(double kg) { return 1.5 + kg; }
+    long rateUsdCents(double kg) { return 150 + Math.round(kg * 100); }   // US cents, exact
     int book(String pin) { return 880000 + Integer.parseInt(pin) % 1000; }
 }
 
 class BlueParcelAdapter implements ShippingProvider {
-    private static final double INR_PER_USD = 84.0;   // fixed for the demo
+    private static final BigDecimal INR_PER_USD = new BigDecimal("84.00");   // fixed for the demo
     private final BlueParcelClient client;
     BlueParcelAdapter(BlueParcelClient client) { this.client = client; }
 
     @Override public Shipment ship(double weightKg, Address to) {
-        long paise = Math.round(client.rateUsd(weightKg) * INR_PER_USD * 100);   // vendor's double USD -> paise
+        long cents = client.rateUsdCents(weightKg);
+        // cents x (INR per USD) = paise, since both sides are hundredths
+        long paise = BigDecimal.valueOf(cents).multiply(INR_PER_USD)
+                .setScale(0, RoundingMode.HALF_UP).longValueExact();
         return new Shipment(paise, "BP" + client.book(to.pin()));
     }
 }
@@ -245,7 +250,7 @@ classDiagram
         +ship(weightKg, to) Shipment
     }
     class BlueParcelClient {
-        +rateUsd(kg) double
+        +rateUsdCents(kg) long
         +book(pin) int
     }
     class CheckoutService {
@@ -334,7 +339,7 @@ An adapter that implements both interfaces, so it can be used by clients of eith
 
 ## Practice
 
-A parking lot's exit gate must accept card payments through a legacy terminal (amount in rupees as a `double`, returns numeric codes such as 51 for insufficient funds) and UPI payments through an SDK (amount as a string, throws its own checked `UpiSdkException`). The gate should work with amounts in paise, receive a receipt on success, and on failure know only whether to ask the driver to retry or to use another method. Design the adapters and show two card and two UPI checkouts, including one failure each.
+A parking lot's exit gate must accept card payments through a legacy terminal (amount in rupees as a `BigDecimal`, returns numeric codes such as 51 for insufficient funds) and UPI payments through an SDK (amount as a string, throws its own checked `UpiSdkException`). The gate should work with amounts in paise, receive a receipt on success, and on failure know only whether to ask the driver to retry or to use another method. Design the adapters and show two card and two UPI checkouts, including one failure each.
 
 **Hint:** Define the target interface and its domain exception first, then make each adapter translate amounts, responses and errors.
 
@@ -344,6 +349,7 @@ A parking lot's exit gate must accept card payments through a legacy terminal (a
 `PaymentGateway` is the target, `LegacyCardTerminal` and `UpiSdk` are adaptees, and each adapter maps the vendor's codes or exceptions to `PaymentDeclinedException` with a `retryable` flag. `ExitGate` never sees a vendor type, and the checked SDK exception never escapes the adapter.
 
 ```java
+import java.math.BigDecimal;
 import java.util.*;
 
 // ----- Our domain: target interface, result and exception -----
@@ -368,9 +374,11 @@ interface PaymentGateway {
     Receipt charge(String orderId, long amountPaise);    // throws PaymentDeclinedException
 }
 
-// ----- Adaptee 1: legacy card terminal (rupees as double, numeric codes) -----
+// ----- Adaptee 1: legacy card terminal (rupees as BigDecimal, numeric codes) -----
 class LegacyCardTerminal {
-    int debit(double rupees, String ref) { return rupees > 500 ? 51 : 0; }  // 51 = insufficient funds
+    int debit(BigDecimal rupees, String ref) {                              // 51 = insufficient funds
+        return rupees.compareTo(new BigDecimal("500")) > 0 ? 51 : 0;
+    }
     String lastAuthCode() { return "AUTH-7731"; }
 }
 
@@ -393,7 +401,7 @@ class CardTerminalAdapter implements PaymentGateway {
     CardTerminalAdapter(LegacyCardTerminal terminal) { this.terminal = terminal; }
 
     public Receipt charge(String orderId, long amountPaise) {
-        int code = terminal.debit(amountPaise / 100.0, orderId);
+        int code = terminal.debit(BigDecimal.valueOf(amountPaise, 2), orderId);   // paise -> rupees, exact
         switch (code) {
             case 0:
                 return new Receipt(orderId, amountPaise, terminal.lastAuthCode());

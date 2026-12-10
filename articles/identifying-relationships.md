@@ -60,12 +60,12 @@ Notice the last two. The split rule is needed only to compute shares, so it is a
 
 ## How it works in code
 
-### Before: everything bidirectional, money as double
+### Before: everything bidirectional, remainder dropped
 
 ```java
 import java.util.*;
 
-// Every link bidirectional, money as double.
+// Every link bidirectional, split by plain integer division.
 class User {
     final String name;
     final List<Group> groups = new ArrayList<>();      // reverse link "just in case"
@@ -74,12 +74,12 @@ class User {
 
 class Group {
     final List<User> members = new ArrayList<>();
-    final Map<User, Double> balance = new LinkedHashMap<>();
-    void join(User u) { members.add(u); u.groups.add(this); balance.put(u, 0.0); }
+    final Map<User, Long> balance = new LinkedHashMap<>();       // paise
+    void join(User u) { members.add(u); u.groups.add(this); balance.put(u, 0L); }
     void leave(User u) { members.remove(u); }          // forgot the other side
-    void addEqualExpense(User paidBy, double amount) {
-        for (User u : members) balance.merge(u, -amount / members.size(), Double::sum);
-        balance.merge(paidBy, amount, Double::sum);
+    void addEqualExpense(User paidBy, long amount) {
+        for (User u : members) balance.merge(u, -amount / members.size(), Long::sum);   // remainder lost
+        balance.merge(paidBy, amount, Long::sum);
     }
 }
 
@@ -88,8 +88,8 @@ public class Main {
         User anu = new User("Anu"), bala = new User("Bala"), chen = new User("Chen");
         Group flat = new Group();
         flat.join(anu); flat.join(bala); flat.join(chen);
-        flat.addEqualExpense(anu, 100.0);
-        double sum = flat.balance.values().stream().mapToDouble(Double::doubleValue).sum();
+        flat.addEqualExpense(anu, 10000);              // 100.00 in paise
+        long sum = flat.balance.values().stream().mapToLong(Long::longValue).sum();
         System.out.println("Balances " + flat.balance.values() + " sum to " + sum);
         flat.leave(chen);
         System.out.println("Chen left, but Chen.groups still has " + chen.groups.size() + " group");
@@ -98,15 +98,16 @@ public class Main {
 ```
 
 ```output
-Balances [66.66666666666666, -33.333333333333336, -33.333333333333336] sum to -1.4210854715202004E-14
+Balances [6667, -3333, -3333] sum to 1
 Chen left, but Chen.groups still has 1 group
 ```
 
-Two relationship mistakes, two visible bugs. The balances of an equal three-way split do not sum to zero, because `double` cannot represent a third of 100 exactly, so "settle up" will never fully settle. And `leave` updated only one side of the bidirectional link, so Chen still believes she is in the group. Neither link (`User.groups`) nor type (`double`) was needed.
+Two relationship mistakes, two visible bugs. The balances of an equal three-way split do not sum to zero: 10000 paise divided by 3 is 3333 with 1 paisa left over, and plain integer division silently drops that paisa, so "settle up" will never fully settle. And `leave` updated only one side of the bidirectional link, so Chen still believes she is in the group. The reverse link (`User.groups`) was never needed, and the leftover paisa needed an explicit owner.
 
 ### After: weakest links, owner creates parts, money in minor units
 
 ```java
+import java.math.BigDecimal;
 import java.util.*;
 import java.util.stream.Collectors;
 
@@ -198,7 +199,7 @@ public class Main {
         flat.addExpense("Internet", bala, 60000, all,
             new ExactSplit(amounts(anu, 10000L, bala, 20000L, chen, 30000L)));
         Map<User, Long> net = BalanceSheet.net(flat);
-        net.forEach((u, v) -> System.out.printf("%s %s %.2f%n", u.name(), v >= 0 ? "gets back" : "owes", Math.abs(v) / 100.0));
+        net.forEach((u, v) -> System.out.println(u.name() + (v >= 0 ? " gets back " : " owes ") + BigDecimal.valueOf(Math.abs(v), 2)));
         System.out.println("Sum of balances: " + net.values().stream().mapToLong(Long::longValue).sum());
         try {
             flat.addExpense("Cab", chen, 5000, all, new ExactSplit(amounts(anu, 2000L, chen, 2000L)));
@@ -505,7 +506,7 @@ Rejected: empty order
   {"q": "A group is deleted in Splitwise. Which objects should be deleted with it under the design above?", "options": ["Its users and expenses", "Only its users", "Its expenses and their shares", "Nothing"], "answer": 2, "why": "Expenses and shares are composed parts; users are aggregated and live on."},
   {"q": "BalanceSheet.net(group) reads a group but stores nothing. Which relationship is that?", "options": ["Dependency", "Association", "Composition", "Aggregation"], "answer": 0, "why": "Using an object only as a parameter during a call is a dependency."},
   {"q": "A user can upgrade from Free to Premium at any time. How should that be modelled?", "options": ["PremiumUser extends User", "A separate PremiumUser table only", "Duplicate User classes", "A field or composed Plan object on User"], "answer": 3, "why": "Things that change at runtime should be composed, not baked into the type hierarchy."},
-  {"q": "In the 'before' code, why did Chen still list the group after leaving?", "options": ["Records are immutable", "The bidirectional link was updated on only one side", "Group used a LinkedHashMap", "double rounding removed her"], "answer": 1, "why": "Bidirectional associations need both sides updated together; the leave method forgot User.groups."},
+  {"q": "In the 'before' code, why did Chen still list the group after leaving?", "options": ["Records are immutable", "The bidirectional link was updated on only one side", "Group used a LinkedHashMap", "Integer division removed her"], "answer": 1, "why": "Bidirectional associations need both sides updated together; the leave method forgot User.groups."},
   {"q": "An order line keeps a reference to a menu item. The restaurant then raises the price. What keeps the old order's total unchanged?", "options": ["Making MenuItem a subclass of OrderLine", "Recomputing totals from MenuItem.price()", "Snapshotting the unit price in OrderLine when the line is created", "Deleting the menu item"], "answer": 2, "why": "The association lets you find the item, while the copied price preserves history."}
 ]
 ```

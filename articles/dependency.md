@@ -61,20 +61,23 @@ A dependency arrow points from the user to the used. Good designs make arrows po
 ### Before: a hard-wired collaborator
 
 ```java
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+
 // Before: the fare calculator builds its own surge source and keeps it as a field.
 class LiveSurgeFeed {
-    double multiplierFor(String zone) {
+    BigDecimal multiplierFor(String zone) {
         // Imagine an HTTP call here; it is hard-wired and cannot be swapped.
-        return zone.equals("AIRPORT") ? 1.8 : 1.0;
+        return zone.equals("AIRPORT") ? new BigDecimal("1.8") : BigDecimal.ONE;
     }
 }
 
 class FareCalculator {
     private final LiveSurgeFeed feed = new LiveSurgeFeed();
 
-    double fare(double km, String zone) {
-        double base = 40 + km * 12;
-        return Math.round(base * feed.multiplierFor(zone) * 100) / 100.0;
+    BigDecimal fare(double km, String zone) {
+        BigDecimal base = BigDecimal.valueOf(40).add(BigDecimal.valueOf(km).multiply(BigDecimal.valueOf(12)));
+        return base.multiply(feed.multiplierFor(zone)).setScale(2, RoundingMode.HALF_UP);
     }
 }
 
@@ -89,8 +92,8 @@ public class Main {
 ```
 
 ```output
-City 10 km: 160.0
-Airport 10 km: 288.0
+City 10 km: 160.00
+Airport 10 km: 288.00
 Test with a fixed 1.5x surge? Not possible without editing FareCalculator.
 ```
 
@@ -99,12 +102,17 @@ Test with a fixed 1.5x surge? Not possible without editing FareCalculator.
 ### After: the policy is passed in for each calculation
 
 ```java
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+
 interface SurgePolicy {
-    double multiplierFor(String zone);
+    BigDecimal multiplierFor(String zone);
 }
 
 class ZoneSurge implements SurgePolicy {
-    public double multiplierFor(String zone) { return zone.equals("AIRPORT") ? 1.8 : 1.0; }
+    public BigDecimal multiplierFor(String zone) {
+        return zone.equals("AIRPORT") ? new BigDecimal("1.8") : BigDecimal.ONE;
+    }
 }
 
 final class Ride {                       // a simple immutable value
@@ -118,9 +126,9 @@ final class Ride {                       // a simple immutable value
 // Dependency: FareCalculator uses SurgePolicy only for the duration of one call.
 // It keeps no field pointing at it.
 class FareCalculator {
-    double fare(Ride ride, SurgePolicy surge) {
-        double base = 40 + ride.km() * 12;
-        return Math.round(base * surge.multiplierFor(ride.zone()) * 100) / 100.0;
+    BigDecimal fare(Ride ride, SurgePolicy surge) {
+        BigDecimal base = BigDecimal.valueOf(40).add(BigDecimal.valueOf(ride.km()).multiply(BigDecimal.valueOf(12)));
+        return base.multiply(surge.multiplierFor(ride.zone())).setScale(2, RoundingMode.HALF_UP);
     }
 }
 
@@ -131,7 +139,7 @@ public class Main {
         Ride airport = new Ride(10, "AIRPORT");
 
         SurgePolicy normal = new ZoneSurge();
-        SurgePolicy festival = zone -> 1.5;   // swapped per call, e.g. in a test
+        SurgePolicy festival = zone -> new BigDecimal("1.5");   // swapped per call, e.g. in a test
 
         System.out.println("City, normal: " + calc.fare(city, normal));
         System.out.println("Airport, normal: " + calc.fare(airport, normal));
@@ -141,9 +149,9 @@ public class Main {
 ```
 
 ```output
-City, normal: 160.0
-Airport, normal: 288.0
-City, festival: 240.0
+City, normal: 160.00
+Airport, normal: 288.00
+City, festival: 240.00
 ```
 
 What changed:
@@ -154,21 +162,21 @@ What changed:
 
 When the same collaborator is used on every call, passing it in each time gets noisy. Then you would store it in a field received through the constructor, which turns the relationship into an association but keeps the benefit of injection. A hand-written composition root in `main` (or any DI container) supplies such constructor dependencies the same way. Either form is fine; what you want to avoid is the class choosing a concrete collaborator for itself.
 
-> **Watch out:** Money in `double`, as in this short example, is fine for illustrating relationships but not for production fares. Real pricing code uses integer minor units or `BigDecimal` to avoid rounding drift.
+> **Watch out:** The fare and the surge multiplier are `BigDecimal`, and the result is rounded to paise with `setScale(2, RoundingMode.HALF_UP)`. Only the distance is a `double`; it is converted with `BigDecimal.valueOf` before any money arithmetic, so no fare ever passes through floating-point rounding.
 
 ## Diagram
 
 ```mermaid
 classDiagram
     class FareCalculator {
-        +fare(ride, surge) double
+        +fare(ride, surge) BigDecimal
     }
     class SurgePolicy {
         <<interface>>
-        +multiplierFor(zone) double
+        +multiplierFor(zone) BigDecimal
     }
     class ZoneSurge {
-        +multiplierFor(zone) double
+        +multiplierFor(zone) BigDecimal
     }
     class Ride {
         -km double
